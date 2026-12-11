@@ -35,7 +35,7 @@ use ipc::Command;
 use pane::{PaneId, UserEvent};
 use palette::PaletteAction;
 use state::{Saver, State};
-use window::{AppRequest, Clipboard, OsWindow, Spawner};
+use window::{Alert, AppRequest, Clipboard, OsWindow, Spawner};
 
 /// How often agent mode wakes up to look at the panes.
 const TICK: Duration = Duration::from_millis(500);
@@ -424,9 +424,11 @@ impl App {
         }
     }
 
-    /// Plays and shows what `tick` collected, unless muted.
-    fn alert(&self, pane: PaneId, state: AgentState, title: &str) {
-        let (sound, body) = match state {
+    /// Plays and shows what `tick` collected, unless muted. The banner's title is
+    /// purr's own (agent and workspace); the pane's title, which any program can set,
+    /// only appears in the body, so it can't pose as a system message.
+    fn alert(&self, alert: &Alert) {
+        let (sound, status) = match alert.state {
             AgentState::Waiting => ("Glass", "Waiting for you"),
             AgentState::Done => ("Pop", "Finished"),
             _ => return,
@@ -435,7 +437,9 @@ impl App {
             macos::play_sound(sound);
         }
         if self.state.banner {
-            macos::notify(title, body, pane);
+            let title: String = alert.title.chars().filter(|c| !c.is_control()).take(config::TAB_TITLE_MAX_CHARS).collect();
+            let body = if title.trim().is_empty() { status.to_string() } else { format!("{status}: {title}") };
+            macos::notify(&alert.source, &body, alert.pane);
         }
     }
 }
@@ -473,8 +477,8 @@ impl ApplicationHandler<UserEvent> for App {
             for w in self.windows.values_mut() {
                 w.tick(now, &mut alerts);
             }
-            for (pane, state, title) in alerts {
-                self.alert(pane, state, &title);
+            for alert in &alerts {
+                self.alert(alert);
             }
             self.collect_closed();
             if now.duration_since(self.last_periodic) >= PERIODIC_SAVE {

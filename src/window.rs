@@ -130,6 +130,16 @@ struct Mouse {
     scroll_acc: f64,
 }
 
+/// A pane that started waiting or finished while you weren't looking.
+pub struct Alert {
+    pub pane: PaneId,
+    pub state: AgentState,
+    /// Where it comes from, in purr's own words: the agent and the workspace.
+    pub source: String,
+    /// The pane's title, which the program in it chose.
+    pub title: String,
+}
+
 pub struct OsWindow {
     pub window: Arc<Window>,
     canvas: Canvas,
@@ -1838,7 +1848,7 @@ impl OsWindow {
     }
 
     /// Detection and alerts, once per timer wake-up. Only called in agent mode.
-    pub fn tick(&mut self, now: Instant, alerts: &mut Vec<(PaneId, AgentState, String)>) {
+    pub fn tick(&mut self, now: Instant, alerts: &mut Vec<Alert>) {
         if !self.agent_mode {
             return;
         }
@@ -1871,7 +1881,13 @@ impl OsWindow {
             }
             if let Some(state) = pane.agent.take_alert(now) {
                 if !(Some(id) == active && seen_window) {
-                    alerts.push((id, state, pane.title.clone()));
+                    let agent = pane.agent.kind.map_or("purr", |k| k.label);
+                    let workspace = self.workspaces.iter().find(|ws| ws.tabs.iter().any(|t| t.panes.contains(&id)));
+                    let source = match workspace {
+                        Some(ws) if self.workspaces.len() > 1 => format!("{agent} · {}", ws.name),
+                        _ => agent.to_string(),
+                    };
+                    alerts.push(Alert { pane: id, state, source, title: pane.title.clone() });
                 }
             }
         }
