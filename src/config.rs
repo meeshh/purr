@@ -17,9 +17,11 @@ pub const BACKGROUND_OPACITY: f32 = 0.95;
 pub const BACKGROUND_BLUR: i32 = 10;
 pub const INACTIVE_TEXT_ALPHA: f32 = 0.6;
 
-/// The purr mark in the window's top-right corner: its box in points, and how faintly it shows.
-pub const LOGO_SIZE: f32 = 40.0;
+/// The purr logo in the window's top-right corner: its height in points (the p's descender
+/// included), and how faintly the mark and the word show.
+pub const LOGO_HEIGHT: f32 = 36.0;
 pub const LOGO_ALPHA: f32 = 0.14;
+pub const WORDMARK_ALPHA: f32 = 0.10;
 
 pub const SCROLLBACK_LINES: usize = 10_000;
 pub const TAB_TITLE_MAX_CHARS: usize = 28;

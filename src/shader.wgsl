@@ -27,6 +27,9 @@ const COLOR: u32 = 2u;
 const TRIANGLE_UPPER_LEFT: u32 = 3u;
 const TRIANGLE_LOWER_RIGHT: u32 = 4u;
 const LOGO: u32 = 5u;
+const WORDMARK: u32 = 6u;
+// Both are drawn in one box of LOGO_BOX units: the mark in its left 100, the word after it.
+const LOGO_BOX: vec2<f32> = vec2<f32>(272.0, 110.0);
 
 fn sd_segment(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     let pa = p - a;
@@ -51,12 +54,34 @@ fn sd_triangle(p: vec2<f32>, p0: vec2<f32>, p1: vec2<f32>, p2: vec2<f32>) -> f32
     return -sqrt(d.x) * sign(d.y);
 }
 
+fn sd_box(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>) -> f32 {
+    let d = abs(p - c) - half;
+    return length(max(d, vec2<f32>(0.0))) + min(max(d.x, d.y), 0.0);
+}
+
+// A geometric monoline r: a stem, and a shoulder arc from 180° to 45° cut square at the end.
+fn sd_r(p: vec2<f32>, x: f32) -> f32 {
+    let q = p - vec2<f32>(x + 17.0, 67.0);
+    let shoulder = max(max(abs(length(q) - 17.0) - 4.0, q.y), 0.7071 * (q.x + q.y));
+    return min(sd_box(p, vec2<f32>(x, 77.5), vec2<f32>(4.0, 10.5)), shoulder);
+}
+
+// "purr" set in strokes as heavy as the mark's: x-height 46..88, the p's descender to 106.
+fn sd_wordmark(p: vec2<f32>) -> f32 {
+    let pee = min(sd_box(p, vec2<f32>(96.0, 76.0), vec2<f32>(4.0, 30.0)), abs(length(p - vec2<f32>(113.0, 67.0)) - 17.0) - 4.0);
+    let uq = p - vec2<f32>(163.0, 67.0);
+    let you = min(max(abs(length(uq) - 17.0) - 4.0, -uq.y), min(
+        sd_box(p, vec2<f32>(146.0, 56.5), vec2<f32>(4.0, 10.5)),
+        sd_box(p, vec2<f32>(180.0, 67.0), vec2<f32>(4.0, 21.0))));
+    return min(min(pee, you), min(sd_r(p, 196.0), sd_r(p, 236.0)));
+}
+
 // The purr mark from macos/icon.svg, in the same 100-unit box (y down): a ring that runs out
 // into its tail, and a head with ears cut out of the ring by a little negative space.
 fn sd_logo(p: vec2<f32>) -> f32 {
-    let head = min(length(p - vec2<f32>(67.8, 40.2)) - 11.0, min(
-        sd_triangle(p, vec2<f32>(57.55, 36.2), vec2<f32>(60.3, 24.2), vec2<f32>(66.8, 31.0)),
-        sd_triangle(p, vec2<f32>(68.8, 31.0), vec2<f32>(75.3, 24.2), vec2<f32>(78.05, 36.2))));
+    let head = min(length(p - vec2<f32>(64.6, 38.7)) - 10.0, min(
+        sd_triangle(p, vec2<f32>(55.94, 33.7), vec2<f32>(57.9, 23.5), vec2<f32>(62.6, 29.3)),
+        sd_triangle(p, vec2<f32>(66.6, 29.3), vec2<f32>(71.3, 23.5), vec2<f32>(73.26, 33.7))));
     let c = vec2<f32>(48.0, 60.0);
     let bottom = vec2<f32>(48.0, 88.0);
     let q = p - c;
@@ -93,7 +118,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Derivatives must be taken in uniform control flow, before the switch.
     let diag = 1.0 - (in.local.x + in.local.y);
     let diag_width = max(fwidth(diag), 1e-5);
-    let logo_px = max(fwidth(in.local.x) * 100.0, 1e-5);
+    let logo_px = max(fwidth(in.local.y) * LOGO_BOX.y, 1e-5);
     switch in.kind {
         case 1u: {
             let a = textureLoad(atlas, vec2<i32>(floor(in.uv)), 0).a * in.color.a;
@@ -111,8 +136,13 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             let a = clamp(0.5 + f / diag_width, 0.0, 1.0) * in.color.a;
             return vec4<f32>(in.color.rgb * a, a);
         }
-        case 5u: {
-            let a = clamp(0.5 - sd_logo(in.local * 100.0) / logo_px, 0.0, 1.0) * in.color.a;
+        case 5u, 6u: {
+            let p = in.local * LOGO_BOX;
+            var d = sd_logo(p);
+            if in.kind == WORDMARK {
+                d = sd_wordmark(p);
+            }
+            let a = clamp(0.5 - d / logo_px, 0.0, 1.0) * in.color.a;
             return vec4<f32>(in.color.rgb * a, a);
         }
         default: {

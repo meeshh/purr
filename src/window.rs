@@ -24,7 +24,7 @@ use winit::window::{CursorIcon, Fullscreen, UserAttentionType, Window, WindowId}
 use crate::bindings::{self, Action, KeyId};
 use crate::config::{self, theme, theme::Rgb};
 use crate::glyphs::{FontStyle, GlyphCache};
-use crate::gpu::{Canvas, Gpu, Instance, LOGO, TRIANGLE_LOWER_RIGHT, TRIANGLE_UPPER_LEFT};
+use crate::gpu::{Canvas, Gpu, Instance, LOGO, TRIANGLE_LOWER_RIGHT, TRIANGLE_UPPER_LEFT, WORDMARK};
 use crate::input;
 use crate::layout::{Layout, Rect};
 use crate::pane::{Pane, PaneId, UserEvent};
@@ -759,15 +759,17 @@ impl OsWindow {
         }
     }
 
-    /// The purr mark, faint, in the top-right corner, under the text and any cell backgrounds.
-    /// Its 100-unit box has the drawing within x 14..80 and y 20..92, so that is what gets aligned.
+    /// The purr logo, faint, in the top-right corner, under the text and any cell backgrounds.
+    /// Its 272×110-unit box has the drawing within x 14..269 and y 23.5..106, so that is what gets aligned.
     fn draw_logo(&self, back: &mut Vec<Instance>) {
         let s = self.scale();
-        let size = (config::LOGO_SIZE * s).round();
+        let unit = config::LOGO_HEIGHT * s / 110.0;
+        let (w, h) = (272.0 * unit, 110.0 * unit);
         let inset = (config::WINDOW_MARGIN + config::WINDOW_PADDING) * s;
-        let x = self.window.inner_size().width as f32 - inset - 0.80 * size;
-        let y = inset - 0.20 * size;
-        back.push(Instance::shape(LOGO, x, y, size, size, rgba(theme::LOGO, config::LOGO_ALPHA)));
+        let x = (self.window.inner_size().width as f32 - inset - 269.0 * unit).round();
+        let y = (inset - 23.5 * unit).round();
+        back.push(Instance::shape(LOGO, x, y, w, h, rgba(theme::LOGO, config::LOGO_ALPHA)));
+        back.push(Instance::shape(WORDMARK, x, y, w, h, rgba(theme::FOREGROUND, config::WORDMARK_ALPHA)));
     }
 
     #[allow(clippy::too_many_arguments)]

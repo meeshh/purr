@@ -13,8 +13,9 @@ pub const MASK: u32 = 1;
 pub const COLOR: u32 = 2;
 pub const TRIANGLE_UPPER_LEFT: u32 = 3;
 pub const TRIANGLE_LOWER_RIGHT: u32 = 4;
-/// The purr mark, drawn by the shader in a square quad.
+/// The purr mark and the word beside it, drawn by the shader in one 272×110 box.
 pub const LOGO: u32 = 5;
+pub const WORDMARK: u32 = 6;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
