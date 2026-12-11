@@ -25,7 +25,7 @@ pub fn run(args: &[String]) -> Option<i32> {
     }
     let rest: Vec<&str> = args[2..].iter().map(String::as_str).collect();
     if sub == "hook" {
-        hook(&rest, args.last().map(String::as_str).unwrap_or(""));
+        hook(&rest, args.last().map_or("", String::as_str));
         return Some(0);
     }
     Some(match dispatch(sub, &rest) {

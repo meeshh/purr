@@ -928,7 +928,7 @@ impl OsWindow {
             },
             code: match event.physical_key {
                 PhysicalKey::Code(c) => Some(c),
-                _ => None,
+                PhysicalKey::Unidentified(_) => None,
             },
         };
         let mods = self.modifiers;
@@ -1370,7 +1370,7 @@ impl OsWindow {
         if !pressed {
             self.mouse.selecting = false;
             let mut term = pane.term.lock();
-            if term.selection.as_ref().is_some_and(|s| s.is_empty()) {
+            if term.selection.as_ref().is_some_and(alacritty_terminal::selection::Selection::is_empty) {
                 term.selection = None;
             }
             self.window.request_redraw();

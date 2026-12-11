@@ -161,6 +161,7 @@ impl EventedReadWrite for TapPty {
     type Writer = File;
 
     unsafe fn register(&mut self, poll: &Arc<Poller>, interest: PollEvent, mode: PollMode) -> std::io::Result<()> {
+        // SAFETY: forwarded unchanged; our caller upholds `register`'s contract for the inner PTY.
         unsafe { self.inner.register(poll, interest, mode) }
     }
 
@@ -189,7 +190,7 @@ impl EventedPty for TapPty {
 
 impl OnResize for TapPty {
     fn on_resize(&mut self, size: WindowSize) {
-        self.inner.on_resize(size)
+        self.inner.on_resize(size);
     }
 }
 
@@ -279,6 +280,7 @@ impl Pane {
     /// The working directory of the program in the foreground, so new
     /// windows and tabs open where you are.
     pub fn cwd(&self) -> Option<PathBuf> {
+        // SAFETY: `master_fd` is the PTY's open master, owned by the pane's event loop while the pane lives.
         let pgid = unsafe { libc::tcgetpgrp(self.master_fd) };
         if pgid <= 0 {
             return None;
@@ -288,6 +290,7 @@ impl Pane {
 
     /// The foreground process group of the PTY, and whether that is the shell itself.
     pub fn foreground(&self) -> Option<(libc::pid_t, bool)> {
+        // SAFETY: as in `cwd`.
         let pgid = unsafe { libc::tcgetpgrp(self.master_fd) };
         (pgid > 0).then_some((pgid, pgid as u32 == self.shell_pid))
     }
@@ -300,13 +303,16 @@ impl Drop for Pane {
 }
 
 fn process_cwd(pid: libc::pid_t) -> Option<PathBuf> {
+    // SAFETY: a plain C struct of integers and byte arrays, for which all zeroes is valid.
     let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
     let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
-    let read = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, &mut info as *mut _ as *mut libc::c_void, size) };
+    // SAFETY: `info` is writable and exactly `size` bytes long.
+    let read = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, (&raw mut info).cast::<libc::c_void>(), size) };
     if read != size {
         return None;
     }
-    let path = unsafe { std::ffi::CStr::from_ptr(info.pvi_cdir.vip_path.as_ptr() as *const libc::c_char) };
+    let bytes: &[u8] = bytemuck::cast_slice(info.pvi_cdir.vip_path.as_flattened());
+    let path = std::ffi::CStr::from_bytes_until_nul(bytes).ok()?;
     let path = PathBuf::from(path.to_str().ok()?);
     path.is_dir().then_some(path)
 }
@@ -314,7 +320,8 @@ fn process_cwd(pid: libc::pid_t) -> Option<PathBuf> {
 /// The executable's basename and the arguments of a process.
 pub fn process_info(pid: libc::pid_t) -> Option<(String, Vec<String>)> {
     let mut path = [0u8; 4096];
-    let len = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr() as *mut libc::c_void, path.len() as u32) };
+    // SAFETY: `path` is writable for the length passed.
+    let len = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast::<libc::c_void>(), path.len() as u32) };
     if len <= 0 {
         return None;
     }
@@ -324,12 +331,14 @@ pub fn process_info(pid: libc::pid_t) -> Option<(String, Vec<String>)> {
     // KERN_PROCARGS2: argc, the exec path, NUL padding, then argv and the environment.
     let mut size: libc::size_t = 0;
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
-    let rc = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) };
+    // SAFETY: with a null buffer, sysctl only writes the needed size into `size`.
+    let rc = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &raw mut size, std::ptr::null_mut(), 0) };
     if rc != 0 || size < 4 {
         return Some((exe, Vec::new()));
     }
     let mut buf = vec![0u8; size];
-    let rc = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr() as *mut libc::c_void, &mut size, std::ptr::null_mut(), 0) };
+    // SAFETY: `buf` is writable for `size` bytes, and sysctl writes back how many it used.
+    let rc = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast::<libc::c_void>(), &raw mut size, std::ptr::null_mut(), 0) };
     if rc != 0 || size < 4 {
         return Some((exe, Vec::new()));
     }

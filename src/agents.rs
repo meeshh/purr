@@ -268,7 +268,7 @@ mod tests {
     use super::*;
 
     fn s(v: &[&str]) -> Vec<String> {
-        v.iter().map(|x| x.to_string()).collect()
+        v.iter().map(std::string::ToString::to_string).collect()
     }
 
     fn claude() -> &'static AgentKind {
@@ -397,6 +397,7 @@ mod tests {
         // A FIFO would block the open itself.
         std::fs::remove_file(dir.join(".git/HEAD")).unwrap();
         let fifo = std::ffi::CString::new(dir.join(".git/HEAD").into_os_string().into_encoded_bytes()).unwrap();
+        // SAFETY: `fifo` is a NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
         assert_eq!(git_branch(&dir), None);
         let _ = std::fs::remove_dir_all(&dir);

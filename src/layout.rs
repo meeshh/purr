@@ -9,7 +9,7 @@ pub enum Layout {
     Stack,
 }
 
-/// kitty.conf's `enabled_layouts horizontal,fat,grid`: what next_layout cycles.
+/// kitty.conf's `enabled_layouts horizontal,fat,grid`: what `next_layout` cycles.
 pub const ENABLED: [Layout; 3] = [Layout::Horizontal, Layout::Fat, Layout::Grid];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -79,13 +79,12 @@ impl App {
     /// Opens a window: with `saved` workspaces restored into it, or a fresh one.
     fn open_window(&mut self, event_loop: &ActiveEventLoop, cwd: Option<PathBuf>, saved: Option<(u32, &[state::SavedWorkspace])>) {
         let Some(window) = window::create(event_loop) else { return };
-        let surface = match &self.gpu {
-            Some(gpu) => gpu.instance.create_surface(window.clone()).expect("create surface"),
-            None => {
-                let (gpu, surface) = Gpu::new(window.clone());
-                self.gpu = Some(gpu);
-                surface
-            }
+        let surface = if let Some(gpu) = &self.gpu {
+            gpu.instance.create_surface(window.clone()).expect("create surface")
+        } else {
+            let (gpu, surface) = Gpu::new(window.clone());
+            self.gpu = Some(gpu);
+            surface
         };
         let gpu = self.gpu.as_ref().expect("gpu");
         let made = match saved {
@@ -657,6 +656,8 @@ impl App {
 
 /// kitty runs the account's login shell, not whatever `$SHELL` we inherited.
 fn use_account_shell() {
+    // SAFETY: getpwuid returns null or a pointer to a static record whose `pw_shell` is null or a C
+    // string; it's read before any other passwd call could overwrite it.
     let shell = unsafe {
         let pw = libc::getpwuid(libc::getuid());
         if pw.is_null() || (*pw).pw_shell.is_null() {
@@ -665,7 +666,7 @@ fn use_account_shell() {
         std::ffi::CStr::from_ptr((*pw).pw_shell).to_string_lossy().into_owned()
     };
     if std::path::Path::new(&shell).exists() {
-        // Safe: nothing else is running yet.
+        // SAFETY: called first thing in `main`, before any other thread exists.
         unsafe { std::env::set_var("SHELL", shell) };
     }
 }

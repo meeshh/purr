@@ -1,7 +1,7 @@
-//! The macOS menu bar: what is in it and what each item does. `macos.rs` builds it with AppKit
+//! The macOS menu bar: what is in it and what each item does. `macos.rs` builds it with `AppKit`
 //! and sends a chosen item's tag back; `main.rs` runs the command behind the tag.
 //!
-//! AppKit handles a menu item's key equivalent itself, before the window sees the key. So an
+//! `AppKit` handles a menu item's key equivalent itself, before the window sees the key. So an
 //! item only shows a shortcut when that shortcut does exactly what the item does.
 
 use crate::bindings::{Action, Panel};
@@ -64,7 +64,7 @@ impl Builder {
     }
 }
 
-/// AppKit's own actions, sent up the responder chain.
+/// `AppKit`'s own actions, sent up the responder chain.
 fn native(title: &str, selector: &'static std::ffi::CStr, key: &'static str, mods: usize) -> MenuEntry {
     MenuEntry::Item { title: title.to_string(), tag: None, selector: Some(selector), key, mods }
 }

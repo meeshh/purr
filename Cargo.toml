@@ -37,3 +37,20 @@ codegen-units = 1
 panic = "abort"
 # rust-objcopy crashes stripping on recent macOS; macos/bundle.sh strips with Apple's strip instead.
 strip = false
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[lints.clippy]
+# Every unsafe block says why it is sound.
+undocumented_unsafe_blocks = "warn"
+borrow_as_ptr = "warn"
+ptr_as_ptr = "warn"
+doc_markdown = "warn"
+manual_let_else = "warn"
+map_unwrap_or = "warn"
+match_wildcard_for_single_variants = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+single_match_else = "warn"
+uninlined_format_args = "warn"

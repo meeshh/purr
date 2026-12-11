@@ -108,7 +108,7 @@ const MAX_REQUEST: u64 = 16 * 1024;
 
 /// `$TMPDIR/purr-<pid>.sock`. On macOS `$TMPDIR` is private to the user.
 pub fn socket_path() -> PathBuf {
-    let dir = std::env::var_os("TMPDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
+    let dir = std::env::var_os("TMPDIR").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
     dir.join(format!("purr-{}.sock", std::process::id()))
 }
 
@@ -143,7 +143,7 @@ pub fn serve(path: PathBuf, proxy: EventLoopProxy<UserEvent>) {
 fn same_user(stream: &UnixStream) -> bool {
     let (mut uid, mut gid) = (0, 0);
     // SAFETY: the fd is a connected socket owned by `stream`, and both out-pointers are valid.
-    let rc = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
+    let rc = unsafe { libc::getpeereid(stream.as_raw_fd(), &raw mut uid, &raw mut gid) };
     // SAFETY: getuid has no preconditions.
     rc == 0 && uid == unsafe { libc::getuid() }
 }
