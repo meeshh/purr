@@ -39,7 +39,11 @@ with several, the active one has a magenta border, the others grey (yellow after
 | `cmd+c` / `cmd+v` | copy / paste (bracketed when the program asks) |
 | `cmd+plus` / `cmd+minus` / `cmd+0` | font size |
 | `cmd+up/down`, `cmd+page up/down`, `cmd+home/end` | scrollback |
-| `cmd+k` | clear the scrollback and screen |
+| `cmd+k` | command palette (was: clear) |
+| `cmd+shift+k` | clear the scrollback and screen |
+| `cmd+shift+a` | toggle agent mode |
+| `ctrl+cmd+1..9` | go to workspace n (agent mode) |
+| `ctrl+cmd+]` / `ctrl+cmd+[` | next / previous workspace (agent mode) |
 | `ctrl+cmd+f` | fullscreen |
 | `cmd+w` | sends `ESC[87;5u` (from keymaps.conf) |
 | `cmd+backspace` / `cmd+delete` | `^U` / `^K` |
@@ -47,6 +51,34 @@ with several, the active one has a magenta border, the others grey (yellow after
 
 Mouse: click to focus a window or tab, drag to select (double-click word, triple-click line,
 shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a URL.
+
+## Agent mode
+
+Off by default, and purr then looks and behaves as before. Turn it on with `cmd+shift+a`, `purr agent on`, or the
+palette (`cmd+k`, then type `>`); `purr agent default on` makes it the default at launch.
+
+- **Workspaces.** Each window holds named workspaces, each with its own tabs and windows. `purr ws new <name> [dir]`
+  (or "New workspace" in the palette) makes one; `ctrl+cmd+1..9` and `ctrl+cmd+]` / `[` switch. Closing a workspace
+  or its last tab deletes it; closing an OS window parks its workspaces, and the palette offers "Reopen workspace <name>".
+- **Sidebar.** A 30-column strip on the left: the window's workspaces (number, name, git branch, and a yellow `●`
+  when a pane is waiting for you), and below them the panes of the active workspace with their state. Click to jump.
+- **States.** `shell`, `working`, `waiting` (the agent wants input) and `done`. purr spots Claude Code, Codex, Gemini,
+  OpenCode, Aider, Amp, Goose, Cursor Agent, Copilot and Qwen by their process. Without hooks, `working` turns into
+  `done` after 3 s of quiet output; a bell or an OSC 9/777 notification means `waiting`.
+- **Alerts.** When a pane starts waiting or finishes and you aren't looking at it, purr plays a sound (Glass / Pop)
+  and shows a banner; clicking the banner jumps to the pane. `purr sound on|off` and `purr banner on|off` mute them.
+  macOS asks for notification permission on the first banner (banners need the installed `purr.app`).
+- **Palette.** `cmd+k` lists every pane across windows, waiting ones first, fuzzy-matched on workspace, branch,
+  agent, title and folder. Enter jumps there. Start the query with `>` for actions (toggle agent mode, mute sounds,
+  reopen a workspace, …).
+- **Hooks.** `purr hooks install claude` and `purr hooks install codex` add purr's hook to `~/.claude/settings.json`
+  and `~/.codex/config.toml` (backups: `<file>.purr-bak`) for exact states and session ids. Gemini isn't supported yet.
+- **CLI.** Every pane gets `PURR_SOCKET` and `PURR_PANE`, so the `purr` command works inside purr. Put it on your PATH with
+  `ln -s /Applications/purr.app/Contents/MacOS/purr ~/.local/bin/purr`.
+- **State file.** `~/Library/Application Support/purr/state.toml` holds the settings and, in agent mode, the workspaces.
+  On quit (`cmd+q`) it is saved with each workspace's window slot; on the next launch with agent mode as the default,
+  purr reopens those windows with fresh shells in the saved folders and types `claude --resume <id>` (or the
+  Codex / Gemini equivalent) without running it. With agent mode off, saved workspaces are ignored and left in the file.
 
 ## Debugging
 

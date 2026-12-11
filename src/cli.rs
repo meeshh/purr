@@ -1,0 +1,306 @@
+//! `purr agent|ws|sound|banner|hooks|hook …`: the command line side of the running app.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::agents::HookEvent;
+use crate::ipc::{self, Command};
+
+const SUBCOMMANDS: &[&str] = &["agent", "ws", "sound", "banner", "hooks", "hook"];
+
+/// Runs a subcommand and returns its exit code, or None when the args are
+/// not a purr subcommand (so `-psn_…` and no args still launch the GUI).
+pub fn run(args: &[String]) -> Option<i32> {
+    let sub = args.get(1)?.as_str();
+    if !SUBCOMMANDS.contains(&sub) {
+        return None;
+    }
+    let rest: Vec<&str> = args[2..].iter().map(String::as_str).collect();
+    if sub == "hook" {
+        hook(&rest, args.last().map(String::as_str).unwrap_or(""));
+        return Some(0);
+    }
+    Some(match dispatch(sub, &rest) {
+        Ok(msg) => {
+            if !msg.is_empty() {
+                println!("{msg}");
+            }
+            0
+        }
+        Err(msg) => {
+            eprintln!("purr: {msg}");
+            1
+        }
+    })
+}
+
+fn dispatch(sub: &str, rest: &[&str]) -> Result<String, String> {
+    match (sub, rest) {
+        ("agent", ["on"]) => request(Command::Agent(true)),
+        ("agent", ["off"]) => request(Command::Agent(false)),
+        ("agent", ["default", v @ ("on" | "off")]) => setting(Command::AgentDefault(*v == "on")),
+        ("sound", [v @ ("on" | "off")]) => setting(Command::Sound(*v == "on")),
+        ("banner", [v @ ("on" | "off")]) => setting(Command::Banner(*v == "on")),
+        ("ws", ["new", name]) => new_workspace(name, None),
+        ("ws", ["new", name, dir]) => new_workspace(name, Some(dir)),
+        ("hooks", ["install", which]) => install(which),
+        _ => Err(usage(sub)),
+    }
+}
+
+fn usage(sub: &str) -> String {
+    match sub {
+        "agent" => "usage: purr agent on|off | purr agent default on|off",
+        "ws" => "usage: purr ws new <name> [dir]",
+        "sound" => "usage: purr sound on|off",
+        "banner" => "usage: purr banner on|off",
+        _ => "usage: purr hooks install claude|codex|gemini",
+    }
+    .to_string()
+}
+
+fn socket() -> Option<PathBuf> {
+    std::env::var_os("PURR_SOCKET").filter(|s| !s.is_empty()).map(PathBuf::from)
+}
+
+/// Sends to the running purr and turns the reply line into a result.
+fn request(cmd: Command) -> Result<String, String> {
+    let path = socket().ok_or("run this inside purr")?;
+    reply(ipc::send(&path, &cmd).map_err(|e| format!("cannot reach purr: {e}"))?)
+}
+
+fn reply(line: String) -> Result<String, String> {
+    match line.strip_prefix("error\t") {
+        Some(msg) => Err(msg.to_string()),
+        None if line == "ok" => Ok(String::new()),
+        None => Ok(line),
+    }
+}
+
+/// Settings go to the running app if there is one, else straight into state.toml.
+fn setting(cmd: Command) -> Result<String, String> {
+    if socket().is_some() {
+        return request(cmd);
+    }
+    let mut state = crate::state::load();
+    match cmd {
+        Command::AgentDefault(v) => state.agent_default = v,
+        Command::Sound(v) => state.sound = v,
+        Command::Banner(v) => state.banner = v,
+        _ => unreachable!(),
+    }
+    crate::state::save(&state).map_err(|e| format!("cannot save state: {e}"))?;
+    Ok(String::new())
+}
+
+fn new_workspace(name: &str, dir: Option<&str>) -> Result<String, String> {
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let dir = match dir {
+        Some(d) => cwd.join(d),
+        None => cwd,
+    };
+    let dir = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
+    let from_pane = std::env::var("PURR_PANE").ok().and_then(|p| p.parse().ok());
+    request(Command::NewWorkspace { name: name.to_string(), dir, from_pane })
+}
+
+// ---- hooks (called by the agents) ----
+
+/// Always quiet, always quick, always success: an agent must never notice us.
+fn hook(rest: &[&str], last_arg: &str) {
+    let (Some(path), Some(pane)) = (socket(), std::env::var("PURR_PANE").ok().and_then(|p| p.parse::<u64>().ok())) else {
+        return;
+    };
+    let Some(&which) = rest.first() else { return };
+    let which = which.to_string();
+    let last_arg = last_arg.to_string();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let parsed = match which.as_str() {
+            "claude" => {
+                let mut input = String::new();
+                let _ = std::io::stdin().take(1 << 20).read_to_string(&mut input);
+                parse_claude_hook(&input)
+            }
+            "codex" => parse_codex_hook(&last_arg),
+            _ => None,
+        };
+        if let Some((event, session)) = parsed {
+            let _ = ipc::send(&path, &Command::Hook { pane, agent: which, event, session });
+        }
+        let _ = tx.send(());
+    });
+    let _ = rx.recv_timeout(Duration::from_millis(900));
+}
+
+fn parse_claude_hook(input: &str) -> Option<(HookEvent, Option<String>)> {
+    let v: Value = serde_json::from_str(input).ok()?;
+    let event = match v.get("hook_event_name")?.as_str()? {
+        "SessionStart" => HookEvent::Started,
+        "UserPromptSubmit" | "PreToolUse" => HookEvent::Working,
+        "Notification" => HookEvent::Waiting,
+        "Stop" => HookEvent::Done,
+        _ => return None,
+    };
+    let session = v.get("session_id").and_then(Value::as_str).map(str::to_string);
+    Some((event, session))
+}
+
+fn parse_codex_hook(arg: &str) -> Option<(HookEvent, Option<String>)> {
+    let v: Value = serde_json::from_str(arg).ok()?;
+    if v.get("type")?.as_str()? != "agent-turn-complete" {
+        return None;
+    }
+    let session = v.get("thread-id").and_then(Value::as_str).map(str::to_string);
+    Some((HookEvent::Done, session))
+}
+
+// ---- hooks install ----
+
+fn install(which: &str) -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = exe.to_string_lossy().into_owned();
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?);
+    match which {
+        "claude" => install_claude(&home.join(".claude/settings.json"), &exe),
+        "codex" => install_codex(&home.join(".codex/config.toml"), &exe),
+        "gemini" => Err("gemini hooks are not supported yet".to_string()),
+        _ => Err(usage("hooks")),
+    }
+}
+
+fn backup(path: &Path) -> Result<(), String> {
+    if path.exists() {
+        let mut bak = path.as_os_str().to_owned();
+        bak.push(".purr-bak");
+        std::fs::copy(path, &bak).map_err(|e| format!("cannot back up {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn write_file(path: &Path, text: &str) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+fn install_claude(path: &Path, exe: &str) -> Result<String, String> {
+    let current = match std::fs::read_to_string(path) {
+        Ok(text) if !text.trim().is_empty() => serde_json::from_str(&text).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?,
+        _ => json!({}),
+    };
+    let merged = merge_claude_hooks(current.clone(), exe);
+    if merged == current && path.exists() {
+        return Ok(format!("claude hooks already installed in {}", path.display()));
+    }
+    backup(path)?;
+    let text = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
+    write_file(path, &format!("{text}\n"))?;
+    Ok(format!("installed claude hooks in {}", path.display()))
+}
+
+const CLAUDE_EVENTS: &[&str] = &["SessionStart", "UserPromptSubmit", "PreToolUse", "Notification", "Stop"];
+
+/// Adds purr's hook to each event, keeping whatever is already there. Idempotent.
+pub fn merge_claude_hooks(mut settings: Value, exe: &str) -> Value {
+    let command = format!("{exe} hook claude");
+    if !settings.is_object() {
+        settings = json!({});
+    }
+    let root = settings.as_object_mut().expect("object");
+    let hooks = root.entry("hooks").or_insert_with(|| json!({}));
+    if !hooks.is_object() {
+        *hooks = json!({});
+    }
+    let hooks = hooks.as_object_mut().expect("object");
+    for event in CLAUDE_EVENTS {
+        let list = hooks.entry(*event).or_insert_with(|| json!([]));
+        if !list.is_array() {
+            *list = json!([]);
+        }
+        let list = list.as_array_mut().expect("array");
+        let present = list.iter().any(|entry| {
+            entry
+                .get("hooks")
+                .and_then(Value::as_array)
+                .is_some_and(|hs| hs.iter().any(|h| h.get("command").and_then(Value::as_str) == Some(command.as_str())))
+        });
+        if !present {
+            list.push(json!({ "matcher": "", "hooks": [{ "type": "command", "command": command }] }));
+        }
+    }
+    settings
+}
+
+fn install_codex(path: &Path, exe: &str) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let line = codex_notify_line(exe);
+    let table: toml::Table = text.parse().map_err(|e| format!("{} is not valid TOML: {e}", path.display()))?;
+    if let Some(existing) = table.get("notify") {
+        let ours: toml::Table = line.parse().expect("valid toml");
+        return if Some(existing) == ours.get("notify") {
+            Ok(format!("codex notify already set in {}", path.display()))
+        } else {
+            Err(format!("{} already sets `notify`; not touching it", path.display()))
+        };
+    }
+    backup(path)?;
+    // A top-level key has to come before the first [table].
+    write_file(path, &format!("{line}\n{text}"))?;
+    Ok(format!("set codex notify in {}", path.display()))
+}
+
+fn codex_notify_line(exe: &str) -> String {
+    let quoted = |s: &str| serde_json::to_string(s).expect("string");
+    format!("notify = [{}, \"hook\", \"codex\"]", quoted(exe))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_is_idempotent_and_keeps_existing() {
+        let existing = json!({
+            "theme": "dark",
+            "hooks": { "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "say done" }] }] }
+        });
+        let once = merge_claude_hooks(existing, "/x/purr");
+        let twice = merge_claude_hooks(once.clone(), "/x/purr");
+        assert_eq!(once, twice);
+        assert_eq!(once["theme"], "dark");
+        let stop = once["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 2);
+        assert_eq!(stop[0]["hooks"][0]["command"], "say done");
+        assert_eq!(stop[1]["hooks"][0]["command"], "/x/purr hook claude");
+        for e in CLAUDE_EVENTS {
+            assert!(once["hooks"][*e].is_array());
+        }
+    }
+
+    #[test]
+    fn claude_hook_events() {
+        let (e, s) = parse_claude_hook(r#"{"hook_event_name":"Stop","session_id":"s1"}"#).unwrap();
+        assert_eq!((e, s.as_deref()), (HookEvent::Done, Some("s1")));
+        assert!(parse_claude_hook(r#"{"hook_event_name":"Other"}"#).is_none());
+    }
+
+    #[test]
+    fn codex_hook_and_line() {
+        assert!(parse_codex_hook(r#"{"type":"agent-turn-complete"}"#).is_some());
+        assert!(parse_codex_hook(r#"{"type":"x"}"#).is_none());
+        let t: toml::Table = codex_notify_line("/a b/purr").parse().unwrap();
+        assert_eq!(t["notify"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn non_subcommands_launch_the_gui() {
+        assert_eq!(run(&["purr".into(), "-psn_0_1".into()]), None);
+        assert_eq!(run(&["purr".into()]), None);
+    }
+}

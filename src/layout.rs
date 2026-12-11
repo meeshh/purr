@@ -35,6 +35,19 @@ impl Rect {
 }
 
 impl Layout {
+    pub fn name(self) -> &'static str {
+        match self {
+            Layout::Horizontal => "horizontal",
+            Layout::Fat => "fat",
+            Layout::Grid => "grid",
+            Layout::Stack => "stack",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Layout> {
+        [Layout::Horizontal, Layout::Fat, Layout::Grid, Layout::Stack].into_iter().find(|l| l.name() == name)
+    }
+
     pub fn next(self) -> Layout {
         let i = ENABLED.iter().position(|l| *l == self).map_or(0, |i| i + 1);
         ENABLED[i % ENABLED.len()]

@@ -1,5 +1,6 @@
-//! Everything here mirrors the kitty.conf this terminal was modelled on.
-//! One look on purpose: no theme or config file to load at startup.
+//! Everything here mirrors the kitty.conf this terminal was modelled on, except the agent-mode sidebar and palette sizes.
+//! One look on purpose: these are constants, with no theme or config file to load at startup.
+//! (The state file, state.toml, holds settings and workspaces; it is not config.)
 
 pub const FONT_FAMILY: &str = "FiraCode Nerd Font Mono";
 pub const FONT_SIZE: f32 = 14.0;
@@ -25,6 +26,19 @@ pub const WORDMARK_ALPHA: f32 = 0.10;
 
 pub const SCROLLBACK_LINES: usize = 10_000;
 pub const TAB_TITLE_MAX_CHARS: usize = 28;
+
+/// Agent mode: the sidebar's width in cells, and the command palette's size.
+pub const SIDEBAR_COLS: usize = 30;
+pub const PALETTE_WIDTH_COLS: usize = 70;
+pub const PALETTE_ROWS: usize = 12;
+pub const PALETTE_BG: theme::Rgb = theme::INACTIVE_TAB_BG;
+pub const PALETTE_BORDER: theme::Rgb = theme::INACTIVE_BORDER;
+pub const PALETTE_SELECTED_BG: theme::Rgb = theme::ACTIVE_TAB_BG;
+pub const PALETTE_SELECTED_FG: theme::Rgb = theme::ACTIVE_TAB_FG;
+/// Agent states in the sidebar.
+pub const AGENT_WORKING: theme::Rgb = theme::ANSI[4];
+pub const AGENT_WAITING: theme::Rgb = theme::ANSI[3];
+pub const AGENT_DONE: theme::Rgb = theme::ANSI[2];
 
 pub mod theme {
     //! Catppuccin Mocha, with the magenta cursor and active border from kitty.conf.

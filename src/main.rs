@@ -1,17 +1,23 @@
 //! purr: a small terminal for macOS with kitty's tabs, windows and layouts.
 
+mod agents;
 mod bindings;
+mod cli;
 mod config;
 mod glyphs;
 mod gpu;
 mod input;
+mod ipc;
 mod layout;
 mod macos;
 mod pane;
+mod palette;
+mod state;
 mod window;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::Event as TermEvent;
 use alacritty_terminal::vte::ansi::Rgb;
@@ -20,23 +26,52 @@ use winit::event::{Ime, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::WindowId;
 
+use agents::{AgentState, Signal};
 use gpu::Gpu;
+use ipc::Command;
 use pane::{PaneId, UserEvent};
+use palette::PaletteAction;
+use state::{Saver, State};
 use window::{AppRequest, Clipboard, OsWindow, Spawner};
+
+/// How often agent mode wakes up to look at the panes.
+const TICK: Duration = Duration::from_millis(500);
+/// Even if nothing else changed, agent mode saves its workspaces this often (cwds drift).
+const PERIODIC_SAVE: Duration = Duration::from_secs(30);
 
 struct App {
     gpu: Option<Gpu>,
     windows: HashMap<WindowId, OsWindow>,
     spawner: Spawner,
     clipboard: Clipboard,
+    state: State,
+    saver: Saver,
+    agent_mode: bool,
+    socket: PathBuf,
+    next_slot: u32,
+    last_periodic: Instant,
 }
 
 impl App {
-    fn new(proxy: EventLoopProxy<UserEvent>) -> Self {
-        App { gpu: None, windows: HashMap::new(), spawner: Spawner { proxy, next_id: 0 }, clipboard: Clipboard::new() }
+    fn new(proxy: EventLoopProxy<UserEvent>, socket: PathBuf) -> Self {
+        let state = state::load();
+        let spawner = Spawner { proxy, next_id: 0, socket: socket.clone(), next_workspace: state.next_workspace_id.max(1) };
+        App {
+            gpu: None,
+            windows: HashMap::new(),
+            spawner,
+            clipboard: Clipboard::new(),
+            agent_mode: state.agent_default,
+            state,
+            saver: Saver::default(),
+            socket,
+            next_slot: 0,
+            last_periodic: Instant::now(),
+        }
     }
 
-    fn open_window(&mut self, event_loop: &ActiveEventLoop, cwd: Option<PathBuf>) {
+    /// Opens a window: with `saved` workspaces restored into it, or a fresh one.
+    fn open_window(&mut self, event_loop: &ActiveEventLoop, cwd: Option<PathBuf>, saved: Option<(u32, &[state::SavedWorkspace])>) {
         let Some(window) = window::create(event_loop) else { return };
         let surface = match &self.gpu {
             Some(gpu) => gpu.instance.create_surface(window.clone()).expect("create surface"),
@@ -47,20 +82,43 @@ impl App {
             }
         };
         let gpu = self.gpu.as_ref().expect("gpu");
-        match OsWindow::new(window, gpu, surface, &mut self.spawner, cwd) {
+        let made = match saved {
+            Some((_, list)) => OsWindow::restore(window, gpu, surface, &mut self.spawner, list),
+            None => OsWindow::new(window, gpu, surface, &mut self.spawner, cwd),
+        };
+        match made {
             Some(mut w) => {
+                w.slot = match saved {
+                    Some((slot, _)) => slot,
+                    None => self.next_slot,
+                };
+                self.next_slot = self.next_slot.max(w.slot + 1);
+                w.set_agent_mode(self.agent_mode);
                 #[cfg(debug_assertions)]
-                w.demo(&mut self.spawner, &mut self.clipboard);
+                if saved.is_none() {
+                    w.demo(&mut self.spawner, &mut self.clipboard);
+                }
                 w.relayout();
                 self.windows.insert(w.id(), w);
+                if self.agent_mode {
+                    self.saver.mark(Instant::now());
+                }
             }
-            None if self.windows.is_empty() => event_loop.exit(),
+            None if self.windows.is_empty() && saved.is_none() => event_loop.exit(),
             None => {}
         }
     }
 
     fn close_window(&mut self, event_loop: &ActiveEventLoop, id: WindowId) {
+        // Park the window's workspaces in the state before it goes.
+        if self.agent_mode {
+            self.sync_state();
+        }
         self.windows.remove(&id);
+        if self.agent_mode {
+            self.sync_state();
+            self.saver.mark(Instant::now());
+        }
         if self.windows.is_empty() {
             event_loop.exit();
         }
@@ -70,20 +128,291 @@ impl App {
         self.windows.values_mut().find(|w| w.has_pane(pane))
     }
 
+    // ---- state ----------------------------------------------------------
+
+    /// Brings the saved workspaces up to date with the windows. Workspaces no window shows are parked.
+    fn sync_state(&mut self) {
+        let mut closed = HashSet::new();
+        let mut live = Vec::new();
+        for w in self.windows.values_mut() {
+            closed.extend(w.closed_workspaces.drain(..));
+            live.extend(w.snapshot());
+        }
+        let live_ids: HashSet<u64> = live.iter().map(|w| w.id).collect();
+        self.state.workspaces.retain(|w| !closed.contains(&w.id) && !live_ids.contains(&w.id));
+        for w in &mut self.state.workspaces {
+            w.window = None;
+        }
+        live.sort_by_key(|w| (w.window, w.id));
+        self.state.workspaces.extend(live);
+        self.state.next_workspace_id = self.state.next_workspace_id.max(self.spawner.next_workspace);
+    }
+
+    /// Forgets workspaces that closed. Only agent mode keeps workspaces in the state.
+    fn collect_closed(&mut self) {
+        let mut any = false;
+        for w in self.windows.values_mut() {
+            for id in w.closed_workspaces.drain(..) {
+                self.state.workspaces.retain(|s| s.id != id);
+                any = true;
+            }
+        }
+        if any && self.agent_mode {
+            self.saver.mark(Instant::now());
+        }
+    }
+
+    /// Writes state.toml now. Normal mode leaves the saved workspaces as they were.
+    fn save_now(&mut self) {
+        if self.agent_mode {
+            self.sync_state();
+        }
+        if let Err(e) = state::save(&self.state) {
+            eprintln!("[purr] could not save state: {e}");
+        }
+        self.saver.clear();
+    }
+
+    fn set_agent_mode(&mut self, on: bool) {
+        if self.agent_mode == on {
+            return;
+        }
+        if !on {
+            self.save_now();
+        }
+        self.agent_mode = on;
+        for w in self.windows.values_mut() {
+            w.set_agent_mode(on);
+        }
+        if on {
+            // Workspaces saved by an earlier run that weren't restored become parked.
+            self.sync_state();
+            self.saver.mark(Instant::now());
+        }
+    }
+
+    /// Saves a change to the settings straight away.
+    fn settings_changed(&mut self) {
+        self.save_now();
+    }
+
+    fn palette_actions(&mut self) -> Vec<(String, PaletteAction)> {
+        let parked: Vec<(u64, String)> = if self.agent_mode {
+            self.sync_state();
+            self.state.workspaces.iter().filter(|w| w.window.is_none()).map(|w| (w.id, w.name.clone())).collect()
+        } else {
+            Vec::new()
+        };
+        palette::actions(self.agent_mode, self.state.agent_default, self.state.sound, self.state.banner, &parked)
+    }
+
+    fn apply_palette_action(&mut self, id: WindowId, action: PaletteAction) {
+        match action {
+            PaletteAction::NewWorkspace => {
+                if let Some(w) = self.windows.get_mut(&id) {
+                    let root = w.active_cwd().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("/"));
+                    let name = root.file_name().map_or_else(|| String::from("workspace"), |n| n.to_string_lossy().into_owned());
+                    w.new_workspace(&mut self.spawner, name, root);
+                }
+            }
+            PaletteAction::CloseWorkspace => {
+                if let Some(w) = self.windows.get_mut(&id) {
+                    w.close_workspace();
+                }
+            }
+            PaletteAction::ToggleAgentMode => self.set_agent_mode(!self.agent_mode),
+            PaletteAction::AgentDefault(on) => {
+                self.state.agent_default = on;
+                self.settings_changed();
+            }
+            PaletteAction::Sound(on) => {
+                self.state.sound = on;
+                self.settings_changed();
+            }
+            PaletteAction::Banner(on) => {
+                self.state.banner = on;
+                self.settings_changed();
+            }
+            PaletteAction::Reopen(ws) => {
+                if !self.agent_mode {
+                    return;
+                }
+                let Some(pos) = self.state.workspaces.iter().position(|w| w.id == ws) else { return };
+                let saved = self.state.workspaces.remove(pos);
+                if let Some(w) = self.windows.get_mut(&id) {
+                    if !w.add_saved(&mut self.spawner, &saved) {
+                        self.state.workspaces.push(saved);
+                    }
+                }
+            }
+        }
+        if self.agent_mode {
+            self.saver.mark(Instant::now());
+        }
+    }
+
+    // ---- requests -----------------------------------------------------
+
     fn handle_request(&mut self, event_loop: &ActiveEventLoop, id: WindowId, request: AppRequest) {
         match request {
-            AppRequest::NewOsWindow(cwd) => self.open_window(event_loop, cwd),
+            AppRequest::NewOsWindow(cwd) => self.open_window(event_loop, cwd, None),
             AppRequest::CloseOsWindow => self.close_window(event_loop, id),
-            AppRequest::Quit => event_loop.exit(),
+            AppRequest::Quit => {
+                if self.agent_mode {
+                    self.save_now();
+                }
+                event_loop.exit();
+            }
+            AppRequest::OpenPalette => {
+                let entries: Vec<_> = self.windows.values().flat_map(OsWindow::palette_entries).collect();
+                let actions = self.palette_actions();
+                if let Some(w) = self.windows.get_mut(&id) {
+                    w.open_palette(entries, actions);
+                }
+            }
+            AppRequest::Jump(pane) => self.jump(pane),
+            AppRequest::Palette(action) => self.apply_palette_action(id, action),
+            AppRequest::ToggleAgentMode => self.set_agent_mode(!self.agent_mode),
+            AppRequest::Changed => {
+                if self.agent_mode {
+                    self.saver.mark(Instant::now());
+                }
+            }
+        }
+        self.collect_closed();
+    }
+
+    /// Brings the window holding `pane` forward with the pane focused.
+    fn jump(&mut self, pane: PaneId) {
+        if let Some(w) = self.window_of(pane) {
+            w.window.set_minimized(false);
+            w.window.focus_window();
+            w.jump_to(pane);
+            w.window.request_redraw();
+        }
+    }
+
+    /// A command from the `purr` CLI or an agent's hook; the reply goes back over the socket.
+    fn control(&mut self, command: Command) -> String {
+        let ok = String::from("ok");
+        match command {
+            Command::Agent(on) => {
+                self.set_agent_mode(on);
+                ok
+            }
+            Command::AgentDefault(on) => {
+                self.state.agent_default = on;
+                self.settings_changed();
+                ok
+            }
+            Command::Sound(on) => {
+                self.state.sound = on;
+                self.settings_changed();
+                ok
+            }
+            Command::Banner(on) => {
+                self.state.banner = on;
+                self.settings_changed();
+                ok
+            }
+            Command::NewWorkspace { name, dir, from_pane } => {
+                if !self.agent_mode {
+                    return String::from("error\tagent mode is off: run `purr agent on`");
+                }
+                let target = from_pane.and_then(|p| self.windows.iter().find(|(_, w)| w.has_pane(p)).map(|(id, _)| *id));
+                let target = target.or_else(|| self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id)).or_else(|| self.windows.keys().next().copied());
+                let Some(w) = target.and_then(|id| self.windows.get_mut(&id)) else { return String::from("error\tno window") };
+                let name = if name.is_empty() { dir.file_name().map_or_else(|| String::from("workspace"), |n| n.to_string_lossy().into_owned()) } else { name };
+                if w.new_workspace(&mut self.spawner, name, dir) {
+                    self.saver.mark(Instant::now());
+                    ok
+                } else {
+                    String::from("error\tcould not start a shell")
+                }
+            }
+            Command::Hook { pane, agent, event, session } => {
+                let Some(w) = self.window_of(pane) else { return String::from("error\tno such pane") };
+                if let Some(p) = w.pane_mut(pane) {
+                    if p.agent.kind.is_none() {
+                        p.agent.kind = agents::by_key(&agent);
+                    }
+                    p.agent.on(Signal::Hook(event, session), Instant::now());
+                }
+                w.window.request_redraw();
+                if self.agent_mode {
+                    self.saver.mark(Instant::now());
+                }
+                ok
+            }
+        }
+    }
+
+    /// Plays and shows what `tick` collected, unless muted.
+    fn alert(&self, pane: PaneId, state: AgentState, title: &str) {
+        let (sound, body) = match state {
+            AgentState::Waiting => ("Glass", "Waiting for you"),
+            AgentState::Done => ("Pop", "Finished"),
+            _ => return,
+        };
+        if self.state.sound {
+            macos::play_sound(sound);
+        }
+        if self.state.banner {
+            macos::notify(title, body, pane);
         }
     }
 }
 
 impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.windows.is_empty() {
-            self.open_window(event_loop, None);
+        if !self.windows.is_empty() {
+            return;
         }
+        if self.agent_mode {
+            let mut slots: Vec<u32> = self.state.workspaces.iter().filter_map(|w| w.window).collect();
+            slots.sort_unstable();
+            slots.dedup();
+            for slot in slots {
+                let saved: Vec<_> = self.state.workspaces.iter().filter(|w| w.window == Some(slot)).cloned().collect();
+                self.open_window(event_loop, None, Some((slot, saved.as_slice())));
+            }
+        }
+        if self.windows.is_empty() {
+            self.open_window(event_loop, None, None);
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        if self.agent_mode {
+            let mut alerts = Vec::new();
+            for w in self.windows.values_mut() {
+                w.tick(now, &mut alerts);
+            }
+            for (pane, state, title) in alerts {
+                self.alert(pane, state, &title);
+            }
+            self.collect_closed();
+            if now.duration_since(self.last_periodic) >= PERIODIC_SAVE {
+                self.last_periodic = now;
+                self.saver.mark(now);
+            }
+        }
+        if self.saver.due(now) {
+            self.save_now();
+        }
+        if self.agent_mode || self.saver.is_dirty() {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(now + TICK));
+        } else {
+            event_loop.set_control_flow(ControlFlow::Wait);
+        }
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if self.agent_mode {
+            self.save_now();
+        }
+        let _ = std::fs::remove_file(&self.socket);
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -136,13 +465,32 @@ impl ApplicationHandler<UserEvent> for App {
         };
         if let Some(request) = request {
             self.handle_request(event_loop, id, request);
-        } else if self.windows.get(&id).is_some_and(OsWindow::is_empty) {
+        }
+        if self.windows.get(&id).is_some_and(OsWindow::is_empty) {
             self.close_window(event_loop, id);
         }
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
-        let UserEvent::Term(pane_id, event) = event;
+        match event {
+            UserEvent::Term(pane_id, event) => self.term_event(event_loop, pane_id, event),
+            UserEvent::Control(command, reply) => {
+                let answer = self.control(command);
+                let _ = reply.send(answer);
+            }
+            UserEvent::Attention(pane_id) => {
+                if let Some(pane) = self.window_of(pane_id).and_then(|w| w.pane_mut(pane_id)) {
+                    pane.agent.on(Signal::Notify, Instant::now());
+                }
+            }
+            UserEvent::NotificationClicked(pane_id) => self.jump(pane_id),
+        }
+        self.collect_closed();
+    }
+}
+
+impl App {
+    fn term_event(&mut self, event_loop: &ActiveEventLoop, pane_id: PaneId, event: TermEvent) {
         // OSC 52 writes go to the clipboard; reads are refused so a program
         // can't quietly pull what you copied elsewhere.
         if let TermEvent::ClipboardStore(_, text) = &event {
@@ -151,10 +499,18 @@ impl ApplicationHandler<UserEvent> for App {
         }
         let Some(win) = self.window_of(pane_id) else { return };
         match event {
-            TermEvent::Wakeup | TermEvent::MouseCursorDirty | TermEvent::CursorBlinkingChange => win.window.request_redraw(),
+            TermEvent::Wakeup => {
+                if let Some(pane) = win.pane_mut(pane_id) {
+                    pane.saw_output = true;
+                    pane.agent.on(Signal::Output, Instant::now());
+                }
+                win.window.request_redraw();
+            }
+            TermEvent::MouseCursorDirty | TermEvent::CursorBlinkingChange => win.window.request_redraw(),
             TermEvent::Title(title) => {
                 if let Some(pane) = win.pane_mut(pane_id) {
                     pane.title = title;
+                    pane.agent.on(Signal::Title, Instant::now());
                 }
                 win.update_title();
                 win.window.request_redraw();
@@ -215,12 +571,20 @@ fn use_account_shell() {
 }
 
 fn main() {
+    // `purr agent on`, `purr hooks install …` and friends run here and exit; anything else starts the GUI.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(code) = cli::run(&args) {
+        std::process::exit(code);
+    }
     use_account_shell();
     // Sets TERM and COLORTERM for the shells we start.
     alacritty_terminal::tty::setup_env();
     let event_loop = EventLoop::<UserEvent>::with_user_event().build().expect("event loop");
     event_loop.set_control_flow(ControlFlow::Wait);
-    let mut app = App::new(event_loop.create_proxy());
+    let socket = ipc::socket_path();
+    ipc::serve(socket.clone(), event_loop.create_proxy());
+    macos::init_notifications(event_loop.create_proxy());
+    let mut app = App::new(event_loop.create_proxy(), socket);
     if let Err(e) = event_loop.run_app(&mut app) {
         eprintln!("[purr] {e}");
     }

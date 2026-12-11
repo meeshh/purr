@@ -1,0 +1,174 @@
+//! Persistent app state (`state.toml`): agent-mode settings and saved workspaces.
+//! This is state, not config: purr writes it, the user doesn't edit it.
+
+use serde::{Deserialize, Serialize};
+use std::io;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct State {
+    pub agent_default: bool,
+    #[serde(default = "yes")]
+    pub sound: bool,
+    #[serde(default = "yes")]
+    pub banner: bool,
+    pub next_workspace_id: u64,
+    pub workspaces: Vec<SavedWorkspace>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State { agent_default: false, sound: true, banner: true, next_workspace_id: 0, workspaces: Vec::new() }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedWorkspace {
+    pub id: u64,
+    pub name: String,
+    pub root: PathBuf,
+    pub window: Option<u32>,
+    pub active_tab: usize,
+    pub tabs: Vec<SavedTab>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedTab {
+    pub layout: String,
+    pub active: usize,
+    pub panes: Vec<SavedPane>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedPane {
+    pub cwd: Option<PathBuf>,
+    /// Registry key of the agent that was running.
+    pub agent: Option<String>,
+    pub session_id: Option<String>,
+}
+
+pub fn path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(PathBuf::from(home).join("Library/Application Support/purr/state.toml"))
+}
+
+pub fn to_toml(state: &State) -> String {
+    toml::to_string_pretty(state).unwrap_or_default()
+}
+
+pub fn from_toml(text: &str) -> Result<State, String> {
+    toml::from_str(text).map_err(|e| e.to_string())
+}
+
+pub fn load() -> State {
+    let Some(path) = path() else { return State::default() };
+    let Ok(text) = std::fs::read_to_string(&path) else { return State::default() };
+    match from_toml(&text) {
+        Ok(state) => state,
+        Err(err) => {
+            let bad = path.with_extension("toml.bad");
+            eprintln!("[purr] {}: {err}; moved to {}", path.display(), bad.display());
+            let _ = std::fs::rename(&path, &bad);
+            State::default()
+        }
+    }
+}
+
+pub fn save(state: &State) -> io::Result<()> {
+    let path = path().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no HOME"))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, to_toml(state))?;
+    std::fs::rename(&tmp, &path)
+}
+
+/// Debounces saves: due one second after the first change since the last save.
+#[derive(Debug, Default)]
+pub struct Saver {
+    dirty: Option<Instant>,
+}
+
+impl Saver {
+    const DELAY: Duration = Duration::from_secs(1);
+
+    pub fn mark(&mut self, now: Instant) {
+        self.dirty.get_or_insert(now);
+    }
+
+    pub fn due(&self, now: Instant) -> bool {
+        self.dirty.is_some_and(|t| now.duration_since(t) >= Self::DELAY)
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty.is_some()
+    }
+
+    pub fn clear(&mut self) {
+        self.dirty = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_is_default() {
+        let s = from_toml("").unwrap();
+        assert_eq!(s, State::default());
+        assert!(s.sound && s.banner && !s.agent_default);
+    }
+
+    #[test]
+    fn round_trip() {
+        let s = State {
+            agent_default: true,
+            sound: false,
+            banner: true,
+            next_workspace_id: 7,
+            workspaces: vec![SavedWorkspace {
+                id: 3,
+                name: "api".into(),
+                root: "/tmp/api".into(),
+                window: Some(1),
+                active_tab: 1,
+                tabs: vec![
+                    SavedTab {
+                        layout: "grid".into(),
+                        active: 1,
+                        panes: vec![
+                            SavedPane { cwd: Some("/tmp/api".into()), agent: Some("claude".into()), session_id: Some("abc".into()) },
+                            SavedPane::default(),
+                        ],
+                    },
+                    SavedTab::default(),
+                ],
+            }],
+        };
+        assert_eq!(from_toml(&to_toml(&s)).unwrap(), s);
+    }
+
+    #[test]
+    fn saver_debounce() {
+        let t = Instant::now();
+        let mut s = Saver::default();
+        assert!(!s.due(t));
+        s.mark(t);
+        s.mark(t + Duration::from_millis(900));
+        assert!(!s.due(t + Duration::from_millis(900)));
+        assert!(s.due(t + Duration::from_secs(1)));
+        s.clear();
+        assert!(!s.due(t + Duration::from_secs(5)));
+    }
+}

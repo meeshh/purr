@@ -42,6 +42,11 @@ pub enum Action {
     ToggleFullscreen,
     Minimize,
     Hide,
+    TogglePalette,
+    ToggleAgentMode,
+    FocusWorkspace(usize),
+    NextWorkspace,
+    PrevWorkspace,
 }
 
 /// What a key press is, in every form a binding might match on.
@@ -141,6 +146,12 @@ pub fn lookup(k: &KeyId, state: ModifiersState) -> Option<Action> {
         if k.char('s') {
             return Some(GotoLayout(Layout::Stack));
         }
+        if k.char('a') {
+            return Some(ToggleAgentMode);
+        }
+        if k.char('k') {
+            return Some(ClearToCursor);
+        }
     }
 
     // kitty defaults on macOS
@@ -158,7 +169,7 @@ pub fn lookup(k: &KeyId, state: ModifiersState) -> Option<Action> {
         } else if k.char('v') {
             Paste
         } else if k.char('k') {
-            ClearToCursor
+            TogglePalette
         } else if k.char('m') {
             Minimize
         } else if k.char('h') {
@@ -207,6 +218,17 @@ pub fn lookup(k: &KeyId, state: ModifiersState) -> Option<Action> {
 
     if m.is(true, true, false, false) && k.char('f') {
         return Some(ToggleFullscreen);
+    }
+    if m.is(true, true, false, false) {
+        if let Some(n) = k.digit() {
+            return Some(FocusWorkspace(n));
+        }
+        if k.punct(']', KeyCode::BracketRight) {
+            return Some(NextWorkspace);
+        }
+        if k.punct('[', KeyCode::BracketLeft) {
+            return Some(PrevWorkspace);
+        }
     }
     if m.is(false, true, false, false) && k.named(NamedKey::Tab) {
         return Some(NextTab);
@@ -282,4 +304,46 @@ pub fn lookup(k: &KeyId, state: ModifiersState) -> Option<Action> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ch(c: char) -> KeyId {
+        KeyId { ch: Some(c), named: None, code: None }
+    }
+
+    fn code(c: KeyCode) -> KeyId {
+        KeyId { ch: None, named: None, code: Some(c) }
+    }
+
+    const CMD: ModifiersState = ModifiersState::SUPER;
+
+    #[test]
+    fn cmd_k_opens_the_palette_and_cmd_shift_k_clears() {
+        assert_eq!(lookup(&ch('k'), CMD), Some(Action::TogglePalette));
+        assert_eq!(lookup(&ch('k'), CMD | ModifiersState::SHIFT), Some(Action::ClearToCursor));
+    }
+
+    #[test]
+    fn cmd_shift_a_toggles_agent_mode() {
+        assert_eq!(lookup(&ch('a'), CMD | ModifiersState::SHIFT), Some(Action::ToggleAgentMode));
+    }
+
+    #[test]
+    fn ctrl_cmd_digits_focus_workspaces() {
+        let m = CMD | ModifiersState::CONTROL;
+        assert_eq!(lookup(&code(KeyCode::Digit1), m), Some(Action::FocusWorkspace(0)));
+        assert_eq!(lookup(&code(KeyCode::Digit9), m), Some(Action::FocusWorkspace(8)));
+        assert_eq!(lookup(&code(KeyCode::Digit2), CMD), Some(Action::FocusWindow(1)));
+    }
+
+    #[test]
+    fn ctrl_cmd_brackets_cycle_workspaces_and_f_stays_fullscreen() {
+        let m = CMD | ModifiersState::CONTROL;
+        assert_eq!(lookup(&ch(']'), m), Some(Action::NextWorkspace));
+        assert_eq!(lookup(&code(KeyCode::BracketLeft), m), Some(Action::PrevWorkspace));
+        assert_eq!(lookup(&ch('f'), m), Some(Action::ToggleFullscreen));
+    }
 }
