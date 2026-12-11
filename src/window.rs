@@ -146,6 +146,8 @@ pub struct OsWindow {
     /// Where the keyboard goes, and the highlighted row of each sidebar panel.
     panel: Panel,
     cursor: [usize; 2],
+    /// Debug builds' `PURR_DEMO` clicks, replayed after a frame has placed everything.
+    demo_clicks: Vec<(f64, f64)>,
     /// Workspaces that closed since the app last looked; they leave the saved state.
     pub closed_workspaces: Vec<u64>,
     geometry: HashMap<PaneId, PaneGeometry>,
@@ -372,6 +374,7 @@ impl OsWindow {
             sidebar_hits: Vec::new(),
             panel: Panel::Terminal,
             cursor: [0; 2],
+            demo_clicks: Vec::new(),
             closed_workspaces: Vec::new(),
             geometry: HashMap::new(),
             tab_hits: Vec::new(),
@@ -458,7 +461,7 @@ impl OsWindow {
         let slots = layout.arrange(area, tab_panes.len(), tab_active);
         let multiple = slots.iter().filter(|s| s.is_some()).count() > 1;
         let s = self.scale();
-        // Agent mode frames even a lone pane, so the magenta always shows where the keyboard is.
+        // Agent mode frames even a lone pane, so the accent always shows where the keyboard is.
         let border = if multiple || self.agent_mode { config::BORDER_WIDTH_PX } else { 0.0 };
         let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
         for (id, slot) in tab_panes.iter().zip(slots) {
@@ -817,6 +820,14 @@ impl OsWindow {
                 "next_window" => Action::NextWindow,
                 "bigger" => Action::FontBigger,
                 "workspaces_panel" => Action::FocusPanel(Panel::Workspaces),
+                // `click:x,y` in physical pixels, after a first frame has placed the sidebar rows.
+                click if click.starts_with("click:") => {
+                    let xy: Vec<f64> = click[6..].split(';').filter_map(|v| v.parse().ok()).collect();
+                    if let [x, y] = xy[..] {
+                        self.demo_clicks.push((x, y));
+                    }
+                    continue;
+                }
                 "palette" => {
                     self.open_palette(self.palette_entries(), Vec::new());
                     if let (Some(st), Ok(q)) = (self.palette.as_mut(), std::env::var("PURR_DEMO_QUERY")) {
@@ -1135,6 +1146,43 @@ impl OsWindow {
         self.window.request_redraw();
     }
 
+    /// A click in the sidebar: anywhere in a panel focuses it; on a row it also highlights the
+    /// row and switches to its workspace, tab or session, keeping the keyboard in the panel.
+    fn sidebar_click(&mut self, x: f32, y: f32) -> bool {
+        if !self.agent_mode || x >= self.sidebar_width() {
+            return false;
+        }
+        let [top, bottom] = self.sidebar_boxes();
+        let panel = if top.contains(x, y) {
+            Panel::Workspaces
+        } else if bottom.contains(x, y) {
+            Panel::Sessions
+        } else {
+            return true;
+        };
+        let hit = self.sidebar_hits.iter().find(|(r, _)| r.contains(x, y)).map(|(_, h)| *h);
+        self.focus_panel(panel);
+        if let Some(hit) = hit {
+            self.activate_row(hit);
+            let rows = if panel == Panel::Workspaces { self.workspace_rows() } else { self.session_rows() };
+            let which = if panel == Panel::Workspaces { 0 } else { 1 };
+            if let Some(i) = rows.iter().position(|r| *r == hit) {
+                self.cursor[which] = i;
+            }
+        }
+        self.window.request_redraw();
+        true
+    }
+
+    /// Shows what a sidebar row stands for.
+    fn activate_row(&mut self, hit: SidebarHit) {
+        match hit {
+            SidebarHit::Workspace(i) => self.focus_workspace(i),
+            SidebarHit::Tab(t) => self.focus_tab(t),
+            SidebarHit::Pane(p) => self.jump_to(p),
+        }
+    }
+
     /// Keys while a sidebar panel has the keyboard, lazygit style: j/k or arrows move,
     /// enter opens, 1/2 and tab switch panels, esc goes back to the terminal.
     fn sidebar_key(&mut self, id: &KeyId, spawner: &mut Spawner, clipboard: &mut Clipboard) -> Option<AppRequest> {
@@ -1242,19 +1290,7 @@ impl OsWindow {
     pub fn mouse_input(&mut self, state: ElementState, button: MouseButton) {
         let (x, y) = (self.mouse.pos.x as f32, self.mouse.pos.y as f32);
         if state == ElementState::Pressed && button == MouseButton::Left {
-            let hit = self.sidebar_hits.iter().find(|(r, _)| r.contains(x, y)).map(|(_, h)| *h);
-            if let Some(hit) = hit {
-                match hit {
-                    SidebarHit::Workspace(i) => self.focus_workspace(i),
-                    SidebarHit::Tab(t) => {
-                        self.focus_tab(t);
-                        self.focus_panel(Panel::Terminal);
-                    }
-                    SidebarHit::Pane(id) => {
-                        self.jump_to(id);
-                        self.focus_panel(Panel::Terminal);
-                    }
-                }
+            if self.sidebar_click(x, y) {
                 return;
             }
             if let Some((_, tab))= self.tab_hits.iter().find(|(r, _)| r.contains(x, y)) {
@@ -1419,6 +1455,12 @@ impl OsWindow {
         if std::mem::take(&mut self.glyphs.overflowed) {
             self.window.request_redraw();
         }
+        for (x, y) in std::mem::take(&mut self.demo_clicks) {
+            self.mouse.pos = PhysicalPosition::new(x, y);
+            self.mouse_input(ElementState::Pressed, MouseButton::Left);
+            self.mouse_input(ElementState::Released, MouseButton::Left);
+            self.window.request_redraw();
+        }
     }
 
     /// The purr logo, faint, in the top-right corner, under the text and any cell backgrounds.
@@ -1427,7 +1469,7 @@ impl OsWindow {
         let s = self.scale();
         let unit = config::LOGO_HEIGHT * s / 110.0;
         let (w, h) = (272.0 * unit, 110.0 * unit);
-        let inset = (config::WINDOW_MARGIN + config::WINDOW_PADDING) * s;
+        let inset = config::LOGO_INSET * s;
         let x = (self.window.inner_size().width as f32 - inset - 268.0 * unit).round();
         let y = (inset - 10.6 * unit).round();
         back.push(Instance::shape(LOGO, x, y, w, h, rgba(theme::LOGO, config::LOGO_ALPHA)));
@@ -1595,7 +1637,7 @@ impl OsWindow {
         used
     }
 
-    /// Agent mode's two sidebar panels, framed like panes (magenta only when focused): workspaces on top, sessions below.
+    /// Agent mode's two sidebar panels, framed like panes (accent-coloured only when focused): workspaces on top, sessions below.
     fn sidebar_boxes(&self) -> [Rect; 2] {
         let s = self.scale();
         let m = config::WINDOW_MARGIN * s;

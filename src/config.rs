@@ -25,6 +25,8 @@ pub const INACTIVE_TEXT_ALPHA: f32 = 0.6;
 /// The purr logo in the window's top-right corner: its height in points (the p's descender
 /// included), and how faintly the mark and the word show.
 pub const LOGO_HEIGHT: f32 = 36.0;
+/// How far the logo sits from the window's top and right edges, in points, clear of the frames.
+pub const LOGO_INSET: f32 = 18.0;
 pub const LOGO_ALPHA: f32 = 0.14;
 pub const WORDMARK_ALPHA: f32 = 0.10;
 
@@ -45,22 +47,24 @@ pub const AGENT_WAITING: theme::Rgb = theme::ANSI[3];
 pub const AGENT_DONE: theme::Rgb = theme::ANSI[2];
 
 pub mod theme {
-    //! Catppuccin Mocha, with the magenta cursor and active border from kitty.conf.
+    //! Catppuccin Mocha, with its pastel green as the one accent: cursor, focus and selection.
     pub type Rgb = [u8; 3];
 
     pub const FOREGROUND: Rgb = [0xCD, 0xD6, 0xF4];
     pub const BACKGROUND: Rgb = [0x1E, 0x1E, 0x2E];
     pub const SELECTION_FG: Rgb = [0x1E, 0x1E, 0x2E];
     pub const SELECTION_BG: Rgb = [0xF5, 0xE0, 0xDC];
-    pub const CURSOR: Rgb = [0xFF, 0x00, 0xFF];
+    /// Catppuccin's green, the accent for whatever has the keyboard.
+    pub const ACCENT: Rgb = [0xA6, 0xE3, 0xA1];
+    pub const CURSOR: Rgb = ACCENT;
     pub const CURSOR_TEXT: Rgb = [0x1E, 0x1E, 0x2E];
 
-    pub const ACTIVE_BORDER: Rgb = [0xFF, 0x00, 0xFF];
+    pub const ACTIVE_BORDER: Rgb = ACCENT;
     pub const INACTIVE_BORDER: Rgb = [0x6C, 0x70, 0x86];
     pub const BELL_BORDER: Rgb = [0xF9, 0xE2, 0xAF];
 
     pub const ACTIVE_TAB_FG: Rgb = [0x11, 0x11, 0x1B];
-    pub const ACTIVE_TAB_BG: Rgb = [0xCB, 0xA6, 0xF7];
+    pub const ACTIVE_TAB_BG: Rgb = ACCENT;
     pub const INACTIVE_TAB_FG: Rgb = [0xCD, 0xD6, 0xF4];
     pub const INACTIVE_TAB_BG: Rgb = [0x18, 0x18, 0x25];
     pub const TAB_BAR_BG: Rgb = [0x11, 0x11, 0x1B];
