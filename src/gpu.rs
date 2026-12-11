@@ -16,6 +16,8 @@ pub const TRIANGLE_LOWER_RIGHT: u32 = 4;
 /// The purr mark and the word beside it, drawn by the shader in one 272×110 box.
 pub const LOGO: u32 = 5;
 pub const WORDMARK: u32 = 6;
+/// A rounded rectangle's outline: `uv` carries the corner radius and the line width, in pixels.
+pub const FRAME: u32 = 7;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -34,6 +36,10 @@ impl Instance {
 
     pub fn shape(kind: u32, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) -> Self {
         Self { rect: [x, y, w, h], uv: [0.0; 4], color, kind, _pad: [0; 3] }
+    }
+
+    pub fn frame(x: f32, y: f32, w: f32, h: f32, radius: f32, thickness: f32, color: [f32; 4]) -> Self {
+        Self { rect: [x, y, w, h], uv: [radius, thickness, 0.0, 0.0], color, kind: FRAME, _pad: [0; 3] }
     }
 
     pub fn glyph(x: f32, y: f32, uv: [f32; 4], color: [f32; 4], colored: bool) -> Self {

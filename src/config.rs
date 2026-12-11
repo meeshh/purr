@@ -9,12 +9,16 @@ pub const FONT_SIZE_MIN: f32 = 6.0;
 pub const FONT_SIZE_MAX: f32 = 72.0;
 
 /// In points, like kitty's `window_margin_width` / `window_padding_width`.
-pub const WINDOW_MARGIN: f32 = 8.0;
-pub const WINDOW_PADDING: f32 = 8.0;
+pub const WINDOW_MARGIN: f32 = 2.0;
+pub const WINDOW_PADDING: f32 = 5.0;
 /// In device pixels, like kitty's `window_border_width 4px`.
 pub const BORDER_WIDTH_PX: f32 = 4.0;
+/// Corner radius of pane and sidebar frames, in points, echoing the window's own corners.
+pub const FRAME_RADIUS: f32 = 8.0;
 
 pub const BACKGROUND_OPACITY: f32 = 0.95;
+/// Agent mode's sidebar is a little more see-through than the terminal, to set it apart.
+pub const SIDEBAR_OPACITY: f32 = 0.80;
 pub const BACKGROUND_BLUR: i32 = 10;
 pub const INACTIVE_TEXT_ALPHA: f32 = 0.6;
 
@@ -28,7 +32,7 @@ pub const SCROLLBACK_LINES: usize = 10_000;
 pub const TAB_TITLE_MAX_CHARS: usize = 28;
 
 /// Agent mode: the sidebar's width in cells, and the command palette's size.
-pub const SIDEBAR_COLS: usize = 30;
+pub const SIDEBAR_COLS: usize = 32;
 pub const PALETTE_WIDTH_COLS: usize = 70;
 pub const PALETTE_ROWS: usize = 12;
 pub const PALETTE_BG: theme::Rgb = theme::INACTIVE_TAB_BG;

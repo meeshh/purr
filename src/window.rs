@@ -21,7 +21,7 @@ use winit::platform::macos::WindowAttributesExtMacOS;
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorIcon, Fullscreen, UserAttentionType, Window, WindowId};
 
-use crate::bindings::{self, Action, KeyId};
+use crate::bindings::{self, Action, KeyId, Panel};
 use crate::config::{self, theme, theme::Rgb};
 use crate::glyphs::{FontStyle, GlyphCache};
 use crate::gpu::{Canvas, Gpu, Instance, LOGO, TRIANGLE_LOWER_RIGHT, TRIANGLE_UPPER_LEFT, WORDMARK};
@@ -29,7 +29,7 @@ use crate::input;
 use crate::layout::{Layout, Rect};
 use crate::agents::{self, AgentState, Foreground, Signal};
 use crate::pane::{self, Pane, PaneId, UserEvent};
-use crate::palette::{self, Entry, Palette, PaletteAction};
+use crate::palette::{self, Command, Entry, Mode, Palette, PaletteAction, Pick};
 use crate::state::{SavedPane, SavedTab, SavedWorkspace};
 
 /// Things only the application can do.
@@ -98,13 +98,21 @@ pub struct Workspace {
     branch: Option<String>,
 }
 
-#[derive(Clone, Copy)]
+/// A row of the sidebar: a workspace, one of the active workspace's tabs, or a pane (session).
+#[derive(Clone, Copy, PartialEq)]
 enum SidebarHit {
     Workspace(usize),
+    Tab(usize),
     Pane(PaneId),
 }
 
-type PaletteState = (Palette, Vec<Entry>, Vec<(String, PaletteAction)>);
+/// The open palette: the query, and what it can show.
+struct PaletteState {
+    p: Palette,
+    entries: Vec<Entry>,
+    commands: Vec<Command>,
+    shortcuts: Vec<Command>,
+}
 
 #[derive(Clone, Copy)]
 struct PaneGeometry {
@@ -135,6 +143,9 @@ pub struct OsWindow {
     agent_mode: bool,
     palette: Option<PaletteState>,
     sidebar_hits: Vec<(Rect, SidebarHit)>,
+    /// Where the keyboard goes, and the highlighted row of each sidebar panel.
+    panel: Panel,
+    cursor: [usize; 2],
     /// Workspaces that closed since the app last looked; they leave the saved state.
     pub closed_workspaces: Vec<u64>,
     geometry: HashMap<PaneId, PaneGeometry>,
@@ -314,6 +325,7 @@ impl OsWindow {
 
     pub fn set_agent_mode(&mut self, on: bool) {
         self.agent_mode = on;
+        self.panel = Panel::Terminal;
         self.palette = None;
         self.sidebar_hits.clear();
         self.relayout();
@@ -358,6 +370,8 @@ impl OsWindow {
             agent_mode: false,
             palette: None,
             sidebar_hits: Vec::new(),
+            panel: Panel::Terminal,
+            cursor: [0; 2],
             closed_workspaces: Vec::new(),
             geometry: HashMap::new(),
             tab_hits: Vec::new(),
@@ -444,7 +458,8 @@ impl OsWindow {
         let slots = layout.arrange(area, tab_panes.len(), tab_active);
         let multiple = slots.iter().filter(|s| s.is_some()).count() > 1;
         let s = self.scale();
-        let border = if multiple { config::BORDER_WIDTH_PX } else { 0.0 };
+        // Agent mode frames even a lone pane, so the magenta always shows where the keyboard is.
+        let border = if multiple || self.agent_mode { config::BORDER_WIDTH_PX } else { 0.0 };
         let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
         for (id, slot) in tab_panes.iter().zip(slots) {
             let Some(slot) = slot else { continue };
@@ -617,11 +632,30 @@ impl OsWindow {
         self.window.set_title(title);
     }
 
+    /// Next / previous window. In agent mode the sidebar's two panels are stops in the same
+    /// ring, before the panes: workspaces, sessions, pane 1, pane 2, … and round again.
     fn cycle_pane(&mut self, delta: isize) {
         let Some(tab) = self.tab() else { return };
-        let n = tab.panes.len() as isize;
-        if n > 1 {
-            self.focus_pane((tab.active as isize + delta).rem_euclid(n) as usize);
+        let (n, active) = (tab.panes.len(), tab.active);
+        if !self.agent_mode {
+            if n > 1 {
+                self.focus_pane((active as isize + delta).rem_euclid(n as isize) as usize);
+            }
+            return;
+        }
+        let here = match self.panel {
+            Panel::Workspaces => 0,
+            Panel::Sessions => 1,
+            Panel::Terminal => 2 + active,
+        };
+        let next = (here as isize + delta).rem_euclid(2 + n as isize) as usize;
+        match next {
+            0 => self.focus_panel(Panel::Workspaces),
+            1 => self.focus_panel(Panel::Sessions),
+            i => {
+                self.focus_pane(i - 2);
+                self.focus_panel(Panel::Terminal);
+            }
         }
     }
 
@@ -675,6 +709,7 @@ impl OsWindow {
                 | FocusWorkspace(_)
                 | NextWorkspace
                 | PrevWorkspace
+                | FocusPanel(_)
         );
         match action {
             SendText(bytes) => self.write_to_active(bytes),
@@ -758,6 +793,8 @@ impl OsWindow {
             NextWorkspace if self.agent_mode => self.cycle_workspace(1),
             PrevWorkspace if self.agent_mode => self.cycle_workspace(-1),
             FocusWorkspace(_) | NextWorkspace | PrevWorkspace => {}
+            FocusTab(i) => self.focus_tab(i),
+            FocusPanel(p) => self.focus_panel(p),
         }
         self.window.request_redraw();
         structural.then_some(AppRequest::Changed)
@@ -765,6 +802,7 @@ impl OsWindow {
 
     /// Debug builds only: `PURR_DEMO="new_window,new_tab,..."` replays actions at
     /// startup and `PURR_DEMO_TYPE` types into every pane, to check layouts without a keyboard.
+    /// `palette` opens the palette with `PURR_DEMO_QUERY` typed in.
     #[cfg(debug_assertions)]
     pub fn demo(&mut self, spawner: &mut Spawner, clipboard: &mut Clipboard) {
         let Ok(script) = std::env::var("PURR_DEMO") else { return };
@@ -778,6 +816,14 @@ impl OsWindow {
                 "prev_tab" => Action::PrevTab,
                 "next_window" => Action::NextWindow,
                 "bigger" => Action::FontBigger,
+                "workspaces_panel" => Action::FocusPanel(Panel::Workspaces),
+                "palette" => {
+                    self.open_palette(self.palette_entries(), Vec::new());
+                    if let (Some(st), Ok(q)) = (self.palette.as_mut(), std::env::var("PURR_DEMO_QUERY")) {
+                        st.p.query = q;
+                    }
+                    continue;
+                }
                 _ => continue,
             };
             self.perform(action, spawner, clipboard);
@@ -849,6 +895,9 @@ impl OsWindow {
         if let Some(action) = action {
             return self.perform(action, spawner, clipboard);
         }
+        if self.panel != Panel::Terminal {
+            return self.sidebar_key(&id, spawner, clipboard);
+        }
         if mods.super_key() || self.preedit {
             return None;
         }
@@ -878,8 +927,8 @@ impl OsWindow {
 
     pub fn ime_commit(&mut self, text: String) {
         self.preedit = false;
-        if let Some((p, ..)) = self.palette.as_mut() {
-            p.insert(&text);
+        if let Some(st) = self.palette.as_mut() {
+            st.p.insert(&text);
             self.window.request_redraw();
             return;
         }
@@ -917,36 +966,88 @@ impl OsWindow {
         out
     }
 
-    pub fn open_palette(&mut self, entries: Vec<Entry>, actions: Vec<(String, PaletteAction)>) {
-        self.palette = Some((Palette { query: String::new(), selected: 0 }, entries, actions));
+    /// Opens the palette with the app's `commands`; the window adds its own.
+    pub fn open_palette(&mut self, entries: Vec<Entry>, app: Vec<Command>) {
+        let mut commands = self.window_commands();
+        // Going somewhere first, then the app's commands, then the rest of the window's.
+        let split = commands.iter().position(|c| !c.label.starts_with("Go to")).unwrap_or(commands.len());
+        let rest = commands.split_off(split);
+        commands.extend(app);
+        commands.extend(rest);
+        let shortcuts = palette::shortcuts();
+        self.palette = Some(PaletteState { p: Palette::default(), entries, commands, shortcuts });
         self.window.request_redraw();
     }
 
-    /// Indices into the entries (or the actions, after a `>`), best first.
-    fn palette_ranked(&self) -> Vec<usize> {
-        match &self.palette {
-            Some((p, _, actions)) if p.actions_mode() => palette::rank_actions(actions, p.needle()),
-            Some((p, entries, _)) => palette::rank(entries, p.needle()),
-            None => Vec::new(),
+    /// What this window can do from the palette, each with its shortcut.
+    fn window_commands(&self) -> Vec<Command> {
+        use Action::*;
+        let w = PaletteAction::Window;
+        let mut out = Vec::new();
+        if self.agent_mode {
+            for (i, ws) in self.workspaces.iter().enumerate().filter(|(i, _)| *i != self.active_ws) {
+                out.push(Command::new(format!("Go to workspace {}: {}", i + 1, ws.name), w(FocusWorkspace(i))));
+            }
+        }
+        if let Some(ws) = self.ws() {
+            for (i, tab) in ws.tabs.iter().enumerate().filter(|(i, _)| *i != ws.active_tab) {
+                let title = tab.active_pane().and_then(|id| self.panes.get(&id)).map_or("purr", |p| p.title.as_str());
+                out.push(Command::new(format!("Go to tab {}: {title}", i + 1), w(FocusTab(i))));
+            }
+        }
+        if self.agent_mode {
+            out.push(Command::new("Focus the workspaces panel", w(FocusPanel(Panel::Workspaces))));
+            out.push(Command::new("Focus the sessions panel", w(FocusPanel(Panel::Sessions))));
+        }
+        for (label, action) in [
+            ("New tab", NewTab),
+            ("Close tab", CloseTab),
+            ("New split", NewWindow),
+            ("Close split", CloseWindow),
+            ("Next layout", NextLayout),
+            ("Layout: horizontal", GotoLayout(Layout::Horizontal)),
+            ("Layout: fat", GotoLayout(Layout::Fat)),
+            ("Layout: grid", GotoLayout(Layout::Grid)),
+            ("Layout: stack", GotoLayout(Layout::Stack)),
+            ("New OS window", NewOsWindow),
+            ("Toggle fullscreen", ToggleFullscreen),
+            ("Clear the screen and scrollback", ClearToCursor),
+            ("Bigger font", FontBigger),
+            ("Smaller font", FontSmaller),
+            ("Reset font size", FontReset),
+        ] {
+            out.push(Command::new(label, w(action)));
+        }
+        out
+    }
+
+    /// The rows the palette shows, best first.
+    fn palette_picks(&self) -> Vec<Pick> {
+        let Some(st) = &self.palette else { return Vec::new() };
+        let q = st.p.needle();
+        match st.p.mode() {
+            Mode::All => palette::rank_all(&st.entries, &st.commands, q),
+            Mode::Commands => palette::rank_commands(&st.commands, q).into_iter().map(Pick::Command).collect(),
+            Mode::Shortcuts => palette::rank_commands(&st.shortcuts, q).into_iter().map(Pick::Command).collect(),
         }
     }
 
     fn palette_key(&mut self, event: &KeyEvent) -> Option<AppRequest> {
         let mods = self.modifiers;
-        let len = self.palette_ranked().len();
-        let (p, ..) = self.palette.as_mut()?;
+        let len = self.palette_picks().len();
+        let st = self.palette.as_mut()?;
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => self.palette = None,
             Key::Named(NamedKey::Enter) => return self.palette_choose(),
-            Key::Named(NamedKey::ArrowUp) => p.move_selection(-1, len),
-            Key::Named(NamedKey::ArrowDown) => p.move_selection(1, len),
-            Key::Named(NamedKey::Backspace) => p.backspace(),
+            Key::Named(NamedKey::ArrowUp) => st.p.move_selection(-1, len),
+            Key::Named(NamedKey::ArrowDown) => st.p.move_selection(1, len),
+            Key::Named(NamedKey::Backspace) => st.p.backspace(),
             _ => {
                 if mods.super_key() || mods.control_key() {
                     return None;
                 }
                 if let Some(text) = event.text.as_ref().filter(|t| !t.chars().any(char::is_control)) {
-                    p.insert(text);
+                    st.p.insert(text);
                 }
             }
         }
@@ -955,11 +1056,140 @@ impl OsWindow {
     }
 
     fn palette_choose(&mut self) -> Option<AppRequest> {
-        let ranked = self.palette_ranked();
-        let (p, entries, actions) = self.palette.take()?;
-        let i = *ranked.get(p.selected)?;
+        let picks = self.palette_picks();
+        let st = self.palette.as_mut()?;
+        let pick = *picks.get(st.p.selected)?;
         self.window.request_redraw();
-        Some(if p.actions_mode() { AppRequest::Palette(actions[i].1.clone()) } else { AppRequest::Jump(entries[i].pane) })
+        let action = match (st.p.mode(), pick) {
+            (_, Pick::Pane(i)) => {
+                let pane = st.entries[i].pane;
+                self.palette = None;
+                return Some(AppRequest::Jump(pane));
+            }
+            (Mode::Shortcuts, Pick::Command(i)) => st.shortcuts[i].action.clone(),
+            (_, Pick::Command(i)) => st.commands[i].action.clone(),
+        };
+        if action == PaletteAction::ShowShortcuts {
+            st.p = Palette { query: "?".to_string(), selected: 0 };
+            return None;
+        }
+        self.palette = None;
+        Some(AppRequest::Palette(action))
+    }
+
+    /// Types `query` into the open palette, e.g. `?` for the shortcut list.
+    pub fn set_palette_query(&mut self, query: &str) {
+        if let Some(st) = self.palette.as_mut() {
+            st.p = Palette { query: query.to_string(), selected: 0 };
+            self.window.request_redraw();
+        }
+    }
+
+    /// Runs a shortcut's action for the palette, as if its keys were pressed.
+    pub fn run_action(&mut self, action: Action, spawner: &mut Spawner, clipboard: &mut Clipboard) -> Option<AppRequest> {
+        self.perform(action, spawner, clipboard)
+    }
+
+    // ---- sidebar panels -------------------------------------------------
+
+    /// The workspaces panel's rows: every workspace, with the active one's tabs under it.
+    fn workspace_rows(&self) -> Vec<SidebarHit> {
+        let mut out = Vec::new();
+        for (i, ws) in self.workspaces.iter().enumerate() {
+            out.push(SidebarHit::Workspace(i));
+            if i == self.active_ws {
+                out.extend((0..ws.tabs.len()).map(SidebarHit::Tab));
+            }
+        }
+        out
+    }
+
+    /// The sessions panel's rows: every pane of the active workspace.
+    fn session_rows(&self) -> Vec<SidebarHit> {
+        self.ws().map_or_else(Vec::new, |ws| ws.tabs.iter().flat_map(|t| &t.panes).map(|id| SidebarHit::Pane(*id)).collect())
+    }
+
+    /// Where the highlight starts in a panel: on what is showing now.
+    fn current_row(&self, panel: Panel) -> usize {
+        let (rows, want) = match panel {
+            Panel::Workspaces => (self.workspace_rows(), SidebarHit::Tab(self.active_tab())),
+            Panel::Sessions => (self.session_rows(), self.active_pane_id().map_or(SidebarHit::Tab(usize::MAX), SidebarHit::Pane)),
+            Panel::Terminal => return 0,
+        };
+        rows.iter().position(|r| *r == want).unwrap_or(0)
+    }
+
+    fn focus_panel(&mut self, panel: Panel) {
+        let panel = if self.agent_mode { panel } else { Panel::Terminal };
+        if panel == self.panel {
+            return;
+        }
+        match panel {
+            Panel::Workspaces => self.cursor[0] = self.current_row(panel),
+            Panel::Sessions => self.cursor[1] = self.current_row(panel),
+            Panel::Terminal => {}
+        }
+        // Programs see focus leave while the keyboard is in the sidebar.
+        self.send_focus(panel == Panel::Terminal);
+        self.panel = panel;
+        self.window.request_redraw();
+    }
+
+    /// Keys while a sidebar panel has the keyboard, lazygit style: j/k or arrows move,
+    /// enter opens, 1/2 and tab switch panels, esc goes back to the terminal.
+    fn sidebar_key(&mut self, id: &KeyId, spawner: &mut Spawner, clipboard: &mut Clipboard) -> Option<AppRequest> {
+        if self.modifiers.super_key() || self.modifiers.control_key() {
+            return None;
+        }
+        let which = if self.panel == Panel::Workspaces { 0 } else { 1 };
+        let rows = if which == 0 { self.workspace_rows() } else { self.session_rows() };
+        let up = id.named == Some(NamedKey::ArrowUp) || id.ch == Some('k');
+        let down = id.named == Some(NamedKey::ArrowDown) || id.ch == Some('j');
+        let open = matches!(id.named, Some(NamedKey::Enter | NamedKey::Space)) || id.ch == Some('l');
+        if id.named == Some(NamedKey::Escape) || id.ch == Some('0') || id.ch == Some('q') {
+            self.focus_panel(Panel::Terminal);
+        } else if id.named == Some(NamedKey::Tab) {
+            let next = match self.panel {
+                Panel::Workspaces => Panel::Sessions,
+                _ => Panel::Terminal,
+            };
+            self.focus_panel(next);
+        } else if id.ch == Some('1') {
+            self.focus_panel(Panel::Workspaces);
+        } else if id.ch == Some('2') {
+            self.focus_panel(Panel::Sessions);
+        } else if up || down {
+            let last = rows.len().saturating_sub(1);
+            let c = &mut self.cursor[which];
+            *c = if up { c.saturating_sub(1) } else { (*c + 1).min(last) };
+        } else if open {
+            match rows.get(self.cursor[which]).copied() {
+                Some(SidebarHit::Workspace(i)) if i == self.active_ws => self.focus_panel(Panel::Terminal),
+                Some(SidebarHit::Workspace(i)) => {
+                    self.focus_workspace(i);
+                    // The tabs under it moved the rows; keep the highlight on the workspace.
+                    self.cursor[0] = self.workspace_rows().iter().position(|r| *r == SidebarHit::Workspace(self.active_ws)).unwrap_or(0);
+                }
+                Some(SidebarHit::Tab(t)) => {
+                    self.focus_tab(t);
+                    self.focus_panel(Panel::Terminal);
+                }
+                Some(SidebarHit::Pane(p)) => {
+                    self.jump_to(p);
+                    self.focus_panel(Panel::Terminal);
+                }
+                None => {}
+            }
+        } else if id.ch == Some('n') {
+            return Some(AppRequest::Palette(PaletteAction::NewWorkspace));
+        } else if id.ch == Some('t') {
+            self.focus_panel(Panel::Terminal);
+            return self.perform(Action::NewTab, spawner, clipboard);
+        } else {
+            return None;
+        }
+        self.window.request_redraw();
+        None
     }
 
     pub fn focus_changed(&mut self, focused: bool) {
@@ -1016,7 +1246,14 @@ impl OsWindow {
             if let Some(hit) = hit {
                 match hit {
                     SidebarHit::Workspace(i) => self.focus_workspace(i),
-                    SidebarHit::Pane(id) => self.jump_to(id),
+                    SidebarHit::Tab(t) => {
+                        self.focus_tab(t);
+                        self.focus_panel(Panel::Terminal);
+                    }
+                    SidebarHit::Pane(id) => {
+                        self.jump_to(id);
+                        self.focus_panel(Panel::Terminal);
+                    }
                 }
                 return;
             }
@@ -1027,6 +1264,9 @@ impl OsWindow {
             }
         }
         let Some((id, g)) = self.pane_at(x, y) else { return };
+        if state == ElementState::Pressed {
+            self.focus_panel(Panel::Terminal);
+        }
         if state == ElementState::Pressed && Some(id) != self.active_pane_id() {
             if let Some(i) = self.tab().and_then(|t| t.panes.iter().position(|p| *p == id)) {
                 self.focus_pane(i);
@@ -1138,24 +1378,36 @@ impl OsWindow {
         let mut front = Vec::with_capacity(4096);
         let active = self.active_pane_id();
         let multiple = self.geometry.len() > 1;
+        // With the keyboard in a sidebar panel, no pane shows as the one you type into.
+        let typing = self.panel == Panel::Terminal;
+        // The window is cleared at the sidebar's opacity, and everything right of the sidebar is
+        // brought back up to the terminal's: a over b gives a + b(1 - a).
+        let left = self.sidebar_width();
+        let clear_alpha = if left > 0.0 { config::SIDEBAR_OPACITY } else { config::BACKGROUND_OPACITY };
+        if left > 0.0 {
+            let size = self.window.inner_size();
+            let lift = (config::BACKGROUND_OPACITY - clear_alpha) / (1.0 - clear_alpha);
+            back.push(Instance::rect(left, 0.0, size.width as f32 - left, size.height as f32, rgba(theme::BACKGROUND, lift)));
+        }
         self.draw_logo(&mut back);
         let ids: Vec<PaneId> = self.geometry.keys().copied().collect();
         for id in ids {
             let g = self.geometry[&id];
             let is_active = Some(id) == active;
-            if multiple {
+            if multiple || self.agent_mode {
                 let bell = self.panes.get(&id).is_some_and(|p| p.bell);
-                let color = if is_active {
+                let color = if is_active && typing {
                     theme::ACTIVE_BORDER
                 } else if bell {
                     theme::BELL_BORDER
                 } else {
                     theme::INACTIVE_BORDER
                 };
-                push_frame(&mut back, g.border, config::BORDER_WIDTH_PX, rgba(color, 1.0));
+                let b = g.border;
+                back.push(Instance::frame(b.x, b.y, b.w, b.h, config::FRAME_RADIUS * self.scale(), config::BORDER_WIDTH_PX, rgba(color, 1.0)));
             }
             let text_alpha = if multiple && !is_active { config::INACTIVE_TEXT_ALPHA } else { 1.0 };
-            self.draw_pane(gpu, id, g.text, is_active && self.focused, text_alpha, &mut back, &mut front);
+            self.draw_pane(gpu, id, g.text, is_active && self.focused && typing, text_alpha, &mut back, &mut front);
         }
         self.draw_tab_bar(gpu, &mut back, &mut front);
         self.draw_sidebar(gpu, &mut back, &mut front);
@@ -1163,7 +1415,7 @@ impl OsWindow {
         back.append(&mut front);
         self.draw_palette(gpu, &mut back);
         let snapshot = std::env::var_os("PURR_SNAPSHOT").map(PathBuf::from);
-        self.canvas.render(gpu, rgba(theme::BACKGROUND, config::BACKGROUND_OPACITY), &back, snapshot.as_deref());
+        self.canvas.render(gpu, rgba(theme::BACKGROUND, clear_alpha), &back, snapshot.as_deref());
         if std::mem::take(&mut self.glyphs.overflowed) {
             self.window.request_redraw();
         }
@@ -1343,93 +1595,151 @@ impl OsWindow {
         used
     }
 
-    /// Agent mode's left column: this window's workspaces on top, the active workspace's panes below.
+    /// Agent mode's two sidebar panels, framed like panes (magenta only when focused): workspaces on top, sessions below.
+    fn sidebar_boxes(&self) -> [Rect; 2] {
+        let s = self.scale();
+        let m = config::WINDOW_MARGIN * s;
+        // Same height as the panes' area, so the tops and bottoms line up with their frames,
+        // and the same gap between the two panels as between two panes.
+        let w = self.sidebar_width();
+        let h = self.window.inner_size().height as f32 - self.tab_bar_height();
+        let split = (h / 2.0).round();
+        let top = Rect::new(m, m, w - 2.0 * m, split - 2.0 * m);
+        let bottom = Rect::new(m, split + m, w - 2.0 * m, h - split - 2.0 * m);
+        [top, bottom]
+    }
+
+    /// Draws one framed panel, its title as a header line inside the frame, and its rows.
+    /// `rows` are (hit, text, dimmed right-hand text, its colour, is current). Returns nothing;
+    /// hits go to `sidebar_hits`.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn draw_panel(
+        &mut self,
+        gpu: &Gpu,
+        back: &mut Vec<Instance>,
+        front: &mut Vec<Instance>,
+        r: Rect,
+        title: &str,
+        panel: Panel,
+        cursor: usize,
+        rows: Vec<(SidebarHit, String, String, Rgb, bool)>,
+    ) {
+        let s = self.scale();
+        let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
+        let bw = config::BORDER_WIDTH_PX;
+        let pad = (config::WINDOW_PADDING * s).round();
+        // Magenta only for the one place the keyboard is, like the panes' frames.
+        let focused = self.panel == panel;
+        let frame = rgba(if focused { theme::ACTIVE_BORDER } else { theme::INACTIVE_BORDER }, 1.0);
+
+        back.push(Instance::frame(r.x, r.y, r.w, r.h, config::FRAME_RADIUS * s, bw, frame));
+
+        let inset = bw + pad.max((cw * 0.75).round());
+        let x = r.x + inset;
+        let title_y = (r.y + bw + pad * 0.5).round();
+        let (tc, ts) = if focused { (theme::ACTIVE_BORDER, FontStyle::Bold) } else { (theme::dim(theme::FOREGROUND), FontStyle::Bold) };
+        self.draw_text(gpu, front, x, title_y, title, tc, ts, title.chars().count());
+        // A hairline under the title, then the rows.
+        back.push(Instance::rect(x, title_y + ch + (ch * 0.2).round(), r.w - 2.0 * inset, 1.0, rgba(theme::INACTIVE_BORDER, 0.6)));
+        let y0 = title_y + ch + (ch * 0.45).round();
+        let cols = ((r.w - 2.0 * inset) / cw).floor().max(4.0) as usize;
+        let fit = (((r.y + r.h - bw - pad * 0.5 - y0) / ch).floor().max(1.0)) as usize;
+        let first = if focused { cursor.saturating_sub(fit - 1) } else { 0 };
+        for (n, (hit, text, right, right_color, current)) in rows.into_iter().enumerate().skip(first).take(fit) {
+            let y = (y0 + (n - first) as f32 * ch).round();
+            let selected = focused && n == cursor;
+            let (fg, style) = if selected {
+                back.push(Instance::rect(r.x + bw + 2.0, y, r.w - 2.0 * bw - 4.0, ch, rgba(theme::ACTIVE_TAB_BG, 1.0)));
+                (theme::ACTIVE_TAB_FG, FontStyle::Bold)
+            } else if current {
+                (theme::ACTIVE_TAB_BG, FontStyle::Bold)
+            } else {
+                (theme::FOREGROUND, FontStyle::Regular)
+            };
+            let right_cols = right.chars().count();
+            let room = if right_cols > 0 { cols.saturating_sub(right_cols + 1) } else { cols };
+            self.draw_text(gpu, front, x, y, &text, fg, style, room);
+            if right_cols > 0 {
+                let rc = if selected { theme::ACTIVE_TAB_FG } else { right_color };
+                self.draw_text(gpu, front, x + (cols - right_cols) as f32 * cw, y, &right, rc, FontStyle::Regular, right_cols);
+            }
+            self.sidebar_hits.push((Rect::new(r.x, y, r.w, ch), hit));
+        }
+    }
+
+    /// Agent mode's left column, two lazygit-style panels: [1] the window's workspaces with the
+    /// active one's tabs under it, and [2] the active workspace's sessions with their state.
     fn draw_sidebar(&mut self, gpu: &Gpu, back: &mut Vec<Instance>, front: &mut Vec<Instance>) {
         self.sidebar_hits.clear();
         if !self.agent_mode {
             return;
         }
-        let size = self.window.inner_size();
-        let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
-        let w = self.sidebar_width();
-        let height = size.height as f32;
-        back.push(Instance::rect(0.0, 0.0, w, height, rgba(theme::TAB_BAR_BG, config::BACKGROUND_OPACITY)));
-        back.push(Instance::rect(w - 1.0, 0.0, 1.0, height, rgba(theme::INACTIVE_BORDER, 0.6)));
-        let inner = config::SIDEBAR_COLS.saturating_sub(2);
-        let top = (config::WINDOW_MARGIN * self.scale()).round();
-        let half = (height / 2.0 / ch).floor() * ch;
-        back.push(Instance::rect(cw, half - ch * 0.5, w - 2.0 * cw, 1.0, rgba(theme::INACTIVE_BORDER, 0.6)));
+        let [top, bottom] = self.sidebar_boxes();
+        let dim = theme::dim(theme::FOREGROUND);
+        let waiting_in = |panes: &[PaneId]| panes.iter().any(|id| self.panes.get(id).is_some_and(|p| p.agent.state == AgentState::Waiting));
 
-        // Workspaces.
-        let rows: Vec<(String, Option<String>, bool, bool)> = self
-            .workspaces
-            .iter()
-            .enumerate()
-            .map(|(i, ws)| {
-                let waiting = ws.tabs.iter().flat_map(|t| &t.panes).any(|id| self.panes.get(id).is_some_and(|p| p.agent.state == AgentState::Waiting));
-                (format!("{} {}", i + 1, ws.name), ws.branch.clone(), waiting, i == self.active_ws)
-            })
-            .collect();
-        let max_rows = (((half - top) / ch) as usize).saturating_sub(1);
-        for (i, (name, branch, waiting, active)) in rows.into_iter().enumerate().take(max_rows) {
-            let y = top + i as f32 * ch;
-            let (fg, style) = if active {
-                back.push(Instance::rect(0.0, y, w - 1.0, ch, rgba(theme::ACTIVE_TAB_BG, 1.0)));
-                (theme::ACTIVE_TAB_FG, FontStyle::Bold)
-            } else {
-                (theme::FOREGROUND, FontStyle::Regular)
-            };
-            let used = self.draw_text(gpu, front, cw, y, &name, fg, style, inner.saturating_sub(2));
-            if let Some(b) = branch {
-                let dim = if active { theme::ACTIVE_TAB_FG } else { theme::dim(theme::FOREGROUND) };
-                let room = inner.saturating_sub(2).saturating_sub(used + 1);
-                if room > 2 {
-                    self.draw_text(gpu, front, cw + (used + 1) as f32 * cw, y, &b, dim, FontStyle::Regular, room);
+        let mut rows = Vec::new();
+        for hit in self.workspace_rows() {
+            match hit {
+                SidebarHit::Workspace(i) => {
+                    let ws = &self.workspaces[i];
+                    let waiting = ws.tabs.iter().any(|t| waiting_in(&t.panes));
+                    let text = format!("{} {}{}", i + 1, ws.name, ws.branch.as_ref().map_or(String::new(), |b| format!(" ({b})")));
+                    let (right, color) = if waiting { ("●".to_string(), config::AGENT_WAITING) } else { (String::new(), dim) };
+                    rows.push((hit, text, right, color, i == self.active_ws));
                 }
+                SidebarHit::Tab(t) => {
+                    let Some(ws) = self.ws() else { continue };
+                    let tab = &ws.tabs[t];
+                    let title = tab.active_pane().and_then(|id| self.panes.get(&id)).map_or("purr", |p| p.title.as_str());
+                    let branch = if t + 1 == ws.tabs.len() { "└" } else { "├" };
+                    let (right, color) = if waiting_in(&tab.panes) { ("●".to_string(), config::AGENT_WAITING) } else { (String::new(), dim) };
+                    rows.push((hit, format!(" {branch} {}: {title}", t + 1), right, color, t == ws.active_tab));
+                }
+                SidebarHit::Pane(_) => {}
             }
-            if waiting {
-                self.draw_text(gpu, front, cw + (inner - 1) as f32 * cw, y, "●", config::AGENT_WAITING, FontStyle::Bold, 1);
-            }
-            self.sidebar_hits.push((Rect::new(0.0, y, w, ch), SidebarHit::Workspace(i)));
         }
+        self.draw_panel(gpu, back, front, top, "[1] Workspaces", Panel::Workspaces, self.cursor[0], rows);
 
-        // Panes of the active workspace.
         let active_pane = self.active_pane_id();
-        let mut panes: Vec<(PaneId, String, AgentState)> = Vec::new();
+        let mut rows = Vec::new();
         if let Some(ws) = self.ws() {
-            for id in ws.tabs.iter().flat_map(|t| &t.panes) {
-                if let Some(p) = self.panes.get(id) {
+            for (t, tab) in ws.tabs.iter().enumerate() {
+                for id in &tab.panes {
+                    let Some(p) = self.panes.get(id) else { continue };
                     let label = p.agent.kind.map_or_else(|| p.title.clone(), |k| k.label.to_string());
-                    panes.push((*id, label, p.agent.state));
+                    let (word, color) = match p.agent.state {
+                        AgentState::Shell => ("shell", dim),
+                        AgentState::Working => ("working", config::AGENT_WORKING),
+                        AgentState::Waiting => ("waiting", config::AGENT_WAITING),
+                        AgentState::Done => ("done", config::AGENT_DONE),
+                    };
+                    rows.push((SidebarHit::Pane(*id), format!("{} {label}", t + 1), word.to_string(), color, Some(*id) == active_pane));
                 }
             }
         }
-        let max_rows = (((height - half) / ch) as usize).saturating_sub(2);
-        for (i, (id, label, state)) in panes.into_iter().enumerate().take(max_rows) {
-            let y = half + i as f32 * ch;
-            let (word, color) = match state {
-                AgentState::Shell => ("shell", theme::dim(theme::FOREGROUND)),
-                AgentState::Working => ("working", config::AGENT_WORKING),
-                AgentState::Waiting => ("waiting", config::AGENT_WAITING),
-                AgentState::Done => ("done", config::AGENT_DONE),
-            };
-            if Some(id) == active_pane {
-                back.push(Instance::rect(0.0, y, w - 1.0, ch, rgba(theme::INACTIVE_TAB_BG, 1.0)));
-            }
-            self.draw_text(gpu, front, cw, y, &label, theme::FOREGROUND, FontStyle::Regular, inner.saturating_sub(8));
-            self.draw_text(gpu, front, cw + (inner - 7) as f32 * cw, y, word, color, FontStyle::Regular, 7);
-            self.sidebar_hits.push((Rect::new(0.0, y, w, ch), SidebarHit::Pane(id)));
-        }
+        self.draw_panel(gpu, back, front, bottom, "[2] Sessions", Panel::Sessions, self.cursor[1], rows);
     }
 
     /// The command palette, on top of everything: a query line and the best matches under it.
+    /// Panes show a waiting dot and their folder; commands show their shortcut on the right.
     fn draw_palette(&mut self, gpu: &Gpu, out: &mut Vec<Instance>) {
-        let Some((p, entries, actions)) = &self.palette else { return };
-        let (query, selected, actions_mode) = (p.query.clone(), p.selected, p.actions_mode());
-        let rows: Vec<(String, String, bool)> = self
-            .palette_ranked()
+        let picks = self.palette_picks();
+        let Some(st) = &self.palette else { return };
+        let (query, selected, mode) = (st.p.query.clone(), st.p.selected, st.p.mode());
+        // (marker, label, detail, keys)
+        let rows: Vec<(&str, String, String, String)> = picks
             .into_iter()
-            .map(|i| if actions_mode { (actions[i].0.clone(), String::new(), false) } else { (entries[i].label.clone(), entries[i].detail.clone(), entries[i].waiting) })
+            .map(|pick| match pick {
+                Pick::Pane(i) => {
+                    let e = &st.entries[i];
+                    (if e.waiting { "●" } else { " " }, e.label.clone(), e.detail.clone(), String::new())
+                }
+                Pick::Command(i) => {
+                    let c = if mode == Mode::Shortcuts { &st.shortcuts[i] } else { &st.commands[i] };
+                    ("›", c.label.clone(), String::new(), c.keys.clone())
+                }
+            })
             .collect();
         let size = self.window.inner_size();
         let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
@@ -1447,27 +1757,35 @@ impl OsWindow {
         out.push(Instance::rect(x + cw + used as f32 * cw, ty, 2.0, ch, rgba(theme::CURSOR, 1.0)));
         out.push(Instance::rect(x + cw * 0.5, ty + ch * 1.25, w - cw, 1.0, rgba(config::PALETTE_BORDER, 0.8)));
         let first = selected.saturating_sub(config::PALETTE_ROWS - 1);
-        let visible: Vec<_> = rows.iter().enumerate().skip(first).take(config::PALETTE_ROWS).collect();
+        let visible: Vec<_> = rows.into_iter().enumerate().skip(first).take(config::PALETTE_ROWS).collect();
         // Rectangles first, then text, so highlights never cover glyphs.
         for (n, (i, _)) in visible.iter().enumerate() {
             if *i == selected {
                 out.push(Instance::rect(x + 1.0, y + ch * (2.0 + n as f32), w - 2.0, ch, rgba(config::PALETTE_SELECTED_BG, 1.0)));
             }
         }
-        self.draw_text(gpu, out, x + cw, ty, &shown, theme::FOREGROUND, FontStyle::Regular, inner);
-        for (n, (i, (label, detail, waiting))) in visible.into_iter().enumerate() {
+        let dim = theme::dim(theme::FOREGROUND);
+        if query.is_empty() {
+            let hint = "Search sessions and commands    > commands    ? shortcuts";
+            self.draw_text(gpu, out, x + cw * 1.5, ty, hint, dim, FontStyle::Regular, inner.saturating_sub(1));
+        } else {
+            self.draw_text(gpu, out, x + cw, ty, &shown, theme::FOREGROUND, FontStyle::Regular, inner);
+        }
+        for (n, (i, (marker, label, detail, keys))) in visible.into_iter().enumerate() {
             let ry = y + ch * (2.0 + n as f32);
             let sel = i == selected;
-            let (fg, dim) = if sel { (config::PALETTE_SELECTED_FG, config::PALETTE_SELECTED_FG) } else { (theme::FOREGROUND, theme::dim(theme::FOREGROUND)) };
-            let mut at = 0;
-            if *waiting {
-                self.draw_text(gpu, out, x + cw, ry, "●", config::AGENT_WAITING, FontStyle::Bold, 1);
-                at = 2;
+            let (fg, faint) = if sel { (config::PALETTE_SELECTED_FG, config::PALETTE_SELECTED_FG) } else { (theme::FOREGROUND, dim) };
+            let marker_color = if marker == "●" { config::AGENT_WAITING } else { faint };
+            self.draw_text(gpu, out, x + cw, ry, marker, marker_color, FontStyle::Bold, 1);
+            let key_cols = keys.chars().count();
+            let room = inner.saturating_sub(2 + if key_cols > 0 { key_cols + 2 } else { 0 });
+            let used = self.draw_text(gpu, out, x + cw * 3.0, ry, &label, fg, if sel { FontStyle::Bold } else { FontStyle::Regular }, room);
+            if key_cols > 0 {
+                self.draw_text(gpu, out, x + cw * (1.0 + (inner - key_cols) as f32), ry, &keys, faint, FontStyle::Regular, key_cols);
             }
-            let used = self.draw_text(gpu, out, x + cw + at as f32 * cw, ry, label, fg, if sel { FontStyle::Bold } else { FontStyle::Regular }, inner.saturating_sub(at));
-            let room = inner.saturating_sub(at + used + 2);
+            let room = room.saturating_sub(used + 2);
             if !detail.is_empty() && room > 3 {
-                self.draw_text(gpu, out, x + cw + (at + used + 2) as f32 * cw, ry, detail, dim, FontStyle::Regular, room);
+                self.draw_text(gpu, out, x + cw * (3.0 + (used + 2) as f32), ry, &detail, faint, FontStyle::Regular, room);
             }
         }
     }

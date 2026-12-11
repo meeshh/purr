@@ -18,8 +18,9 @@
 - **Good-looking out of the box.** Catppuccin Mocha, FiraCode Nerd Font, a translucent blurred window with no
   title bar, and a slanted powerline tab bar. No config file.
 - **kitty-style windows, tabs and layouts:** `horizontal`, `fat`, `grid` and `stack`.
-- **Agent mode.** Named workspaces, a sidebar showing which coding agents are working, waiting or done, alerts
-  when one needs you, and a fuzzy palette (`cmd+k`) to jump to any pane.
+- **Agent mode.** Named workspaces with their own tabs, lazygit-style sidebar panels showing which coding agents
+  are working, waiting or done, alerts when one needs you, and a palette (`cmd+k`) for every session and command.
+- **At home on macOS.** A full menu bar, with agent mode and its settings a click away.
 
 ## Install
 
@@ -40,8 +41,9 @@ This installs `/Applications/purr.app` and links the `purr` command into `~/.loc
 | `cmd+enter` | new window (split) |
 | `cmd+t` | new tab |
 | `ctrl+shift+l` | next layout |
-| `cmd+k` | command palette |
+| `cmd+k` | palette: sessions and commands (`?` lists every shortcut) |
 | `cmd+shift+a` | toggle agent mode |
+| `cmd+shift+1` / `2` | focus the workspaces / sessions panel |
 | `cmd+plus` / `cmd+minus` | font size |
 
 Everything else, including the full shortcut list, agent mode, hooks and the CLI, is in [docs/usage.md](docs/usage.md).

@@ -1,9 +1,11 @@
-//! Command palette logic: fuzzy ranking of panes and actions, and the query
-//! editing state. No drawing here.
+//! Command palette logic: fuzzy ranking of panes, commands and shortcuts, and the
+//! query editing state. No drawing here.
 
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::time::Instant;
+
+use crate::bindings::{keys_for, Action, SHORTCUTS};
 
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -55,59 +57,123 @@ pub enum PaletteAction {
     Sound(bool),
     Banner(bool),
     Reopen(u64),
+    /// Something the window does itself, as if its shortcut had been pressed.
+    Window(Action),
+    /// Switches the palette to its `?` list of shortcuts.
+    ShowShortcuts,
 }
 
-/// The actions offered after `>`. Workspace actions only make sense in agent
-/// mode. `parked` is (workspace id, name) of workspaces whose window closed.
-pub fn actions(
-    agent_mode: bool,
-    default: bool,
-    sound: bool,
-    banner: bool,
-    parked: &[(u64, String)],
-) -> Vec<(String, PaletteAction)> {
+/// A row of the palette that does something: its label, its shortcut if it has one, and what it runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Command {
+    pub label: String,
+    pub keys: String,
+    pub action: PaletteAction,
+}
+
+impl Command {
+    pub fn new(label: impl Into<String>, action: PaletteAction) -> Self {
+        let keys = match &action {
+            PaletteAction::Window(a) => keys_for(*a),
+            PaletteAction::ToggleAgentMode => keys_for(Action::ToggleAgentMode),
+            _ => String::new(),
+        };
+        Command { label: label.into(), keys, action }
+    }
+}
+
+/// The app's own commands. Workspace actions only make sense in agent mode.
+/// `parked` is (workspace id, name) of workspaces whose window closed.
+pub fn actions(agent_mode: bool, default: bool, sound: bool, banner: bool, parked: &[(u64, String)]) -> Vec<Command> {
+    use PaletteAction::*;
     let mut out = Vec::new();
     if agent_mode {
-        out.push(("New workspace".to_string(), PaletteAction::NewWorkspace));
-        out.push(("Close workspace".to_string(), PaletteAction::CloseWorkspace));
+        out.push(Command::new("New workspace", NewWorkspace));
+        out.push(Command::new("Close workspace", CloseWorkspace));
     }
-    let toggle = if agent_mode { "Turn agent mode off" } else { "Turn agent mode on" };
-    out.push((toggle.to_string(), PaletteAction::ToggleAgentMode));
-    if default {
-        out.push(("Stop making agent mode the default".to_string(), PaletteAction::AgentDefault(false)));
+    out.push(Command::new(if agent_mode { "Turn agent mode off" } else { "Turn agent mode on" }, ToggleAgentMode));
+    out.push(if default {
+        Command::new("Stop making agent mode the default", AgentDefault(false))
     } else {
-        out.push(("Make agent mode the default".to_string(), PaletteAction::AgentDefault(true)));
-    }
-    if sound {
-        out.push(("Mute sounds".to_string(), PaletteAction::Sound(false)));
-    } else {
-        out.push(("Unmute sounds".to_string(), PaletteAction::Sound(true)));
-    }
-    if banner {
-        out.push(("Mute banners".to_string(), PaletteAction::Banner(false)));
-    } else {
-        out.push(("Unmute banners".to_string(), PaletteAction::Banner(true)));
-    }
+        Command::new("Make agent mode the default", AgentDefault(true))
+    });
+    out.push(if sound { Command::new("Mute sounds", Sound(false)) } else { Command::new("Unmute sounds", Sound(true)) });
+    out.push(if banner { Command::new("Mute banners", Banner(false)) } else { Command::new("Unmute banners", Banner(true)) });
     if agent_mode {
         for (id, name) in parked {
-            out.push((format!("Reopen workspace {name}"), PaletteAction::Reopen(*id)));
+            out.push(Command::new(format!("Reopen workspace {name}"), Reopen(*id)));
         }
     }
+    out.push(Command::new("Show keyboard shortcuts", ShowShortcuts));
     out
 }
 
+/// The `?` list: every shortcut, each runnable.
+pub fn shortcuts() -> Vec<Command> {
+    SHORTCUTS
+        .iter()
+        .map(|(keys, what, action)| Command { label: what.to_string(), keys: keys.to_string(), action: PaletteAction::Window(*action) })
+        .collect()
+}
+
+fn haystack(c: &Command) -> String {
+    format!("{} {}", c.label, c.keys)
+}
+
 /// Indices into `list`, best match first; everything in order for an empty query.
-pub fn rank_actions(list: &[(String, PaletteAction)], query: &str) -> Vec<usize> {
+pub fn rank_commands(list: &[Command], query: &str) -> Vec<usize> {
     if query.trim().is_empty() {
         return (0..list.len()).collect();
     }
-    let mut hits: Vec<(usize, u32)> = scores(list.iter().map(|(l, _)| l.as_str()), query)
+    let hay: Vec<String> = list.iter().map(haystack).collect();
+    let mut hits: Vec<(usize, u32)> = scores(hay.iter().map(String::as_str), query)
         .into_iter()
         .enumerate()
         .filter_map(|(i, s)| s.map(|s| (i, s)))
         .collect();
     hits.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     hits.into_iter().map(|(i, _)| i).collect()
+}
+
+/// A row of the default view: a pane to jump to, or a command to run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pick {
+    Pane(usize),
+    Command(usize),
+}
+
+/// Panes and commands together. An empty query lists the panes (waiting first, then
+/// recent) and then the commands; a query mixes them by score, waiting panes still first.
+pub fn rank_all(entries: &[Entry], commands: &[Command], query: &str) -> Vec<Pick> {
+    if query.trim().is_empty() {
+        let panes = rank(entries, query).into_iter().map(Pick::Pane);
+        return panes.chain((0..commands.len()).map(Pick::Command)).collect();
+    }
+    let hay: Vec<String> = commands.iter().map(haystack).collect();
+    let mut hits: Vec<(Pick, bool, u32)> = Vec::new();
+    for (i, s) in scores(entries.iter().map(|e| e.haystack.as_str()), query).into_iter().enumerate() {
+        if let Some(s) = s {
+            hits.push((Pick::Pane(i), entries[i].waiting, s));
+        }
+    }
+    for (i, s) in scores(hay.iter().map(String::as_str), query).into_iter().enumerate() {
+        if let Some(s) = s {
+            hits.push((Pick::Command(i), false, s));
+        }
+    }
+    hits.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)));
+    hits.into_iter().map(|(p, ..)| p).collect()
+}
+
+/// What the palette is showing, picked by the query's first character.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mode {
+    /// Panes and commands.
+    All,
+    /// `>`: commands only.
+    Commands,
+    /// `?`: every keyboard shortcut.
+    Shortcuts,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -136,15 +202,18 @@ impl Palette {
         self.selected = (self.selected as isize + delta).rem_euclid(len as isize) as usize;
     }
 
-    /// A leading `>` switches from panes to actions.
-    pub fn actions_mode(&self) -> bool {
-        self.query.starts_with('>')
+    pub fn mode(&self) -> Mode {
+        match self.query.trim_start().chars().next() {
+            Some('>') => Mode::Commands,
+            Some('?') => Mode::Shortcuts,
+            _ => Mode::All,
+        }
     }
 
-    /// The query without a leading `>` and the spaces around it.
+    /// The query without a leading `>` or `?` and the spaces around it.
     pub fn needle(&self) -> &str {
         let q = self.query.trim_start();
-        q.strip_prefix('>').unwrap_or(q).trim_start()
+        q.strip_prefix(['>', '?']).unwrap_or(q).trim_start()
     }
 }
 
@@ -195,26 +264,47 @@ mod tests {
     fn actions_and_ranking() {
         let parked = vec![(4, "api".to_string())];
         let list = actions(true, false, true, true, &parked);
-        let labels: Vec<&str> = list.iter().map(|(l, _)| l.as_str()).collect();
+        let labels: Vec<&str> = list.iter().map(|c| c.label.as_str()).collect();
         assert!(labels.contains(&"Turn agent mode off"));
         assert!(labels.contains(&"Make agent mode the default"));
         assert!(labels.contains(&"Mute sounds"));
         assert!(labels.contains(&"Reopen workspace api"));
-        let hit = rank_actions(&list, "reopen");
-        assert_eq!(list[hit[0]].1, PaletteAction::Reopen(4));
-        assert_eq!(rank_actions(&list, "").len(), list.len());
+        assert!(labels.contains(&"Show keyboard shortcuts"));
+        let hit = rank_commands(&list, "reopen");
+        assert_eq!(list[hit[0]].action, PaletteAction::Reopen(4));
+        assert_eq!(rank_commands(&list, "").len(), list.len());
+        let toggle = list.iter().find(|c| c.action == PaletteAction::ToggleAgentMode).unwrap();
+        assert_eq!(toggle.keys, "cmd+shift+a");
         let off = actions(false, true, false, false, &parked);
-        assert!(off.iter().any(|(_, a)| *a == PaletteAction::ToggleAgentMode));
-        assert!(off.iter().any(|(_, a)| *a == PaletteAction::Sound(true)));
-        assert!(!off.iter().any(|(_, a)| matches!(a, PaletteAction::Reopen(_) | PaletteAction::NewWorkspace)));
+        assert!(off.iter().any(|c| c.action == PaletteAction::Sound(true)));
+        assert!(!off.iter().any(|c| matches!(c.action, PaletteAction::Reopen(_) | PaletteAction::NewWorkspace)));
+    }
+
+    #[test]
+    fn panes_and_commands_mix() {
+        let t = Instant::now();
+        let entries = vec![entry(1, "api main claude", false, t), entry(2, "web main codex", true, t)];
+        let commands = vec![Command::new("New tab", PaletteAction::Window(Action::NewTab)), Command::new("Next layout", PaletteAction::Window(Action::NextLayout))];
+        assert_eq!(rank_all(&entries, &commands, ""), vec![Pick::Pane(1), Pick::Pane(0), Pick::Command(0), Pick::Command(1)]);
+        assert_eq!(rank_all(&entries, &commands, "new tab")[0], Pick::Command(0));
+        assert_eq!(rank_all(&entries, &commands, "codex"), vec![Pick::Pane(1)]);
+        assert_eq!(commands[0].keys, "cmd+t");
+    }
+
+    #[test]
+    fn shortcut_list_is_searchable() {
+        let list = shortcuts();
+        let hit = rank_commands(&list, "fullscreen");
+        assert_eq!(list[hit[0]].action, PaletteAction::Window(Action::ToggleFullscreen));
+        assert_eq!(list[rank_commands(&list, "cmd+t")[0]].label, "New tab");
     }
 
     #[test]
     fn palette_editing() {
         let mut p = Palette::default();
-        assert!(!p.actions_mode());
+        assert_eq!(p.mode(), Mode::All);
         p.insert("> mu");
-        assert!(p.actions_mode());
+        assert_eq!(p.mode(), Mode::Commands);
         assert_eq!(p.needle(), "mu");
         p.selected = 3;
         p.backspace();
@@ -222,6 +312,8 @@ mod tests {
         assert_eq!(p.needle(), "m");
         p.query = "api".into();
         assert_eq!(p.needle(), "api");
+        p.query = "? tab".into();
+        assert_eq!((p.mode(), p.needle()), (Mode::Shortcuts, "tab"));
         p.move_selection(-1, 3);
         assert_eq!(p.selected, 2);
         p.move_selection(1, 3);

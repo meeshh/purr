@@ -10,6 +10,7 @@ mod input;
 mod ipc;
 mod layout;
 mod macos;
+mod menu;
 mod pane;
 mod palette;
 mod state;
@@ -24,6 +25,7 @@ use alacritty_terminal::vte::ansi::Rgb;
 use winit::application::ApplicationHandler;
 use winit::event::{Ime, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::platform::macos::EventLoopBuilderExtMacOS;
 use winit::window::WindowId;
 
 use agents::{AgentState, Signal};
@@ -50,6 +52,8 @@ struct App {
     socket: PathBuf,
     next_slot: u32,
     last_periodic: Instant,
+    /// The menu bar's commands by tag, and which tags show a setting's checkmark.
+    menu: Option<menu::Built>,
 }
 
 impl App {
@@ -67,6 +71,7 @@ impl App {
             socket,
             next_slot: 0,
             last_periodic: Instant::now(),
+            menu: None,
         }
     }
 
@@ -189,14 +194,76 @@ impl App {
             self.sync_state();
             self.saver.mark(Instant::now());
         }
+        self.refresh_menu();
     }
 
     /// Saves a change to the settings straight away.
     fn settings_changed(&mut self) {
         self.save_now();
+        self.refresh_menu();
     }
 
-    fn palette_actions(&mut self) -> Vec<(String, PaletteAction)> {
+    /// Puts the menu bar's checkmarks in line with the settings.
+    fn refresh_menu(&self) {
+        let Some(built) = &self.menu else { return };
+        for (tag, setting) in &built.checks {
+            let on = match setting {
+                menu::Setting::AgentMode => self.agent_mode,
+                menu::Setting::AgentDefault => self.state.agent_default,
+                menu::Setting::Sound => self.state.sound,
+                menu::Setting::Banner => self.state.banner,
+            };
+            macos::set_menu_checked(*tag, on);
+        }
+    }
+
+    /// Runs a menu bar item in the focused window (or any window, if none has focus).
+    fn menu_command(&mut self, event_loop: &ActiveEventLoop, tag: usize) {
+        let Some(command) = self.menu.as_ref().and_then(|m| m.commands.get(tag)).cloned() else { return };
+        let target = self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id).or_else(|| self.windows.keys().next().copied());
+        match command {
+            menu::MenuCommand::Website => macos::open_url(menu::WEBSITE),
+            menu::MenuCommand::Toggle(setting) => match setting {
+                menu::Setting::AgentMode => self.set_agent_mode(!self.agent_mode),
+                menu::Setting::AgentDefault => {
+                    self.state.agent_default = !self.state.agent_default;
+                    self.settings_changed();
+                }
+                menu::Setting::Sound => {
+                    self.state.sound = !self.state.sound;
+                    self.settings_changed();
+                }
+                menu::Setting::Banner => {
+                    self.state.banner = !self.state.banner;
+                    self.settings_changed();
+                }
+            },
+            // With every window closed, only a new one makes sense.
+            menu::MenuCommand::Action(bindings::Action::NewOsWindow) if target.is_none() => self.open_window(event_loop, None, None),
+            menu::MenuCommand::Action(bindings::Action::Quit) if target.is_none() => event_loop.exit(),
+            command => {
+                let Some(id) = target else { return };
+                match command {
+                    menu::MenuCommand::Action(action) => {
+                        let request = self.windows.get_mut(&id).and_then(|w| w.run_action(action, &mut self.spawner, &mut self.clipboard));
+                        if let Some(request) = request {
+                            self.handle_request(event_loop, id, request);
+                        }
+                    }
+                    menu::MenuCommand::Palette(action) => self.apply_palette_action(event_loop, id, action),
+                    menu::MenuCommand::Shortcuts => {
+                        self.handle_request(event_loop, id, AppRequest::OpenPalette);
+                        if let Some(w) = self.windows.get_mut(&id) {
+                            w.set_palette_query("?");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn palette_actions(&mut self) -> Vec<palette::Command> {
         let parked: Vec<(u64, String)> = if self.agent_mode {
             self.sync_state();
             self.state.workspaces.iter().filter(|w| w.window.is_none()).map(|w| (w.id, w.name.clone())).collect()
@@ -206,8 +273,17 @@ impl App {
         palette::actions(self.agent_mode, self.state.agent_default, self.state.sound, self.state.banner, &parked)
     }
 
-    fn apply_palette_action(&mut self, id: WindowId, action: PaletteAction) {
+    fn apply_palette_action(&mut self, event_loop: &ActiveEventLoop, id: WindowId, action: PaletteAction) {
         match action {
+            PaletteAction::Window(action) => {
+                let request = self.windows.get_mut(&id).and_then(|w| w.run_action(action, &mut self.spawner, &mut self.clipboard));
+                if let Some(request) = request {
+                    self.handle_request(event_loop, id, request);
+                }
+                return;
+            }
+            // The window shows the shortcut list itself.
+            PaletteAction::ShowShortcuts => return,
             PaletteAction::NewWorkspace => {
                 if let Some(w) = self.windows.get_mut(&id) {
                     let root = w.active_cwd().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("/"));
@@ -271,7 +347,7 @@ impl App {
                 }
             }
             AppRequest::Jump(pane) => self.jump(pane),
-            AppRequest::Palette(action) => self.apply_palette_action(id, action),
+            AppRequest::Palette(action) => self.apply_palette_action(event_loop, id, action),
             AppRequest::ToggleAgentMode => self.set_agent_mode(!self.agent_mode),
             AppRequest::Changed => {
                 if self.agent_mode {
@@ -365,6 +441,13 @@ impl App {
 
 impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.menu.is_none() {
+            let built = menu::build();
+            let checkable: Vec<usize> = built.checks.iter().map(|(tag, _)| *tag).collect();
+            macos::install_menu(&built.menus, &checkable, self.spawner.proxy.clone());
+            self.menu = Some(built);
+            self.refresh_menu();
+        }
         if !self.windows.is_empty() {
             return;
         }
@@ -484,8 +567,10 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             UserEvent::NotificationClicked(pane_id) => self.jump(pane_id),
+            UserEvent::Menu(tag) => self.menu_command(event_loop, tag),
         }
         self.collect_closed();
+        self.refresh_menu();
     }
 }
 
@@ -579,7 +664,16 @@ fn main() {
     use_account_shell();
     // Sets TERM and COLORTERM for the shells we start.
     alacritty_terminal::tty::setup_env();
-    let event_loop = EventLoop::<UserEvent>::with_user_event().build().expect("event loop");
+    // purr installs its own menu bar once the app is running (menu.rs).
+    let mut builder = EventLoop::<UserEvent>::with_user_event();
+    builder.with_default_menu(false);
+    // Debug builds: `PURR_BACKGROUND=1` starts without taking focus, so a test run can't
+    // catch keystrokes meant for another app.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("PURR_BACKGROUND").is_some() {
+        builder.with_activate_ignoring_other_apps(false);
+    }
+    let event_loop = builder.build().expect("event loop");
     event_loop.set_control_flow(ControlFlow::Wait);
     let socket = ipc::socket_path();
     ipc::serve(socket.clone(), event_loop.create_proxy());

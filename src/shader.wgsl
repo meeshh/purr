@@ -19,6 +19,9 @@ struct VertexOut {
     @location(1) color: vec4<f32>,
     @location(2) @interpolate(flat) kind: u32,
     @location(3) local: vec2<f32>,
+    // The instance's own size and uv, uninterpolated, for shapes drawn in pixels (FRAME).
+    @location(4) @interpolate(flat) size: vec2<f32>,
+    @location(5) @interpolate(flat) params: vec4<f32>,
 };
 
 const RECT: u32 = 0u;
@@ -28,6 +31,7 @@ const TRIANGLE_UPPER_LEFT: u32 = 3u;
 const TRIANGLE_LOWER_RIGHT: u32 = 4u;
 const LOGO: u32 = 5u;
 const WORDMARK: u32 = 6u;
+const FRAME: u32 = 7u;
 // Both are drawn in one box of LOGO_BOX units: the mark in its left 100, the word after it.
 const LOGO_BOX: vec2<f32> = vec2<f32>(272.0, 110.0);
 
@@ -98,6 +102,8 @@ fn vs_main(@builtin(vertex_index) index: u32, inst: Instance) -> VertexOut {
     out.color = inst.color;
     out.kind = inst.kind;
     out.local = c;
+    out.size = inst.rect.zw;
+    out.params = inst.uv;
     return out;
 }
 
@@ -132,6 +138,16 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
                 d = sd_wordmark(p);
             }
             let a = clamp(0.5 - d / logo_px, 0.0, 1.0) * in.color.a;
+            return vec4<f32>(in.color.rgb * a, a);
+        }
+        case 7u: {
+            // Signed distance to the rounded rectangle, kept where it is within the line width
+            // inside the edge; one pixel of antialiasing on both sides of the line.
+            let half = in.size * 0.5;
+            let r = min(in.params.x, min(half.x, half.y));
+            let q = abs(in.local * in.size - half) - (half - vec2<f32>(r));
+            let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+            let a = clamp(0.5 - d, 0.0, 1.0) * clamp(0.5 + d + in.params.y, 0.0, 1.0) * in.color.a;
             return vec4<f32>(in.color.rgb * a, a);
         }
         default: {

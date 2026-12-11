@@ -47,6 +47,74 @@ pub enum Action {
     FocusWorkspace(usize),
     NextWorkspace,
     PrevWorkspace,
+    FocusTab(usize),
+    FocusPanel(Panel),
+}
+
+/// Where the keyboard goes in agent mode: the terminal, or one of the sidebar's panels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Panel {
+    #[default]
+    Terminal,
+    Workspaces,
+    Sessions,
+}
+
+/// Every shortcut as people read it, for the palette's command hints and its `?` list.
+/// Rows whose action takes a number run with the first one (workspace 1, window 1, …).
+pub const SHORTCUTS: &[(&str, &str, Action)] = {
+    use Action::*;
+    &[
+        ("cmd+k", "Command palette", TogglePalette),
+        ("cmd+shift+a", "Toggle agent mode", ToggleAgentMode),
+        ("cmd+shift+1", "Focus the workspaces panel", FocusPanel(Panel::Workspaces)),
+        ("cmd+shift+2", "Focus the sessions panel", FocusPanel(Panel::Sessions)),
+        ("cmd+shift+0", "Back to the terminal (esc in a panel)", FocusPanel(Panel::Terminal)),
+        ("ctrl+cmd+1..9", "Go to workspace n", FocusWorkspace(0)),
+        ("ctrl+cmd+]", "Next workspace", NextWorkspace),
+        ("ctrl+cmd+[", "Previous workspace", PrevWorkspace),
+        ("cmd+t", "New tab", NewTab),
+        ("ctrl+shift+q", "Close tab", CloseTab),
+        ("cmd+shift+]", "Next tab", NextTab),
+        ("cmd+shift+[", "Previous tab", PrevTab),
+        ("ctrl+shift+.", "Move tab forward", MoveTabForward),
+        ("ctrl+shift+,", "Move tab back", MoveTabBackward),
+        ("cmd+enter", "New split", NewWindow),
+        ("cmd+shift+d", "Close split", CloseWindow),
+        ("ctrl+shift+]", "Next split or panel", NextWindow),
+        ("ctrl+shift+[", "Previous split or panel", PrevWindow),
+        ("cmd+1..9", "Go to split n", FocusWindow(0)),
+        ("ctrl+shift+f", "Move split forward", MoveWindowForward),
+        ("ctrl+shift+b", "Move split back", MoveWindowBackward),
+        ("ctrl+shift+`", "Move split to the top", MoveWindowToTop),
+        ("ctrl+shift+l", "Next layout", NextLayout),
+        ("cmd+shift+h", "Horizontal layout", GotoLayout(Layout::Horizontal)),
+        ("cmd+shift+s", "Stack layout", GotoLayout(Layout::Stack)),
+        ("cmd+n", "New OS window", NewOsWindow),
+        ("cmd+shift+w", "Close OS window", CloseOsWindow),
+        ("ctrl+cmd+f", "Toggle fullscreen", ToggleFullscreen),
+        ("cmd+c", "Copy", Copy),
+        ("cmd+v", "Paste", Paste),
+        ("cmd+plus", "Bigger font", FontBigger),
+        ("cmd+minus", "Smaller font", FontSmaller),
+        ("cmd+0", "Reset font size", FontReset),
+        ("cmd+shift+k", "Clear the screen and scrollback", ClearToCursor),
+        ("cmd+up / down", "Scroll a line", ScrollLineUp),
+        ("cmd+page up / down", "Scroll a page", ScrollPageUp),
+        ("cmd+home / end", "Scroll to the top / bottom", ScrollTop),
+        ("cmd+m", "Minimize", Minimize),
+        ("cmd+h", "Hide purr", Hide),
+        ("cmd+q", "Quit", Quit),
+    ]
+};
+
+/// The keys for `action`, as shown in the palette, or "" when it has none.
+pub fn keys_for(action: Action) -> String {
+    match action {
+        Action::FocusWorkspace(i) if i < 9 => format!("ctrl+cmd+{}", i + 1),
+        Action::FocusWindow(i) if i < 9 => format!("cmd+{}", i + 1),
+        _ => SHORTCUTS.iter().find(|(_, _, a)| *a == action).map_or_else(String::new, |(k, _, _)| k.to_string()),
+    }
 }
 
 /// What a key press is, in every form a binding might match on.
@@ -151,6 +219,15 @@ pub fn lookup(k: &KeyId, state: ModifiersState) -> Option<Action> {
         }
         if k.char('k') {
             return Some(ClearToCursor);
+        }
+        if k.code(KeyCode::Digit1) {
+            return Some(FocusPanel(Panel::Workspaces));
+        }
+        if k.code(KeyCode::Digit2) {
+            return Some(FocusPanel(Panel::Sessions));
+        }
+        if k.code(KeyCode::Digit0) {
+            return Some(FocusPanel(Panel::Terminal));
         }
     }
 
@@ -324,6 +401,21 @@ mod tests {
     fn cmd_k_opens_the_palette_and_cmd_shift_k_clears() {
         assert_eq!(lookup(&ch('k'), CMD), Some(Action::TogglePalette));
         assert_eq!(lookup(&ch('k'), CMD | ModifiersState::SHIFT), Some(Action::ClearToCursor));
+    }
+
+    #[test]
+    fn cmd_shift_digits_focus_panels() {
+        let m = CMD | ModifiersState::SHIFT;
+        assert_eq!(lookup(&code(KeyCode::Digit1), m), Some(Action::FocusPanel(Panel::Workspaces)));
+        assert_eq!(lookup(&code(KeyCode::Digit2), m), Some(Action::FocusPanel(Panel::Sessions)));
+        assert_eq!(lookup(&code(KeyCode::Digit0), m), Some(Action::FocusPanel(Panel::Terminal)));
+    }
+
+    #[test]
+    fn shortcut_hints() {
+        assert_eq!(keys_for(Action::NewTab), "cmd+t");
+        assert_eq!(keys_for(Action::FocusWorkspace(2)), "ctrl+cmd+3");
+        assert_eq!(keys_for(Action::FocusTab(0)), "");
     }
 
     #[test]

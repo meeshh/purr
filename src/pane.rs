@@ -30,6 +30,8 @@ pub enum UserEvent {
     /// OSC 9 / OSC 777 notification seen in a pane's output.
     Attention(PaneId),
     NotificationClicked(PaneId),
+    /// A menu bar item was chosen; the tag indexes `menu::Built::commands`.
+    Menu(usize),
 }
 
 #[derive(Clone)]
