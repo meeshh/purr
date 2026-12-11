@@ -760,14 +760,14 @@ impl OsWindow {
     }
 
     /// The purr logo, faint, in the top-right corner, under the text and any cell backgrounds.
-    /// Its 272×110-unit box has the drawing within x 14..269 and y 23.5..106, so that is what gets aligned.
+    /// Its 272×110-unit box has the drawing within x 14..268 and y 10.6..106, so that is what gets aligned.
     fn draw_logo(&self, back: &mut Vec<Instance>) {
         let s = self.scale();
         let unit = config::LOGO_HEIGHT * s / 110.0;
         let (w, h) = (272.0 * unit, 110.0 * unit);
         let inset = (config::WINDOW_MARGIN + config::WINDOW_PADDING) * s;
-        let x = (self.window.inner_size().width as f32 - inset - 269.0 * unit).round();
-        let y = (inset - 23.5 * unit).round();
+        let x = (self.window.inner_size().width as f32 - inset - 268.0 * unit).round();
+        let y = (inset - 10.6 * unit).round();
         back.push(Instance::shape(LOGO, x, y, w, h, rgba(theme::LOGO, config::LOGO_ALPHA)));
         back.push(Instance::shape(WORDMARK, x, y, w, h, rgba(theme::FOREGROUND, config::WORDMARK_ALPHA)));
     }

@@ -31,12 +31,6 @@ const WORDMARK: u32 = 6u;
 // Both are drawn in one box of LOGO_BOX units: the mark in its left 100, the word after it.
 const LOGO_BOX: vec2<f32> = vec2<f32>(272.0, 110.0);
 
-fn sd_segment(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
-    let pa = p - a;
-    let ba = b - a;
-    return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
-}
-
 fn sd_triangle(p: vec2<f32>, p0: vec2<f32>, p1: vec2<f32>, p2: vec2<f32>) -> f32 {
     let e0 = p1 - p0;
     let e1 = p2 - p1;
@@ -62,37 +56,32 @@ fn sd_box(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>) -> f32 {
 // A geometric monoline r: a stem, and a shoulder arc from 180° to 45° cut square at the end.
 fn sd_r(p: vec2<f32>, x: f32) -> f32 {
     let q = p - vec2<f32>(x + 17.0, 67.0);
-    let shoulder = max(max(abs(length(q) - 17.0) - 4.0, q.y), 0.7071 * (q.x + q.y));
-    return min(sd_box(p, vec2<f32>(x, 77.5), vec2<f32>(4.0, 10.5)), shoulder);
+    let shoulder = max(max(abs(length(q) - 17.0) - 3.5, q.y), 0.7071 * (q.x + q.y));
+    return min(sd_box(p, vec2<f32>(x, 77.25), vec2<f32>(3.5, 10.25)), shoulder);
 }
 
-// "purr" set in strokes as heavy as the mark's: x-height 46..88, the p's descender to 106.
+// "purr" in strokes as heavy as the mark's: x-height 46.5..87.5, the p's descender to 106.
 fn sd_wordmark(p: vec2<f32>) -> f32 {
-    let pee = min(sd_box(p, vec2<f32>(96.0, 76.0), vec2<f32>(4.0, 30.0)), abs(length(p - vec2<f32>(113.0, 67.0)) - 17.0) - 4.0);
+    let pee = min(sd_box(p, vec2<f32>(96.0, 76.25), vec2<f32>(3.5, 29.75)), abs(length(p - vec2<f32>(113.0, 67.0)) - 17.0) - 3.5);
     let uq = p - vec2<f32>(163.0, 67.0);
-    let you = min(max(abs(length(uq) - 17.0) - 4.0, -uq.y), min(
-        sd_box(p, vec2<f32>(146.0, 56.5), vec2<f32>(4.0, 10.5)),
-        sd_box(p, vec2<f32>(180.0, 67.0), vec2<f32>(4.0, 21.0))));
+    let you = min(max(abs(length(uq) - 17.0) - 3.5, -uq.y), min(
+        sd_box(p, vec2<f32>(146.0, 56.75), vec2<f32>(3.5, 10.25)),
+        sd_box(p, vec2<f32>(180.0, 67.0), vec2<f32>(3.5, 20.5))));
     return min(min(pee, you), min(sd_r(p, 196.0), sd_r(p, 236.0)));
 }
 
-// The purr mark from macos/icon.svg, in the same 100-unit box (y down): a ring that runs out
-// into its tail, and a head with ears cut out of the ring by a little negative space.
+// The purr mark from macos/icon.svg, in the same 100-unit box (y down): a cat seen from behind.
+// The body is a ring whose left side ends in a flat cut above the tail, a band with a slanted
+// end; the head is a smaller ring behind the body, kept a little gap away from it, with ears.
 fn sd_logo(p: vec2<f32>) -> f32 {
-    let head = min(length(p - vec2<f32>(64.6, 38.7)) - 10.0, min(
-        sd_triangle(p, vec2<f32>(55.94, 33.7), vec2<f32>(57.9, 23.5), vec2<f32>(62.6, 29.3)),
-        sd_triangle(p, vec2<f32>(66.6, 29.3), vec2<f32>(71.3, 23.5), vec2<f32>(73.26, 33.7))));
-    let c = vec2<f32>(48.0, 60.0);
-    let bottom = vec2<f32>(48.0, 88.0);
-    let q = p - c;
-    // The ring runs anticlockwise from the bottom round to 215°; the lower-left quarter is open.
-    let angle = degrees(atan2(-q.y, q.x));
-    var ring = abs(length(q) - 28.0);
-    if angle > -145.0 && angle < -90.0 {
-        ring = min(length(p - vec2<f32>(25.06, 76.06)), length(p - bottom));
-    }
-    let body = min(ring, sd_segment(p, bottom, vec2<f32>(18.0, 88.0))) - 4.0;
-    return min(max(body, 3.5 - head), head);
+    let b = vec2<f32>(44.95, 60.44);
+    let ring = max(abs(length(p - b) - 27.77) - 3.5, min(b.x - p.x, p.y - 81.96));
+    let tail = max(max(abs(p.y - 88.0) - 3.5, p.x - (b.x + 1.0)), (105.5 - p.y - p.x) * 0.7071);
+    let head = max(abs(length(p - vec2<f32>(58.31, 32.88)) - 13.57) - 3.2, 32.87 - length(p - b));
+    let ears = min(
+        sd_triangle(p, vec2<f32>(44.21, 24.19), vec2<f32>(48.98, 10.62), vec2<f32>(55.34, 17.83)),
+        sd_triangle(p, vec2<f32>(61.49, 17.83), vec2<f32>(68.91, 10.62), vec2<f32>(72.51, 24.19)));
+    return min(min(ring, tail), min(head, ears));
 }
 
 @vertex
