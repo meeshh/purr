@@ -1,0 +1,214 @@
+//! What shortcuts, menu items and the palette make a window do.
+
+use std::time::Instant;
+
+use alacritty_terminal::grid::Scroll;
+use alacritty_terminal::vte::ansi::{ClearMode, Handler};
+use winit::window::Fullscreen;
+
+use crate::agents::Signal;
+use crate::bindings::{Action, Panel};
+use crate::config::{self};
+use crate::input;
+use crate::layout::Layout;
+
+use super::{AppRequest, Clipboard, OsWindow, Spawner};
+
+impl OsWindow {
+    pub(super) fn perform(&mut self, action: Action, spawner: &mut Spawner, clipboard: &mut Clipboard) -> Option<AppRequest> {
+        use Action::*;
+        let structural = !matches!(
+            action,
+            SendText(_)
+                | Copy
+                | Paste
+                | FontBigger
+                | FontSmaller
+                | FontReset
+                | ScrollLineUp
+                | ScrollLineDown
+                | ScrollPageUp
+                | ScrollPageDown
+                | ScrollTop
+                | ScrollBottom
+                | ClearToCursor
+                | ToggleFullscreen
+                | Minimize
+                | Hide
+                | TogglePalette
+                | FocusWorkspace(_)
+                | NextWorkspace
+                | PrevWorkspace
+                | FocusPanel(_)
+        );
+        match action {
+            SendText(bytes) => self.write_to_active(bytes),
+            NewWindow => self.new_pane(spawner, self.active_cwd()),
+            NewOsWindow => return Some(AppRequest::NewOsWindow(self.active_cwd())),
+            CloseWindow => {
+                if let Some(id) = self.active_pane_id() {
+                    self.remove_pane(id);
+                }
+            }
+            NextWindow => self.cycle_pane(1),
+            PrevWindow => self.cycle_pane(-1),
+            MoveWindowForward => self.move_pane(1),
+            MoveWindowBackward => self.move_pane(-1),
+            MoveWindowToTop => {
+                if let Some(tab) = self.tab_mut()
+                    && tab.active > 0
+                {
+                    let id = tab.panes.remove(tab.active);
+                    tab.panes.insert(0, id);
+                    tab.active = 0;
+                    self.relayout();
+                }
+            }
+            FocusWindow(i) => self.focus_pane(i),
+            NewTab => self.new_tab(spawner, self.active_cwd()),
+            CloseTab => self.close_tab(),
+            NextTab => self.focus_tab((self.active_tab() + 1) % self.tab_count().max(1)),
+            PrevTab => self.focus_tab((self.active_tab() + self.tab_count().max(1) - 1) % self.tab_count().max(1)),
+            MoveTabForward => self.move_tab(1),
+            MoveTabBackward => self.move_tab(-1),
+            CloseOsWindow => return Some(AppRequest::CloseOsWindow),
+            Quit => return Some(AppRequest::Quit),
+            NextLayout | GotoLayout(_) => {
+                if let Some(tab) = self.tab_mut() {
+                    tab.layout = if let GotoLayout(l) = action { l } else { tab.layout.next() };
+                    self.relayout();
+                }
+            }
+            Copy => {
+                if let Some(text) = self.active_pane().and_then(|p| p.term.lock().selection_to_string()) {
+                    clipboard.set(text);
+                }
+            }
+            Paste => {
+                if let (Some(text), Some(pane)) = (clipboard.get(), self.active_pane()) {
+                    let mode = *pane.term.lock().mode();
+                    if !input::paste_runs_commands(&text, mode) || confirm_paste(&text) {
+                        pane.write(input::paste_bytes(&text, mode));
+                        self.scroll(Scroll::Bottom);
+                    }
+                }
+            }
+            FontBigger => self.set_font_size(self.font_size + config::FONT_SIZE_STEP),
+            FontSmaller => self.set_font_size(self.font_size - config::FONT_SIZE_STEP),
+            FontReset => self.set_font_size(config::FONT_SIZE),
+            ScrollLineUp => self.scroll(Scroll::Delta(1)),
+            ScrollLineDown => self.scroll(Scroll::Delta(-1)),
+            ScrollPageUp => self.scroll(Scroll::PageUp),
+            ScrollPageDown => self.scroll(Scroll::PageDown),
+            ScrollTop => self.scroll(Scroll::Top),
+            ScrollBottom => self.scroll(Scroll::Bottom),
+            ClearToCursor => {
+                if let Some(pane) = self.active_pane() {
+                    pane.term.lock().clear_screen(ClearMode::Saved);
+                    // The shell redraws its prompt at the top.
+                    pane.write(&b"\x0c"[..]);
+                }
+            }
+            ToggleFullscreen => {
+                let fs = self.window.fullscreen().is_none().then_some(Fullscreen::Borderless(None));
+                self.window.set_fullscreen(fs);
+            }
+            Minimize => self.window.set_minimized(true),
+            Hide => crate::macos::hide_app(),
+            TogglePalette => {
+                if self.palette.take().is_none() {
+                    return Some(AppRequest::OpenPalette);
+                }
+            }
+            ToggleAgentMode => return Some(AppRequest::ToggleAgentMode),
+            FocusWorkspace(i) if self.agent_mode => self.focus_workspace(i),
+            NextWorkspace if self.agent_mode => self.cycle_workspace(1),
+            PrevWorkspace if self.agent_mode => self.cycle_workspace(-1),
+            FocusWorkspace(_) | NextWorkspace | PrevWorkspace => {}
+            FocusTab(i) => self.focus_tab(i),
+            FocusPanel(p) => self.focus_panel(p),
+        }
+        self.window.request_redraw();
+        structural.then_some(AppRequest::Changed)
+    }
+
+    /// Debug builds only: `PURR_DEMO="new_window,new_tab,..."` replays actions at
+    /// startup and `PURR_DEMO_TYPE` types into every pane, to check layouts without a keyboard.
+    /// `palette` opens the palette with `PURR_DEMO_QUERY` typed in.
+    #[cfg(debug_assertions)]
+    pub fn demo(&mut self, spawner: &mut Spawner, clipboard: &mut Clipboard) {
+        let Ok(script) = std::env::var("PURR_DEMO") else { return };
+        let typed = std::env::var("PURR_DEMO_TYPE").unwrap_or_default();
+        for step in script.split(',') {
+            let action = match step.trim() {
+                "new_window" => Action::NewWindow,
+                "new_tab" => Action::NewTab,
+                "next_layout" => Action::NextLayout,
+                "stack" => Action::GotoLayout(Layout::Stack),
+                "prev_tab" => Action::PrevTab,
+                "next_window" => Action::NextWindow,
+                "bigger" => Action::FontBigger,
+                "workspaces_panel" => Action::FocusPanel(Panel::Workspaces),
+                // `click:x,y` in physical pixels, after a first frame has placed the sidebar rows.
+                click if click.starts_with("click:") => {
+                    let xy: Vec<f64> = click[6..].split(';').filter_map(|v| v.parse().ok()).collect();
+                    if let [x, y] = xy[..] {
+                        self.demo_clicks.push((x, y));
+                    }
+                    continue;
+                }
+                "palette" => {
+                    self.open_palette(self.palette_entries(), Vec::new());
+                    if let (Some(st), Ok(q)) = (self.palette.as_mut(), std::env::var("PURR_DEMO_QUERY")) {
+                        st.p.query = q;
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            self.perform(action, spawner, clipboard);
+        }
+        if !typed.is_empty() {
+            for pane in self.panes.values() {
+                pane.write(format!("{typed}\r").into_bytes());
+            }
+        }
+    }
+
+    fn write_to_active(&mut self, bytes: &'static [u8]) {
+        if let Some(pane) = self.active_pane() {
+            pane.term.lock().scroll_display(Scroll::Bottom);
+            pane.write(bytes);
+            self.note_input();
+        }
+    }
+
+    /// Tells the active pane's tracker that you typed.
+    pub(super) fn note_input(&mut self) {
+        if let Some(id) = self.active_pane_id()
+            && let Some(p) = self.panes.get_mut(&id)
+        {
+            p.agent.on(Signal::Input, Instant::now());
+        }
+    }
+
+    fn scroll(&self, scroll: Scroll) {
+        if let Some(pane) = self.active_pane() {
+            pane.term.lock().scroll_display(scroll);
+            self.window.request_redraw();
+        }
+    }
+}
+
+/// Asks before a paste whose line breaks would each run a command.
+fn confirm_paste(text: &str) -> bool {
+    const PREVIEW_CHARS: usize = 300;
+    let lines = text.lines().filter(|l| !l.trim().is_empty()).count().max(1);
+    let mut preview: String = text.chars().take(PREVIEW_CHARS).collect();
+    if text.chars().count() > PREVIEW_CHARS {
+        preview.push('…');
+    }
+    let message = if lines == 1 { "Paste and run 1 line?".to_string() } else { format!("Paste and run {lines} lines?") };
+    let detail = format!("The program in this pane didn't ask for bracketed paste, so each line break runs a command.\n\n{preview}");
+    crate::macos::ask(&message, &detail, "Paste")
+}
