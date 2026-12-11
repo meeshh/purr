@@ -177,20 +177,19 @@ fn install(which: &str) -> Result<String, String> {
     }
 }
 
+/// Copies `path` to `<path>.purr-bak-<unix time>` before purr changes it.
 fn backup(path: &Path) -> Result<(), String> {
-    if path.exists() {
-        let mut bak = path.as_os_str().to_owned();
-        bak.push(".purr-bak");
-        std::fs::copy(path, &bak).map_err(|e| format!("cannot back up {}: {e}", path.display()))?;
+    if !path.exists() {
+        return Ok(());
     }
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let bak = crate::files::sibling(path, &format!(".purr-bak-{secs}"));
+    std::fs::copy(path, &bak).map_err(|e| format!("cannot back up {}: {e}", path.display()))?;
     Ok(())
 }
 
 fn write_file(path: &Path, text: &str) -> Result<(), String> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    crate::files::write_atomic(path, text, 0o600).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 fn install_claude(path: &Path, exe: &str) -> Result<String, String> {

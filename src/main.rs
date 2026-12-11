@@ -4,6 +4,7 @@ mod agents;
 mod bindings;
 mod cli;
 mod config;
+mod files;
 mod glyphs;
 mod gpu;
 mod input;

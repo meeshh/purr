@@ -85,12 +85,7 @@ pub fn load() -> State {
 
 pub fn save(state: &State) -> io::Result<()> {
     let path = path().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no HOME"))?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, to_toml(state))?;
-    std::fs::rename(&tmp, &path)
+    crate::files::write_atomic(&path, &to_toml(state), 0o600)
 }
 
 /// Debounces saves: due one second after the first change since the last save.
