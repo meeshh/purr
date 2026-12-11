@@ -646,10 +646,10 @@ impl OsWindow {
     }
 
     fn after_focus_change(&mut self) {
-        if let Some(id) = self.active_pane_id() {
-            if let Some(p) = self.panes.get_mut(&id) {
-                p.bell = false;
-            }
+        if let Some(id) = self.active_pane_id()
+            && let Some(p) = self.panes.get_mut(&id)
+        {
+            p.bell = false;
         }
         self.send_focus(true);
         self.update_title();
@@ -657,10 +657,10 @@ impl OsWindow {
 
     /// Focus in/out reports (DECSET 1004) for programs like vim.
     fn send_focus(&self, focused: bool) {
-        if let Some(pane) = self.active_pane() {
-            if pane.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) {
-                pane.write(if focused { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] });
-            }
+        if let Some(pane) = self.active_pane()
+            && pane.term.lock().mode().contains(TermMode::FOCUS_IN_OUT)
+        {
+            pane.write(if focused { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] });
         }
     }
 
@@ -762,13 +762,13 @@ impl OsWindow {
             MoveWindowForward => self.move_pane(1),
             MoveWindowBackward => self.move_pane(-1),
             MoveWindowToTop => {
-                if let Some(tab) = self.tab_mut() {
-                    if tab.active > 0 {
-                        let id = tab.panes.remove(tab.active);
-                        tab.panes.insert(0, id);
-                        tab.active = 0;
-                        self.relayout();
-                    }
+                if let Some(tab) = self.tab_mut()
+                    && tab.active > 0
+                {
+                    let id = tab.panes.remove(tab.active);
+                    tab.panes.insert(0, id);
+                    tab.active = 0;
+                    self.relayout();
                 }
             }
             FocusWindow(i) => self.focus_pane(i),
@@ -892,10 +892,10 @@ impl OsWindow {
 
     /// Tells the active pane's tracker that you typed.
     fn note_input(&mut self) {
-        if let Some(id) = self.active_pane_id() {
-            if let Some(p) = self.panes.get_mut(&id) {
-                p.agent.on(Signal::Input, Instant::now());
-            }
+        if let Some(id) = self.active_pane_id()
+            && let Some(p) = self.panes.get_mut(&id)
+        {
+            p.agent.on(Signal::Input, Instant::now());
         }
     }
 
@@ -1315,11 +1315,11 @@ impl OsWindow {
             }
             return;
         }
-        if self.mouse.selecting {
-            if let Some(sel) = term.selection.as_mut() {
-                sel.update(point, side);
-                self.window.request_redraw();
-            }
+        if self.mouse.selecting
+            && let Some(sel) = term.selection.as_mut()
+        {
+            sel.update(point, side);
+            self.window.request_redraw();
         }
     }
 
@@ -1339,10 +1339,11 @@ impl OsWindow {
         if state == ElementState::Pressed {
             self.focus_panel(Panel::Terminal);
         }
-        if state == ElementState::Pressed && Some(id) != self.active_pane_id() {
-            if let Some(i) = self.tab().and_then(|t| t.panes.iter().position(|p| *p == id)) {
-                self.focus_pane(i);
-            }
+        if state == ElementState::Pressed
+            && Some(id) != self.active_pane_id()
+            && let Some(i) = self.tab().and_then(|t| t.panes.iter().position(|p| *p == id))
+        {
+            self.focus_pane(i);
         }
         let Some(pane) = self.panes.get(&id) else { return };
         let (point, side, col, line) = self.cell_at(pane, &g);
@@ -1376,11 +1377,11 @@ impl OsWindow {
             return;
         }
 
-        if self.modifiers.super_key() {
-            if let Some(url) = self.url_at(pane, line, col) {
-                crate::macos::open_url(&url);
-                return;
-            }
+        if self.modifiers.super_key()
+            && let Some(url) = self.url_at(pane, line, col)
+        {
+            crate::macos::open_url(&url);
+            return;
         }
 
         let now = Instant::now();
@@ -1692,10 +1693,10 @@ impl OsWindow {
         let mut tx = x;
         let mut used = 0;
         for c in text.chars() {
-            if c != ' ' {
-                if let Some(g) = self.glyphs.get(&gpu.queue, &self.canvas.atlas, c, style) {
-                    out.push(Instance::glyph((tx + g.left).round(), (y + baseline - g.top).round(), g.uv, rgba(color, 1.0), g.colored));
-                }
+            if c != ' '
+                && let Some(g) = self.glyphs.get(&gpu.queue, &self.canvas.atlas, c, style)
+            {
+                out.push(Instance::glyph((tx + g.left).round(), (y + baseline - g.top).round(), g.uv, rgba(color, 1.0), g.colored));
             }
             tx += cw;
             used += 1;
@@ -1926,21 +1927,23 @@ impl OsWindow {
                 changed |= pane.agent.on(Signal::Foreground(fg), now);
             }
             changed |= pane.agent.on(Signal::Tick, now);
-            if pane.prefill.is_some() && pane.saw_output && now.duration_since(pane.agent.last_output) >= Duration::from_millis(300) {
-                if let Some(text) = pane.prefill.take() {
-                    pane.write(text.into_bytes());
-                }
+            if pane.prefill.is_some()
+                && pane.saw_output
+                && now.duration_since(pane.agent.last_output) >= Duration::from_millis(300)
+                && let Some(text) = pane.prefill.take()
+            {
+                pane.write(text.into_bytes());
             }
-            if let Some(state) = pane.agent.take_alert(now) {
-                if !(Some(id) == active && seen_window) {
-                    let agent = pane.agent.kind.map_or("purr", |k| k.label);
-                    let workspace = self.workspaces.iter().find(|ws| ws.tabs.iter().any(|t| t.panes.contains(&id)));
-                    let source = match workspace {
-                        Some(ws) if self.workspaces.len() > 1 => format!("{agent} · {}", ws.name),
-                        _ => agent.to_string(),
-                    };
-                    alerts.push(Alert { pane: id, state, source, title: pane.title.clone() });
-                }
+            if let Some(state) = pane.agent.take_alert(now)
+                && !(Some(id) == active && seen_window)
+            {
+                let agent = pane.agent.kind.map_or("purr", |k| k.label);
+                let workspace = self.workspaces.iter().find(|ws| ws.tabs.iter().any(|t| t.panes.contains(&id)));
+                let source = match workspace {
+                    Some(ws) if self.workspaces.len() > 1 => format!("{agent} · {}", ws.name),
+                    _ => agent.to_string(),
+                };
+                alerts.push(Alert { pane: id, state, source, title: pane.title.clone() });
             }
         }
         if now.duration_since(self.last_branch) >= Duration::from_secs(5) {

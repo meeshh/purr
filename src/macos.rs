@@ -314,10 +314,10 @@ unsafe fn build_menu(title: &str, entries: &[MenuEntry], target: &AnyObject, che
                         let _: () = msg_send![&*item, setAction: objc2::sel!(menuItem:)];
                         let _: () = msg_send![&*item, setTarget: target];
                         let _: () = msg_send![&*item, setTag: *tag as isize];
-                        if checkable.contains(tag) {
-                            if let Ok(mut list) = CHECKABLE.lock() {
-                                list.push((*tag, Retained::as_ptr(&item) as usize));
-                            }
+                        if checkable.contains(tag)
+                            && let Ok(mut list) = CHECKABLE.lock()
+                        {
+                            list.push((*tag, Retained::as_ptr(&item) as usize));
                         }
                     } else if let Some(sel) = selector {
                         let _: () = msg_send![&*item, setAction: objc2::runtime::Sel::register(sel)];

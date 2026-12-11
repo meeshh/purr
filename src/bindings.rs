@@ -264,10 +264,8 @@ pub fn lookup(k: &KeyId, state: ModifiersState) -> Option<Action> {
             ScrollTop
         } else if k.named(NamedKey::End) {
             ScrollBottom
-        } else if let Some(n) = k.digit() {
-            FocusWindow(n)
         } else {
-            return None;
+            FocusWindow(k.digit()?)
         };
         return Some(found);
     }
@@ -359,10 +357,8 @@ pub fn lookup(k: &KeyId, state: ModifiersState) -> Option<Action> {
             ScrollTop
         } else if k.named(NamedKey::End) {
             ScrollBottom
-        } else if let Some(n) = k.digit() {
-            FocusWindow(n)
         } else {
-            return None;
+            FocusWindow(k.digit()?)
         };
         return Some(found);
     }

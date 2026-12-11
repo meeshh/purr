@@ -316,10 +316,10 @@ impl App {
                 }
                 let Some(pos) = self.state.workspaces.iter().position(|w| w.id == ws) else { return };
                 let saved = self.state.workspaces.remove(pos);
-                if let Some(w) = self.windows.get_mut(&id) {
-                    if !w.add_saved(&mut self.spawner, &saved) {
-                        self.state.workspaces.push(saved);
-                    }
+                if let Some(w) = self.windows.get_mut(&id)
+                    && !w.add_saved(&mut self.spawner, &saved)
+                {
+                    self.state.workspaces.push(saved);
                 }
             }
         }

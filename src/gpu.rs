@@ -335,7 +335,7 @@ impl Canvas {
         out.extend_from_slice(&[0; 24]);
         for y in 0..h {
             let line = &data[(y * row) as usize..(y * row + w * 4) as usize];
-            for px in line.chunks_exact(4) {
+            for px in line.as_chunks::<4>().0 {
                 let (b, g, r) = if bgra { (px[0], px[1], px[2]) } else { (px[2], px[1], px[0]) };
                 out.extend_from_slice(&[b, g, r, 255]);
             }

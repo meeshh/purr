@@ -108,7 +108,7 @@ impl GlyphCache {
             // Grayscale coverage arrives as RGB triplets; keep one channel as alpha.
             BitmapBuffer::Rgb(rgb) => {
                 let mut out = Vec::with_capacity((w * h * 4) as usize);
-                for px in rgb.chunks_exact(3) {
+                for px in rgb.as_chunks::<3>().0 {
                     let a = px[0].max(px[1]).max(px[2]);
                     out.extend_from_slice(&[255, 255, 255, a]);
                 }
