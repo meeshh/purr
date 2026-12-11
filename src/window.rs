@@ -24,7 +24,7 @@ use winit::window::{CursorIcon, Fullscreen, UserAttentionType, Window, WindowId}
 use crate::bindings::{self, Action, KeyId};
 use crate::config::{self, theme, theme::Rgb};
 use crate::glyphs::{FontStyle, GlyphCache};
-use crate::gpu::{Canvas, Gpu, Instance, TRIANGLE_LOWER_RIGHT, TRIANGLE_UPPER_LEFT};
+use crate::gpu::{Canvas, Gpu, Instance, LOGO, TRIANGLE_LOWER_RIGHT, TRIANGLE_UPPER_LEFT};
 use crate::input;
 use crate::layout::{Layout, Rect};
 use crate::pane::{Pane, PaneId, UserEvent};
@@ -730,6 +730,7 @@ impl OsWindow {
         let mut front = Vec::with_capacity(4096);
         let active = self.active_pane_id();
         let multiple = self.geometry.len() > 1;
+        self.draw_logo(&mut back);
         let ids: Vec<PaneId> = self.geometry.keys().copied().collect();
         for id in ids {
             let g = self.geometry[&id];
@@ -756,6 +757,17 @@ impl OsWindow {
         if std::mem::take(&mut self.glyphs.overflowed) {
             self.window.request_redraw();
         }
+    }
+
+    /// The purr mark, faint, in the top-right corner, under the text and any cell backgrounds.
+    /// Its 100-unit box has the drawing within x 14..80 and y 20..92, so that is what gets aligned.
+    fn draw_logo(&self, back: &mut Vec<Instance>) {
+        let s = self.scale();
+        let size = (config::LOGO_SIZE * s).round();
+        let inset = (config::WINDOW_MARGIN + config::WINDOW_PADDING) * s;
+        let x = self.window.inner_size().width as f32 - inset - 0.80 * size;
+        let y = inset - 0.20 * size;
+        back.push(Instance::shape(LOGO, x, y, size, size, rgba(theme::LOGO, config::LOGO_ALPHA)));
     }
 
     #[allow(clippy::too_many_arguments)]

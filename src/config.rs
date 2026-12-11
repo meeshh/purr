@@ -17,6 +17,10 @@ pub const BACKGROUND_OPACITY: f32 = 0.95;
 pub const BACKGROUND_BLUR: i32 = 10;
 pub const INACTIVE_TEXT_ALPHA: f32 = 0.6;
 
+/// The purr mark in the window's top-right corner: its box in points, and how faintly it shows.
+pub const LOGO_SIZE: f32 = 40.0;
+pub const LOGO_ALPHA: f32 = 0.14;
+
 pub const SCROLLBACK_LINES: usize = 10_000;
 pub const TAB_TITLE_MAX_CHARS: usize = 28;
 
@@ -40,6 +44,7 @@ pub mod theme {
     pub const INACTIVE_TAB_FG: Rgb = [0xCD, 0xD6, 0xF4];
     pub const INACTIVE_TAB_BG: Rgb = [0x18, 0x18, 0x25];
     pub const TAB_BAR_BG: Rgb = [0x11, 0x11, 0x1B];
+    pub const LOGO: Rgb = [0x94, 0xE2, 0xD5];
 
     pub const ANSI: [Rgb; 16] = [
         [0x45, 0x47, 0x5A],

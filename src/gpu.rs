@@ -1,5 +1,5 @@
 //! wgpu (Metal) renderer: every frame is one instanced draw of quads, which are
-//! solid rects, glyphs from the atlas, or the tab bar's slanted edges.
+//! solid rects, glyphs from the atlas, the tab bar's slanted edges, or the purr mark.
 
 use std::sync::Arc;
 
@@ -13,6 +13,8 @@ pub const MASK: u32 = 1;
 pub const COLOR: u32 = 2;
 pub const TRIANGLE_UPPER_LEFT: u32 = 3;
 pub const TRIANGLE_LOWER_RIGHT: u32 = 4;
+/// The purr mark, drawn by the shader in a square quad.
+pub const LOGO: u32 = 5;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
