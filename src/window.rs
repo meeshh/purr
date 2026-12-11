@@ -9,9 +9,9 @@ use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::TermMode;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::color::Colors;
-use alacritty_terminal::term::TermMode;
 use alacritty_terminal::vte::ansi::{ClearMode, Color, CursorShape, Handler, NamedColor};
 use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
@@ -21,15 +21,15 @@ use winit::platform::macos::WindowAttributesExtMacOS;
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorIcon, Fullscreen, UserAttentionType, Window, WindowId};
 
+use crate::agents::{self, AgentState, Foreground, Signal};
 use crate::bindings::{self, Action, KeyId, Panel};
 use crate::config::{self, theme, theme::Rgb};
 use crate::glyphs::{FontStyle, GlyphCache};
 use crate::gpu::{Canvas, Gpu, Instance, LOGO, TRIANGLE_LOWER_RIGHT, TRIANGLE_UPPER_LEFT, WORDMARK};
 use crate::input;
 use crate::layout::{Layout, Rect};
-use crate::agents::{self, AgentState, Foreground, Signal};
-use crate::pane::{self, Pane, PaneId, UserEvent};
 use crate::palette::{self, Command, Entry, Mode, Palette, PaletteAction, Pick};
+use crate::pane::{self, Pane, PaneId, UserEvent};
 use crate::state::{SavedPane, SavedTab, SavedWorkspace};
 
 /// Things only the application can do.
@@ -175,11 +175,7 @@ fn dir_name(path: &std::path::Path) -> String {
 }
 
 fn clip(s: &str, cols: usize) -> String {
-    if s.chars().count() <= cols {
-        s.to_string()
-    } else {
-        s.chars().take(cols.saturating_sub(1)).collect::<String>() + "…"
-    }
+    if s.chars().count() <= cols { s.to_string() } else { s.chars().take(cols.saturating_sub(1)).collect::<String>() + "…" }
 }
 
 fn rgba(c: Rgb, a: f32) -> [f32; 4] {
@@ -200,7 +196,13 @@ pub fn window_attributes() -> winit::window::WindowAttributes {
 }
 
 impl OsWindow {
-    pub fn new(window: Arc<Window>, gpu: &Gpu, surface: wgpu::Surface<'static>, spawner: &mut Spawner, cwd: Option<PathBuf>) -> Option<OsWindow> {
+    pub fn new(
+        window: Arc<Window>,
+        gpu: &Gpu,
+        surface: wgpu::Surface<'static>,
+        spawner: &mut Spawner,
+        cwd: Option<PathBuf>,
+    ) -> Option<OsWindow> {
         let mut w = Self::build(window, gpu, surface);
         // The hidden workspace every window has; agent mode shows it in the sidebar.
         let root = cwd.clone().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("/"));
@@ -211,7 +213,13 @@ impl OsWindow {
 
     /// A window with the saved workspaces, each with fresh shells in the saved folders.
     /// Agents that were running get their resume command typed but not run.
-    pub fn restore(window: Arc<Window>, gpu: &Gpu, surface: wgpu::Surface<'static>, spawner: &mut Spawner, saved: &[SavedWorkspace]) -> Option<OsWindow> {
+    pub fn restore(
+        window: Arc<Window>,
+        gpu: &Gpu,
+        surface: wgpu::Surface<'static>,
+        spawner: &mut Spawner,
+        saved: &[SavedWorkspace],
+    ) -> Option<OsWindow> {
         let mut w = Self::build(window, gpu, surface);
         w.agent_mode = true;
         for s in saved {
@@ -246,7 +254,14 @@ impl OsWindow {
             return false;
         }
         let active_tab = saved.active_tab.min(tabs.len() - 1);
-        self.workspaces.push(Workspace { id: saved.id, name: saved.name.clone(), root: saved.root.clone(), tabs, active_tab, branch: None });
+        self.workspaces.push(Workspace {
+            id: saved.id,
+            name: saved.name.clone(),
+            root: saved.root.clone(),
+            tabs,
+            active_tab,
+            branch: None,
+        });
         self.focus_workspace(self.workspaces.len() - 1);
         true
     }
@@ -271,7 +286,11 @@ impl OsWindow {
                             .panes
                             .iter()
                             .filter_map(|id| self.panes.get(id))
-                            .map(|p| SavedPane { cwd: p.cwd(), agent: p.agent.kind.map(|k| k.key.to_string()), session_id: p.agent.session_id.clone() })
+                            .map(|p| SavedPane {
+                                cwd: p.cwd(),
+                                agent: p.agent.kind.map(|k| k.key.to_string()),
+                                session_id: p.agent.session_id.clone(),
+                            })
                             .collect(),
                     })
                     .collect(),
@@ -1310,7 +1329,7 @@ impl OsWindow {
             if self.sidebar_click(x, y) {
                 return;
             }
-            if let Some((_, tab))= self.tab_hits.iter().find(|(r, _)| r.contains(x, y)) {
+            if let Some((_, tab)) = self.tab_hits.iter().find(|(r, _)| r.contains(x, y)) {
                 let tab = *tab;
                 self.focus_tab(tab);
                 return;
@@ -1457,7 +1476,15 @@ impl OsWindow {
                     theme::INACTIVE_BORDER
                 };
                 let b = g.border;
-                back.push(Instance::frame(b.x, b.y, b.w, b.h, config::FRAME_RADIUS * self.scale(), config::BORDER_WIDTH_PX, rgba(color, 1.0)));
+                back.push(Instance::frame(
+                    b.x,
+                    b.y,
+                    b.w,
+                    b.h,
+                    config::FRAME_RADIUS * self.scale(),
+                    config::BORDER_WIDTH_PX,
+                    rgba(color, 1.0),
+                ));
             }
             let text_alpha = if multiple && !is_active { config::INACTIVE_TEXT_ALPHA } else { 1.0 };
             self.draw_pane(gpu, id, g.text, is_active && self.focused && typing, text_alpha, &mut back, &mut front);
@@ -1494,7 +1521,16 @@ impl OsWindow {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_pane(&mut self, gpu: &Gpu, id: PaneId, area: Rect, focused: bool, text_alpha: f32, back: &mut Vec<Instance>, front: &mut Vec<Instance>) {
+    fn draw_pane(
+        &mut self,
+        gpu: &Gpu,
+        id: PaneId,
+        area: Rect,
+        focused: bool,
+        text_alpha: f32,
+        back: &mut Vec<Instance>,
+        front: &mut Vec<Instance>,
+    ) {
         let Some(pane) = self.panes.get(&id) else { return };
         let term = pane.term.clone();
         let term = term.lock();
@@ -1599,11 +1635,8 @@ impl OsWindow {
         let mut x = left;
         for i in 0..ws.tabs.len() {
             let is_active = i == ws.active_tab;
-            let (fg, bg) = if is_active {
-                (theme::ACTIVE_TAB_FG, theme::ACTIVE_TAB_BG)
-            } else {
-                (theme::INACTIVE_TAB_FG, theme::INACTIVE_TAB_BG)
-            };
+            let (fg, bg) =
+                if is_active { (theme::ACTIVE_TAB_FG, theme::ACTIVE_TAB_BG) } else { (theme::INACTIVE_TAB_FG, theme::INACTIVE_TAB_BG) };
             let tab = &ws.tabs[i];
             let pane = tab.active_pane().and_then(|id| self.panes.get(&id));
             let bell = !is_active && tab.panes.iter().any(|id| self.panes.get(id).is_some_and(|p| p.bell));
@@ -1622,7 +1655,13 @@ impl OsWindow {
             for c in label.chars() {
                 let style = if is_active { FontStyle::Bold } else { FontStyle::Regular };
                 if let Some(glyph) = self.glyphs.get(&gpu.queue, &self.canvas.atlas, c, style) {
-                    front.push(Instance::glyph((tx + glyph.left).round(), (y + baseline - glyph.top).round(), glyph.uv, rgba(fg, 1.0), glyph.colored));
+                    front.push(Instance::glyph(
+                        (tx + glyph.left).round(),
+                        (y + baseline - glyph.top).round(),
+                        glyph.uv,
+                        rgba(fg, 1.0),
+                        glyph.colored,
+                    ));
                 }
                 tx += cw;
             }
@@ -1637,7 +1676,17 @@ impl OsWindow {
 
     /// Draws one line of text a cell per character, clipped to `max_cols`. Returns the columns used.
     #[allow(clippy::too_many_arguments)]
-    fn draw_text(&mut self, gpu: &Gpu, out: &mut Vec<Instance>, x: f32, y: f32, text: &str, color: Rgb, style: FontStyle, max_cols: usize) -> usize {
+    fn draw_text(
+        &mut self,
+        gpu: &Gpu,
+        out: &mut Vec<Instance>,
+        x: f32,
+        y: f32,
+        text: &str,
+        color: Rgb,
+        style: FontStyle,
+        max_cols: usize,
+    ) -> usize {
         let (cw, baseline) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.baseline);
         let text = clip(text, max_cols);
         let mut tx = x;
@@ -1752,7 +1801,8 @@ impl OsWindow {
                     let tab = &ws.tabs[t];
                     let title = tab.active_pane().and_then(|id| self.panes.get(&id)).map_or("purr", |p| p.title.as_str());
                     let branch = if t + 1 == ws.tabs.len() { "└" } else { "├" };
-                    let (right, color) = if waiting_in(&tab.panes) { ("●".to_string(), config::AGENT_WAITING) } else { (String::new(), dim) };
+                    let (right, color) =
+                        if waiting_in(&tab.panes) { ("●".to_string(), config::AGENT_WAITING) } else { (String::new(), dim) };
                     rows.push((hit, format!(" {branch} {}: {title}", t + 1), right, color, t == ws.active_tab));
                 }
                 SidebarHit::Pane(_) => {}
@@ -1897,7 +1947,13 @@ impl OsWindow {
             self.last_branch = now;
             for wi in 0..self.workspaces.len() {
                 let ws = &self.workspaces[wi];
-                let dir = ws.tabs.get(ws.active_tab).and_then(Tab::active_pane).and_then(|id| self.panes.get(&id)).and_then(Pane::cwd).unwrap_or_else(|| ws.root.clone());
+                let dir = ws
+                    .tabs
+                    .get(ws.active_tab)
+                    .and_then(Tab::active_pane)
+                    .and_then(|id| self.panes.get(&id))
+                    .and_then(Pane::cwd)
+                    .unwrap_or_else(|| ws.root.clone());
                 let branch = agents::git_branch(&dir);
                 if branch != ws.branch {
                     self.workspaces[wi].branch = branch;
@@ -1949,7 +2005,15 @@ fn push_frame(out: &mut Vec<Instance>, r: Rect, t: f32, color: [f32; 4]) {
     out.push(Instance::rect(r.x + r.w - t, r.y + t, t, r.h - 2.0 * t, color));
 }
 
-fn mouse_report(btn: input::MouseButton, pressed: bool, col: usize, line: usize, mods: ModifiersState, held: Option<input::MouseButton>, mode: TermMode) -> Vec<u8> {
+fn mouse_report(
+    btn: input::MouseButton,
+    pressed: bool,
+    col: usize,
+    line: usize,
+    mods: ModifiersState,
+    held: Option<input::MouseButton>,
+    mode: TermMode,
+) -> Vec<u8> {
     if mode.contains(TermMode::SGR_MOUSE) {
         input::sgr_mouse(btn, pressed, col, line, mods, held)
     } else {

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::agents::HookEvent;
 use crate::ipc::{self, Command};
@@ -194,7 +194,9 @@ fn write_file(path: &Path, text: &str) -> Result<(), String> {
 
 fn install_claude(path: &Path, exe: &str) -> Result<String, String> {
     let current = match std::fs::read_to_string(path) {
-        Ok(text) if !text.trim().is_empty() => serde_json::from_str(&text).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?,
+        Ok(text) if !text.trim().is_empty() => {
+            serde_json::from_str(&text).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?
+        }
         _ => json!({}),
     };
     let merged = merge_claude_hooks(current.clone(), exe);

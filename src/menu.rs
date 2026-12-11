@@ -6,7 +6,7 @@
 
 use crate::bindings::{Action, Panel};
 use crate::layout::Layout;
-use crate::macos::{MenuEntry, MenuRole, CMD, CTRL, SHIFT};
+use crate::macos::{CMD, CTRL, MenuEntry, MenuRole, SHIFT};
 use crate::palette::PaletteAction;
 
 /// What a menu item does.
@@ -143,10 +143,7 @@ pub fn build() -> Built {
         Separator,
     ];
 
-    let help = vec![
-        b.item("Keyboard Shortcuts", MenuCommand::Shortcuts, "", 0),
-        b.item("purr on GitHub", MenuCommand::Website, "", 0),
-    ];
+    let help = vec![b.item("Keyboard Shortcuts", MenuCommand::Shortcuts, "", 0), b.item("purr on GitHub", MenuCommand::Website, "", 0)];
 
     let menus = vec![
         ("purr".to_string(), app, MenuRole::App),

@@ -1,0 +1,4 @@
+# purr keeps lines long and expressions on one line where they fit.
+edition = "2024"
+max_width = 140
+use_small_heuristics = "Max"

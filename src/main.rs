@@ -12,8 +12,8 @@ mod ipc;
 mod layout;
 mod macos;
 mod menu;
-mod pane;
 mod palette;
+mod pane;
 mod state;
 mod window;
 
@@ -32,8 +32,8 @@ use winit::window::WindowId;
 use agents::{AgentState, Signal};
 use gpu::Gpu;
 use ipc::Command;
-use pane::{PaneId, UserEvent};
 use palette::PaletteAction;
+use pane::{PaneId, UserEvent};
 use state::{Saver, State};
 use window::{Alert, AppRequest, Clipboard, OsWindow, Spawner};
 
@@ -397,9 +397,15 @@ impl App {
                     return String::from("error\tagent mode is off: run `purr agent on`");
                 }
                 let target = from_pane.and_then(|p| self.windows.iter().find(|(_, w)| w.has_pane(p)).map(|(id, _)| *id));
-                let target = target.or_else(|| self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id)).or_else(|| self.windows.keys().next().copied());
+                let target = target
+                    .or_else(|| self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id))
+                    .or_else(|| self.windows.keys().next().copied());
                 let Some(w) = target.and_then(|id| self.windows.get_mut(&id)) else { return String::from("error\tno window") };
-                let name = if name.is_empty() { dir.file_name().map_or_else(|| String::from("workspace"), |n| n.to_string_lossy().into_owned()) } else { name };
+                let name = if name.is_empty() {
+                    dir.file_name().map_or_else(|| String::from("workspace"), |n| n.to_string_lossy().into_owned())
+                } else {
+                    name
+                };
                 if w.new_workspace(&mut self.spawner, name, dir) {
                     self.saver.mark(Instant::now());
                     ok

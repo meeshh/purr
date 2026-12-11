@@ -43,13 +43,7 @@ impl Instance {
     }
 
     pub fn glyph(x: f32, y: f32, uv: [f32; 4], color: [f32; 4], colored: bool) -> Self {
-        Self {
-            rect: [x, y, uv[2], uv[3]],
-            uv,
-            color,
-            kind: if colored { COLOR } else { MASK },
-            _pad: [0; 3],
-        }
+        Self { rect: [x, y, uv[2], uv[3]], uv, color, kind: if colored { COLOR } else { MASK }, _pad: [0; 3] }
     }
 }
 
@@ -97,12 +91,7 @@ impl Gpu {
 
         // Not sRGB: colours are blended as given, like most terminals do.
         let caps = surface.get_capabilities(&adapter);
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| !f.has_srgb_suffix())
-            .unwrap_or(caps.formats[0]);
+        let format = caps.formats.iter().copied().find(|f| !f.has_srgb_suffix()).unwrap_or(caps.formats[0]);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("purr shader"),

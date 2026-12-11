@@ -5,7 +5,7 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::time::Instant;
 
-use crate::bindings::{keys_for, Action, SHORTCUTS};
+use crate::bindings::{Action, SHORTCUTS, keys_for};
 
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -32,18 +32,10 @@ pub fn rank(entries: &[Entry], query: &str) -> Vec<usize> {
     let mut hits: Vec<(usize, u32)> = if query.trim().is_empty() {
         (0..entries.len()).map(|i| (i, 0)).collect()
     } else {
-        scores(entries.iter().map(|e| e.haystack.as_str()), query)
-            .into_iter()
-            .enumerate()
-            .filter_map(|(i, s)| s.map(|s| (i, s)))
-            .collect()
+        scores(entries.iter().map(|e| e.haystack.as_str()), query).into_iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s))).collect()
     };
     hits.sort_by(|&(a, sa), &(b, sb)| {
-        entries[b]
-            .waiting
-            .cmp(&entries[a].waiting)
-            .then(sb.cmp(&sa))
-            .then(entries[b].last_active.cmp(&entries[a].last_active))
+        entries[b].waiting.cmp(&entries[a].waiting).then(sb.cmp(&sa)).then(entries[b].last_active.cmp(&entries[a].last_active))
     });
     hits.into_iter().map(|(i, _)| i).collect()
 }
@@ -126,11 +118,8 @@ pub fn rank_commands(list: &[Command], query: &str) -> Vec<usize> {
         return (0..list.len()).collect();
     }
     let hay: Vec<String> = list.iter().map(haystack).collect();
-    let mut hits: Vec<(usize, u32)> = scores(hay.iter().map(String::as_str), query)
-        .into_iter()
-        .enumerate()
-        .filter_map(|(i, s)| s.map(|s| (i, s)))
-        .collect();
+    let mut hits: Vec<(usize, u32)> =
+        scores(hay.iter().map(String::as_str), query).into_iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s))).collect();
     hits.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     hits.into_iter().map(|(i, _)| i).collect()
 }
@@ -241,10 +230,7 @@ mod tests {
     #[test]
     fn waiting_sorts_first_with_query() {
         let t = Instant::now();
-        let list = vec![
-            entry(1, "api feat/login claude", false, t),
-            entry(2, "api feat/logout claude", true, t),
-        ];
+        let list = vec![entry(1, "api feat/login claude", false, t), entry(2, "api feat/logout claude", true, t)];
         let order = rank(&list, "api");
         assert_eq!(order, vec![1, 0]);
     }
@@ -252,10 +238,7 @@ mod tests {
     #[test]
     fn partial_branch_matches() {
         let t = Instant::now();
-        let list = vec![
-            entry(1, "web main Claude Code ~/web", false, t),
-            entry(2, "api feature/payments Codex ~/api", false, t),
-        ];
+        let list = vec![entry(1, "web main Claude Code ~/web", false, t), entry(2, "api feature/payments Codex ~/api", false, t)];
         assert_eq!(rank(&list, "payme"), vec![1]);
         assert_eq!(rank(&list, "zzzz"), Vec::<usize>::new());
     }
@@ -284,7 +267,10 @@ mod tests {
     fn panes_and_commands_mix() {
         let t = Instant::now();
         let entries = vec![entry(1, "api main claude", false, t), entry(2, "web main codex", true, t)];
-        let commands = vec![Command::new("New tab", PaletteAction::Window(Action::NewTab)), Command::new("Next layout", PaletteAction::Window(Action::NextLayout))];
+        let commands = vec![
+            Command::new("New tab", PaletteAction::Window(Action::NewTab)),
+            Command::new("Next layout", PaletteAction::Window(Action::NextLayout)),
+        ];
         assert_eq!(rank_all(&entries, &commands, ""), vec![Pick::Pane(1), Pick::Pane(0), Pick::Command(0), Pick::Command(1)]);
         assert_eq!(rank_all(&entries, &commands, "new tab")[0], Pick::Command(0));
         assert_eq!(rank_all(&entries, &commands, "codex"), vec![Pick::Pane(1)]);

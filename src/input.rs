@@ -19,27 +19,31 @@ fn cursor_key(final_: char, m: u8, mode: TermMode) -> Vec<u8> {
 }
 
 fn tilde_key(n: u8, m: u8) -> Vec<u8> {
-    if m > 1 {
-        format!("\x1b[{n};{m}~").into_bytes()
-    } else {
-        format!("\x1b[{n}~").into_bytes()
-    }
+    if m > 1 { format!("\x1b[{n};{m}~").into_bytes() } else { format!("\x1b[{n}~").into_bytes() }
 }
 
 fn ss3_key(final_: char, m: u8) -> Vec<u8> {
-    if m > 1 {
-        format!("\x1b[1;{m}{final_}").into_bytes()
-    } else {
-        format!("\x1bO{final_}").into_bytes()
-    }
+    if m > 1 { format!("\x1b[1;{m}{final_}").into_bytes() } else { format!("\x1bO{final_}").into_bytes() }
 }
 
 pub fn named_key(key: NamedKey, mods: ModifiersState, mode: TermMode) -> Option<Vec<u8>> {
     let m = modifier_param(mods);
     let alt = mods.alt_key();
     let bytes = match key {
-        NamedKey::Enter => if alt { b"\x1b\r".to_vec() } else { b"\r".to_vec() },
-        NamedKey::Tab => if mods.shift_key() { b"\x1b[Z".to_vec() } else { b"\t".to_vec() },
+        NamedKey::Enter => {
+            if alt {
+                b"\x1b\r".to_vec()
+            } else {
+                b"\r".to_vec()
+            }
+        }
+        NamedKey::Tab => {
+            if mods.shift_key() {
+                b"\x1b[Z".to_vec()
+            } else {
+                b"\t".to_vec()
+            }
+        }
         NamedKey::Backspace => match (mods.control_key(), alt) {
             (true, _) => b"\x08".to_vec(),
             (false, true) => b"\x1b\x7f".to_vec(),

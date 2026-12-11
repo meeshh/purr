@@ -174,12 +174,7 @@ impl KeyId {
 
 pub fn lookup(k: &KeyId, state: ModifiersState) -> Option<Action> {
     use Action::*;
-    let m = Mods {
-        cmd: state.super_key(),
-        ctrl: state.control_key(),
-        shift: state.shift_key(),
-        alt: state.alt_key(),
-    };
+    let m = Mods { cmd: state.super_key(), ctrl: state.control_key(), shift: state.shift_key(), alt: state.alt_key() };
 
     // keymaps.conf
     if m.cmd() {

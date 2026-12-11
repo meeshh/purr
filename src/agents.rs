@@ -155,11 +155,7 @@ impl Tracker {
             }
             Signal::Foreground(Foreground::Agent(k)) => {
                 self.kind = Some(k);
-                if self.state == AgentState::Shell {
-                    self.set(AgentState::Working, now)
-                } else {
-                    false
-                }
+                if self.state == AgentState::Shell { self.set(AgentState::Working, now) } else { false }
             }
             Signal::Foreground(Foreground::Program) => false,
             Signal::Output | Signal::Title => {
@@ -172,11 +168,7 @@ impl Tracker {
             }
             Signal::Input => {
                 self.last_active = now;
-                if self.state == AgentState::Waiting {
-                    self.set(AgentState::Working, now)
-                } else {
-                    false
-                }
+                if self.state == AgentState::Waiting { self.set(AgentState::Working, now) } else { false }
             }
             Signal::Bell | Signal::Notify => {
                 if self.kind.is_some() || self.state != AgentState::Shell {

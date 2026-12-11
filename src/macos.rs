@@ -71,12 +71,12 @@ pub fn ask(message: &str, detail: &str, confirm: &str) -> bool {
 // ---- sound and notifications ----
 
 use std::ffi::CString;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use objc2::runtime::{AnyClass, Bool, NSObject};
 use objc2::rc::Retained;
-use objc2::{define_class, ClassType};
+use objc2::runtime::{AnyClass, Bool, NSObject};
+use objc2::{ClassType, define_class};
 use winit::event_loop::EventLoopProxy;
 
 use crate::pane::UserEvent;
@@ -96,11 +96,13 @@ unsafe fn class(name: &std::ffi::CStr) -> Option<&'static AnyClass> {
     AnyClass::get(name)
 }
 
-unsafe fn ns_string(s: &str) -> *mut AnyObject { unsafe {
-    let Some(class) = class(c"NSString") else { return std::ptr::null_mut() };
-    let c = CString::new(s.replace('\0', " ")).unwrap_or_default();
-    msg_send![class, stringWithUTF8String: c.as_ptr()]
-}}
+unsafe fn ns_string(s: &str) -> *mut AnyObject {
+    unsafe {
+        let Some(class) = class(c"NSString") else { return std::ptr::null_mut() };
+        let c = CString::new(s.replace('\0', " ")).unwrap_or_default();
+        msg_send![class, stringWithUTF8String: c.as_ptr()]
+    }
+}
 
 pub fn play_sound(name: &str) {
     unsafe {
@@ -138,10 +140,12 @@ pub fn notifications_available() -> bool {
     }
 }
 
-unsafe fn center() -> *mut AnyObject { unsafe {
-    let Some(class) = class(c"UNUserNotificationCenter") else { return std::ptr::null_mut() };
-    msg_send![class, currentNotificationCenter]
-}}
+unsafe fn center() -> *mut AnyObject {
+    unsafe {
+        let Some(class) = class(c"UNUserNotificationCenter") else { return std::ptr::null_mut() };
+        msg_send![class, currentNotificationCenter]
+    }
+}
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -226,7 +230,10 @@ pub fn notify(title: &str, body: &str, pane: u64) {
         let number: *mut AnyObject = msg_send![number_class, numberWithUnsignedLongLong: pane];
         let info: *mut AnyObject = msg_send![dict_class, dictionaryWithObject: number, forKey: ns_string("pane")];
         let _: () = msg_send![content, setUserInfo: info];
-        let id = ns_string(&format!("purr-{pane}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)));
+        let id = ns_string(&format!(
+            "purr-{pane}-{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+        ));
         let trigger: *mut AnyObject = std::ptr::null_mut();
         let request: *mut AnyObject = msg_send![request_class, requestWithIdentifier: id, content: content, trigger: trigger];
         let done = block2::RcBlock::new(|_error: *mut AnyObject| {});
@@ -281,49 +288,51 @@ define_class!(
     }
 );
 
-unsafe fn build_menu(title: &str, entries: &[MenuEntry], target: &AnyObject, checkable: &[usize]) -> Retained<AnyObject> { unsafe {
-    let menu_class = class(c"NSMenu").expect("NSMenu");
-    let item_class = class(c"NSMenuItem").expect("NSMenuItem");
-    let menu: Retained<AnyObject> = msg_send![menu_class, new];
-    let _: () = msg_send![&*menu, setTitle: ns_string(title)];
-    for entry in entries {
-        match entry {
-            MenuEntry::Separator => {
-                let sep: *mut AnyObject = msg_send![item_class, separatorItem];
-                let _: () = msg_send![&*menu, addItem: sep];
-            }
-            MenuEntry::Submenu { title, entries } => {
-                let item: Retained<AnyObject> = msg_send![item_class, new];
-                let _: () = msg_send![&*item, setTitle: ns_string(title)];
-                let sub = build_menu(title, entries, target, checkable);
-                let _: () = msg_send![&*item, setSubmenu: &*sub];
-                let _: () = msg_send![&*menu, addItem: &*item];
-            }
-            MenuEntry::Item { title, tag, selector, key, mods } => {
-                let item: Retained<AnyObject> = msg_send![item_class, new];
-                let _: () = msg_send![&*item, setTitle: ns_string(title)];
-                if let Some(tag) = tag {
-                    let _: () = msg_send![&*item, setAction: objc2::sel!(menuItem:)];
-                    let _: () = msg_send![&*item, setTarget: target];
-                    let _: () = msg_send![&*item, setTag: *tag as isize];
-                    if checkable.contains(tag) {
-                        if let Ok(mut list) = CHECKABLE.lock() {
-                            list.push((*tag, Retained::as_ptr(&item) as usize));
+unsafe fn build_menu(title: &str, entries: &[MenuEntry], target: &AnyObject, checkable: &[usize]) -> Retained<AnyObject> {
+    unsafe {
+        let menu_class = class(c"NSMenu").expect("NSMenu");
+        let item_class = class(c"NSMenuItem").expect("NSMenuItem");
+        let menu: Retained<AnyObject> = msg_send![menu_class, new];
+        let _: () = msg_send![&*menu, setTitle: ns_string(title)];
+        for entry in entries {
+            match entry {
+                MenuEntry::Separator => {
+                    let sep: *mut AnyObject = msg_send![item_class, separatorItem];
+                    let _: () = msg_send![&*menu, addItem: sep];
+                }
+                MenuEntry::Submenu { title, entries } => {
+                    let item: Retained<AnyObject> = msg_send![item_class, new];
+                    let _: () = msg_send![&*item, setTitle: ns_string(title)];
+                    let sub = build_menu(title, entries, target, checkable);
+                    let _: () = msg_send![&*item, setSubmenu: &*sub];
+                    let _: () = msg_send![&*menu, addItem: &*item];
+                }
+                MenuEntry::Item { title, tag, selector, key, mods } => {
+                    let item: Retained<AnyObject> = msg_send![item_class, new];
+                    let _: () = msg_send![&*item, setTitle: ns_string(title)];
+                    if let Some(tag) = tag {
+                        let _: () = msg_send![&*item, setAction: objc2::sel!(menuItem:)];
+                        let _: () = msg_send![&*item, setTarget: target];
+                        let _: () = msg_send![&*item, setTag: *tag as isize];
+                        if checkable.contains(tag) {
+                            if let Ok(mut list) = CHECKABLE.lock() {
+                                list.push((*tag, Retained::as_ptr(&item) as usize));
+                            }
                         }
+                    } else if let Some(sel) = selector {
+                        let _: () = msg_send![&*item, setAction: objc2::runtime::Sel::register(sel)];
                     }
-                } else if let Some(sel) = selector {
-                    let _: () = msg_send![&*item, setAction: objc2::runtime::Sel::register(sel)];
+                    if !key.is_empty() {
+                        let _: () = msg_send![&*item, setKeyEquivalent: ns_string(key)];
+                        let _: () = msg_send![&*item, setKeyEquivalentModifierMask: *mods];
+                    }
+                    let _: () = msg_send![&*menu, addItem: &*item];
                 }
-                if !key.is_empty() {
-                    let _: () = msg_send![&*item, setKeyEquivalent: ns_string(key)];
-                    let _: () = msg_send![&*item, setKeyEquivalentModifierMask: *mods];
-                }
-                let _: () = msg_send![&*menu, addItem: &*item];
             }
         }
+        menu
     }
-    menu
-}}
+}
 
 /// Replaces the menu bar. `checkable` are the tags whose checkmark `set_menu_checked` sets.
 /// Clicks come back as `UserEvent::Menu(tag)`. Main thread only.
@@ -332,7 +341,8 @@ pub fn install_menu(menus: &[(String, Vec<MenuEntry>, MenuRole)], checkable: &[u
         slot.get_or_insert(proxy);
     }
     unsafe {
-        let (Some(app_class), Some(menu_class), Some(item_class)) = (class(c"NSApplication"), class(c"NSMenu"), class(c"NSMenuItem")) else {
+        let (Some(app_class), Some(menu_class), Some(item_class)) = (class(c"NSApplication"), class(c"NSMenu"), class(c"NSMenuItem"))
+        else {
             return;
         };
         let app: *mut AnyObject = msg_send![app_class, sharedApplication];

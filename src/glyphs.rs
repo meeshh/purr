@@ -129,12 +129,7 @@ impl GlyphCache {
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
-        Some(Glyph {
-            uv: [x as f32, y as f32, w as f32, h as f32],
-            left: raster.left as f32,
-            top: raster.top as f32,
-            colored,
-        })
+        Some(Glyph { uv: [x as f32, y as f32, w as f32, h as f32], left: raster.left as f32, top: raster.top as f32, colored })
     }
 
     fn allocate(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {

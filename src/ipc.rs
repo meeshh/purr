@@ -24,11 +24,7 @@ pub enum Command {
 }
 
 fn flag(on: bool) -> &'static str {
-    if on {
-        "on"
-    } else {
-        "off"
-    }
+    if on { "on" } else { "off" }
 }
 
 fn parse_flag(s: Option<&str>) -> Result<bool, String> {
