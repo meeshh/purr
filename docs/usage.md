@@ -40,6 +40,9 @@ with several, the active one has a pale green border, the others grey (yellow af
 Mouse: click to focus a window or tab, drag to select (double-click word, triple-click line,
 shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a web or mail link.
 
+Clipboard: programs can copy with OSC 52 (vim, tmux, ssh sessions), but only from the pane you are typing in,
+and up to 4 MiB. They can never read the clipboard.
+
 ## Menu bar
 
 purr has a full macOS menu bar. **purr** holds About, the agent mode, agent-mode-at-launch, sound and banner

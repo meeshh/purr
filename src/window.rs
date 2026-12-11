@@ -337,6 +337,11 @@ impl OsWindow {
         self.focused
     }
 
+    /// Whether `pane` has the keyboard: the active pane of the focused window.
+    pub fn has_keyboard(&self, pane: PaneId) -> bool {
+        self.focused && self.active_pane_id() == Some(pane)
+    }
+
     /// Switches to the workspace, tab and pane that hold `pane`.
     pub fn jump_to(&mut self, pane: PaneId) {
         let Some((wi, ti, pi)) = self.workspaces.iter().enumerate().find_map(|(wi, ws)| {

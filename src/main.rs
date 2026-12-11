@@ -577,13 +577,17 @@ impl ApplicationHandler<UserEvent> for App {
 
 impl App {
     fn term_event(&mut self, event_loop: &ActiveEventLoop, pane_id: PaneId, event: TermEvent) {
-        // OSC 52 writes go to the clipboard; reads are refused so a program
-        // can't quietly pull what you copied elsewhere.
-        if let TermEvent::ClipboardStore(_, text) = &event {
-            self.clipboard.set(text.clone());
+        let Some(win) = self.window_of(pane_id) else { return };
+        // OSC 52: reads are refused, so a program can't quietly pull what you copied
+        // elsewhere. Writes are taken only from the pane you are typing in, so output
+        // in a background pane (a remote host, a file being printed) can't swap the
+        // clipboard for a command you are about to paste.
+        if let TermEvent::ClipboardStore(_, text) = event {
+            if win.has_keyboard(pane_id) && text.len() <= config::OSC52_MAX_BYTES {
+                self.clipboard.set(text);
+            }
             return;
         }
-        let Some(win) = self.window_of(pane_id) else { return };
         match event {
             TermEvent::Wakeup => {
                 if let Some(pane) = win.pane_mut(pane_id) {

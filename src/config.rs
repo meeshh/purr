@@ -31,6 +31,8 @@ pub const LOGO_ALPHA: f32 = 0.14;
 pub const WORDMARK_ALPHA: f32 = 0.10;
 
 pub const SCROLLBACK_LINES: usize = 10_000;
+/// The largest clipboard write (OSC 52) a program may make, in bytes of text.
+pub const OSC52_MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const TAB_TITLE_MAX_CHARS: usize = 28;
 
 /// Agent mode: the sidebar's width in cells, and the command palette's size.
