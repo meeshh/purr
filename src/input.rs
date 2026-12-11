@@ -165,6 +165,12 @@ pub fn paste_bytes(text: &str, mode: TermMode) -> Vec<u8> {
     }
 }
 
+/// Whether pasting `text` would run commands without a chance to look at them:
+/// the program hasn't asked for bracketed paste, so each line break acts as Return.
+pub fn paste_runs_commands(text: &str, mode: TermMode) -> bool {
+    !mode.contains(TermMode::BRACKETED_PASTE) && text.contains(['\n', '\r'])
+}
+
 /// The link schemes cmd+click opens. Only web and mail links: `open` would
 /// run a `file://` link to a script or an app.
 pub const URL_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
@@ -232,6 +238,14 @@ mod tests {
     fn plain_paste_keeps_text_and_line_breaks() {
         let out = paste_bytes("echo hi\r\nls\tx\x03\x1b[A\n", TermMode::empty());
         assert_eq!(out, b"echo hi\rls\tx[A\r");
+    }
+
+    #[test]
+    fn only_unbracketed_multiline_pastes_need_confirming() {
+        assert!(paste_runs_commands("ls\nrm -rf x", TermMode::empty()));
+        assert!(paste_runs_commands("ls\r", TermMode::empty()));
+        assert!(!paste_runs_commands("ls -la", TermMode::empty()));
+        assert!(!paste_runs_commands("ls\nrm -rf x", TermMode::BRACKETED_PASTE));
     }
 
     #[test]

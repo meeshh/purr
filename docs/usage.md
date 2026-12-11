@@ -22,7 +22,7 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `ctrl+shift+l` | next layout |
 | `cmd+shift+h` / `cmd+shift+s` | horizontal / stack layout |
 | `cmd+n` / `cmd+shift+w` / `cmd+q` | new OS window / close OS window / quit |
-| `cmd+c` / `cmd+v` | copy / paste (bracketed when the program asks) |
+| `cmd+c` / `cmd+v` | copy / paste (bracketed when the program asks; otherwise a paste with line breaks asks first) |
 | `cmd+plus` / `cmd+minus` / `cmd+0` | font size |
 | `cmd+up/down`, `cmd+page up/down`, `cmd+home/end` | scrollback |
 | `cmd+k` | command palette (was: clear) |

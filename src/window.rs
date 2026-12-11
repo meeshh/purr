@@ -775,8 +775,10 @@ impl OsWindow {
             Paste => {
                 if let (Some(text), Some(pane)) = (clipboard.get(), self.active_pane()) {
                     let mode = *pane.term.lock().mode();
-                    pane.write(input::paste_bytes(&text, mode));
-                    self.scroll(Scroll::Bottom);
+                    if !input::paste_runs_commands(&text, mode) || confirm_paste(&text) {
+                        pane.write(input::paste_bytes(&text, mode));
+                        self.scroll(Scroll::Bottom);
+                    }
                 }
             }
             FontBigger => self.set_font_size(self.font_size + config::FONT_SIZE_STEP),
@@ -1980,6 +1982,19 @@ fn default_color(index: usize) -> Rgb {
         DIM_FG => theme::dim(theme::FOREGROUND),
         _ => theme::FOREGROUND,
     }
+}
+
+/// Asks before a paste whose line breaks would each run a command.
+fn confirm_paste(text: &str) -> bool {
+    const PREVIEW_CHARS: usize = 300;
+    let lines = text.lines().filter(|l| !l.trim().is_empty()).count().max(1);
+    let mut preview: String = text.chars().take(PREVIEW_CHARS).collect();
+    if text.chars().count() > PREVIEW_CHARS {
+        preview.push('…');
+    }
+    let message = if lines == 1 { "Paste and run 1 line?".to_string() } else { format!("Paste and run {lines} lines?") };
+    let detail = format!("The program in this pane didn't ask for bracketed paste, so each line break runs a command.\n\n{preview}");
+    crate::macos::ask(&message, &detail, "Paste")
 }
 
 /// The system clipboard, which can fail to open in odd sessions.

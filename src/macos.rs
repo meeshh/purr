@@ -50,6 +50,24 @@ pub fn open_url(url: &str) {
     }
 }
 
+/// Asks a yes/no question in a modal alert; true when `confirm` is chosen.
+/// Return confirms and Escape cancels, as in any macOS alert.
+pub fn ask(message: &str, detail: &str, confirm: &str) -> bool {
+    /// `NSAlertFirstButtonReturn`.
+    const FIRST_BUTTON: isize = 1000;
+    // SAFETY: AppKit calls on the main thread (callers run in the event loop) with valid NSStrings.
+    unsafe {
+        let Some(class) = class(c"NSAlert") else { return false };
+        let alert: Retained<AnyObject> = msg_send![class, new];
+        let _: () = msg_send![&*alert, setMessageText: ns_string(message)];
+        let _: () = msg_send![&*alert, setInformativeText: ns_string(detail)];
+        let _: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: ns_string(confirm)];
+        let _: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: ns_string("Cancel")];
+        let answer: isize = msg_send![&*alert, runModal];
+        answer == FIRST_BUTTON
+    }
+}
+
 // ---- sound and notifications ----
 
 use std::ffi::CString;
