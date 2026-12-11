@@ -8,7 +8,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
 #[link(name = "CoreGraphics", kind = "framework")]
-extern "C" {
+unsafe extern "C" {
     // Private, but what kitty and Alacritty use for `background_blur`.
     fn CGSMainConnectionID() -> *mut c_void;
     fn CGSSetWindowBackgroundBlurRadius(connection: *mut c_void, window: isize, radius: i64) -> i32;
@@ -82,7 +82,7 @@ use winit::event_loop::EventLoopProxy;
 use crate::pane::UserEvent;
 
 #[link(name = "UserNotifications", kind = "framework")]
-extern "C" {}
+unsafe extern "C" {}
 
 static PROXY: Mutex<Option<EventLoopProxy<UserEvent>>> = Mutex::new(None);
 static AUTH_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -96,11 +96,11 @@ unsafe fn class(name: &std::ffi::CStr) -> Option<&'static AnyClass> {
     AnyClass::get(name)
 }
 
-unsafe fn ns_string(s: &str) -> *mut AnyObject {
+unsafe fn ns_string(s: &str) -> *mut AnyObject { unsafe {
     let Some(class) = class(c"NSString") else { return std::ptr::null_mut() };
     let c = CString::new(s.replace('\0', " ")).unwrap_or_default();
     msg_send![class, stringWithUTF8String: c.as_ptr()]
-}
+}}
 
 pub fn play_sound(name: &str) {
     unsafe {
@@ -138,10 +138,10 @@ pub fn notifications_available() -> bool {
     }
 }
 
-unsafe fn center() -> *mut AnyObject {
+unsafe fn center() -> *mut AnyObject { unsafe {
     let Some(class) = class(c"UNUserNotificationCenter") else { return std::ptr::null_mut() };
     msg_send![class, currentNotificationCenter]
-}
+}}
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -281,7 +281,7 @@ define_class!(
     }
 );
 
-unsafe fn build_menu(title: &str, entries: &[MenuEntry], target: &AnyObject, checkable: &[usize]) -> Retained<AnyObject> {
+unsafe fn build_menu(title: &str, entries: &[MenuEntry], target: &AnyObject, checkable: &[usize]) -> Retained<AnyObject> { unsafe {
     let menu_class = class(c"NSMenu").expect("NSMenu");
     let item_class = class(c"NSMenuItem").expect("NSMenuItem");
     let menu: Retained<AnyObject> = msg_send![menu_class, new];
@@ -323,7 +323,7 @@ unsafe fn build_menu(title: &str, entries: &[MenuEntry], target: &AnyObject, che
         }
     }
     menu
-}
+}}
 
 /// Replaces the menu bar. `checkable` are the tags whose checkmark `set_menu_checked` sets.
 /// Clicks come back as `UserEvent::Menu(tag)`. Main thread only.

@@ -1,7 +1,8 @@
 [package]
 name = "purr"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
+rust-version = "1.88"
 authors = ["Meeshh"]
 description = "A small, fast terminal for macOS with kitty-style tabs, windows and layouts"
 license = "MIT"
