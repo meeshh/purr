@@ -1,0 +1,347 @@
+//! wgpu (Metal) renderer: every frame is one instanced draw of quads, which are
+//! solid rects, glyphs from the atlas, or the tab bar's slanted edges.
+
+use std::sync::Arc;
+
+use bytemuck::{Pod, Zeroable};
+use winit::window::Window;
+
+use crate::glyphs::ATLAS_SIZE;
+
+pub const RECT: u32 = 0;
+pub const MASK: u32 = 1;
+pub const COLOR: u32 = 2;
+pub const TRIANGLE_UPPER_LEFT: u32 = 3;
+pub const TRIANGLE_LOWER_RIGHT: u32 = 4;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub struct Instance {
+    pub rect: [f32; 4],
+    pub uv: [f32; 4],
+    pub color: [f32; 4],
+    pub kind: u32,
+    pub _pad: [u32; 3],
+}
+
+impl Instance {
+    pub fn rect(x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) -> Self {
+        Self { rect: [x, y, w, h], uv: [0.0; 4], color, kind: RECT, _pad: [0; 3] }
+    }
+
+    pub fn shape(kind: u32, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) -> Self {
+        Self { rect: [x, y, w, h], uv: [0.0; 4], color, kind, _pad: [0; 3] }
+    }
+
+    pub fn glyph(x: f32, y: f32, uv: [f32; 4], color: [f32; 4], colored: bool) -> Self {
+        Self {
+            rect: [x, y, uv[2], uv[3]],
+            uv,
+            color,
+            kind: if colored { COLOR } else { MASK },
+            _pad: [0; 3],
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Globals {
+    screen: [f32; 2],
+    _pad: [f32; 2],
+}
+
+/// The device and pipeline, shared by every OS window.
+pub struct Gpu {
+    pub instance: wgpu::Instance,
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pipeline: wgpu::RenderPipeline,
+    bind_layout: wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+}
+
+impl Gpu {
+    /// Built from the first window's surface, so the adapter can present to it.
+    pub fn new(window: Arc<Window>) -> (Gpu, wgpu::Surface<'static>) {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::METAL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let surface = instance.create_surface(window).expect("create surface");
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .expect("no GPU adapter");
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("purr"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..Default::default()
+        }))
+        .expect("no GPU device");
+
+        // Not sRGB: colours are blended as given, like most terminals do.
+        let caps = surface.get_capabilities(&adapter);
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| !f.has_srgb_suffix())
+            .unwrap_or(caps.formats[0]);
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("purr shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+        });
+        let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("purr bind layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("purr pipeline layout"),
+            bind_group_layouts: &[Some(&bind_layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("purr pipeline"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Instance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32],
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        (Gpu { instance, adapter, device, queue, pipeline, bind_layout, format }, surface)
+    }
+}
+
+/// One OS window's surface, atlas and buffers.
+pub struct Canvas {
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    pub atlas: wgpu::Texture,
+    globals: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    instances: wgpu::Buffer,
+    capacity: usize,
+}
+
+impl Canvas {
+    pub fn new(gpu: &Gpu, surface: wgpu::Surface<'static>, width: u32, height: u32) -> Canvas {
+        let caps = surface.get_capabilities(&gpu.adapter);
+        let alpha_mode = [wgpu::CompositeAlphaMode::PostMultiplied, wgpu::CompositeAlphaMode::PreMultiplied]
+            .into_iter()
+            .find(|m| caps.alpha_modes.contains(m))
+            .unwrap_or(caps.alpha_modes[0]);
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            format: gpu.format,
+            width: width.max(1),
+            height: height.max(1),
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode,
+            view_formats: vec![],
+            color_space: wgpu::SurfaceColorSpace::Auto,
+        };
+        surface.configure(&gpu.device, &config);
+
+        let atlas = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("glyph atlas"),
+            size: wgpu::Extent3d { width: ATLAS_SIZE, height: ATLAS_SIZE, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let globals = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("globals"),
+            size: std::mem::size_of::<Globals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let view = atlas.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("purr bind group"),
+            layout: &gpu.bind_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+            ],
+        });
+        let capacity = 4096;
+        let instances = Self::instance_buffer(gpu, capacity);
+        Canvas { surface, config, atlas, globals, bind_group, instances, capacity }
+    }
+
+    fn instance_buffer(gpu: &Gpu, capacity: usize) -> wgpu::Buffer {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("instances"),
+            size: (capacity * std::mem::size_of::<Instance>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    pub fn resize(&mut self, gpu: &Gpu, width: u32, height: u32) {
+        self.config.width = width.max(1);
+        self.config.height = height.max(1);
+        self.surface.configure(&gpu.device, &self.config);
+    }
+
+    pub fn render(&mut self, gpu: &Gpu, clear: [f32; 4], instances: &[Instance], snapshot: Option<&std::path::Path>) {
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
+                self.surface.configure(&gpu.device, &self.config);
+                return;
+            }
+            _ => return,
+        };
+        if instances.len() > self.capacity {
+            self.capacity = instances.len().next_power_of_two();
+            self.instances = Self::instance_buffer(gpu, self.capacity);
+        }
+        let globals = Globals { screen: [self.config.width as f32, self.config.height as f32], _pad: [0.0; 2] };
+        gpu.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
+        gpu.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
+
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        {
+            let a = clear[3] as f64;
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("purr pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: clear[0] as f64 * a,
+                            g: clear[1] as f64 * a,
+                            b: clear[2] as f64 * a,
+                            a,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if !instances.is_empty() {
+                pass.set_pipeline(&gpu.pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_vertex_buffer(0, self.instances.slice(..));
+                pass.draw(0..6, 0..instances.len() as u32);
+            }
+        }
+        let readback = snapshot.map(|_| self.copy_out(gpu, &mut encoder, &frame.texture));
+        gpu.queue.submit([encoder.finish()]);
+        if let (Some(path), Some((buffer, row))) = (snapshot, readback) {
+            self.save_bmp(gpu, &buffer, row, path);
+        }
+        gpu.queue.present(frame);
+    }
+
+    /// Debugging aid (`PURR_SNAPSHOT=file.bmp`): copies the frame out for saving.
+    fn copy_out(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture) -> (wgpu::Buffer, u32) {
+        let row = (self.config.width * 4).div_ceil(256) * 256;
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("snapshot"),
+            size: (row * self.config.height) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
+            },
+            wgpu::Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 },
+        );
+        (buffer, row)
+    }
+
+    fn save_bmp(&self, gpu: &Gpu, buffer: &wgpu::Buffer, row: u32, path: &std::path::Path) {
+        let slice = buffer.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |_| {});
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let Ok(data) = slice.get_mapped_range() else { return };
+        let (w, h) = (self.config.width, self.config.height);
+        let bgra = matches!(self.config.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+        let mut out = Vec::with_capacity((54 + w * h * 4) as usize);
+        let le = |v: u32| v.to_le_bytes();
+        out.extend_from_slice(b"BM");
+        out.extend_from_slice(&le(54 + w * h * 4));
+        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(&le(54));
+        out.extend_from_slice(&le(40));
+        out.extend_from_slice(&le(w));
+        out.extend_from_slice(&(-(h as i32)).to_le_bytes());
+        out.extend_from_slice(&[1, 0, 32, 0]);
+        out.extend_from_slice(&[0; 24]);
+        for y in 0..h {
+            let line = &data[(y * row) as usize..(y * row + w * 4) as usize];
+            for px in line.chunks_exact(4) {
+                let (b, g, r) = if bgra { (px[0], px[1], px[2]) } else { (px[2], px[1], px[0]) };
+                out.extend_from_slice(&[b, g, r, 255]);
+            }
+        }
+        let _ = std::fs::write(path, out);
+    }
+}

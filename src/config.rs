@@ -1,0 +1,82 @@
+//! Everything here mirrors the kitty.conf this terminal was modelled on.
+//! One look on purpose: no theme or config file to load at startup.
+
+pub const FONT_FAMILY: &str = "FiraCode Nerd Font Mono";
+pub const FONT_SIZE: f32 = 14.0;
+pub const FONT_SIZE_STEP: f32 = 2.0;
+pub const FONT_SIZE_MIN: f32 = 6.0;
+pub const FONT_SIZE_MAX: f32 = 72.0;
+
+/// In points, like kitty's `window_margin_width` / `window_padding_width`.
+pub const WINDOW_MARGIN: f32 = 8.0;
+pub const WINDOW_PADDING: f32 = 8.0;
+/// In device pixels, like kitty's `window_border_width 4px`.
+pub const BORDER_WIDTH_PX: f32 = 4.0;
+
+pub const BACKGROUND_OPACITY: f32 = 0.95;
+pub const BACKGROUND_BLUR: i32 = 10;
+pub const INACTIVE_TEXT_ALPHA: f32 = 0.6;
+
+pub const SCROLLBACK_LINES: usize = 10_000;
+pub const TAB_TITLE_MAX_CHARS: usize = 28;
+
+pub mod theme {
+    //! Catppuccin Mocha, with the magenta cursor and active border from kitty.conf.
+    pub type Rgb = [u8; 3];
+
+    pub const FOREGROUND: Rgb = [0xCD, 0xD6, 0xF4];
+    pub const BACKGROUND: Rgb = [0x1E, 0x1E, 0x2E];
+    pub const SELECTION_FG: Rgb = [0x1E, 0x1E, 0x2E];
+    pub const SELECTION_BG: Rgb = [0xF5, 0xE0, 0xDC];
+    pub const CURSOR: Rgb = [0xFF, 0x00, 0xFF];
+    pub const CURSOR_TEXT: Rgb = [0x1E, 0x1E, 0x2E];
+
+    pub const ACTIVE_BORDER: Rgb = [0xFF, 0x00, 0xFF];
+    pub const INACTIVE_BORDER: Rgb = [0x6C, 0x70, 0x86];
+    pub const BELL_BORDER: Rgb = [0xF9, 0xE2, 0xAF];
+
+    pub const ACTIVE_TAB_FG: Rgb = [0x11, 0x11, 0x1B];
+    pub const ACTIVE_TAB_BG: Rgb = [0xCB, 0xA6, 0xF7];
+    pub const INACTIVE_TAB_FG: Rgb = [0xCD, 0xD6, 0xF4];
+    pub const INACTIVE_TAB_BG: Rgb = [0x18, 0x18, 0x25];
+    pub const TAB_BAR_BG: Rgb = [0x11, 0x11, 0x1B];
+
+    pub const ANSI: [Rgb; 16] = [
+        [0x45, 0x47, 0x5A],
+        [0xF3, 0x8B, 0xA8],
+        [0xA6, 0xE3, 0xA1],
+        [0xF9, 0xE2, 0xAF],
+        [0x89, 0xB4, 0xFA],
+        [0xF5, 0xC2, 0xE7],
+        [0x94, 0xE2, 0xD5],
+        [0xBA, 0xC2, 0xDE],
+        [0x58, 0x5B, 0x70],
+        [0xF3, 0x8B, 0xA8],
+        [0xA6, 0xE3, 0xA1],
+        [0xF9, 0xE2, 0xAF],
+        [0x89, 0xB4, 0xFA],
+        [0xF5, 0xC2, 0xE7],
+        [0x94, 0xE2, 0xD5],
+        [0xA6, 0xAD, 0xC8],
+    ];
+
+    /// xterm's 256-colour palette: the theme's 16, the 6x6x6 cube, then 24 greys.
+    pub fn indexed(i: u8) -> Rgb {
+        match i {
+            0..=15 => ANSI[i as usize],
+            16..=231 => {
+                let i = i - 16;
+                let step = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
+                [step(i / 36), step((i / 6) % 6), step(i % 6)]
+            }
+            _ => {
+                let v = 8 + (i - 232) * 10;
+                [v, v, v]
+            }
+        }
+    }
+
+    pub fn dim(c: Rgb) -> Rgb {
+        [(c[0] as u16 * 2 / 3) as u8, (c[1] as u16 * 2 / 3) as u8, (c[2] as u16 * 2 / 3) as u8]
+    }
+}

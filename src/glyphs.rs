@@ -1,0 +1,163 @@
+//! Rasterizes glyphs with CoreText (via crossfont) into one texture atlas.
+
+use std::collections::HashMap;
+
+use crossfont::{BitmapBuffer, FontDesc, FontKey, GlyphKey, Rasterize, Rasterizer, Size, Slant, Style, Weight};
+
+use crate::config::FONT_FAMILY;
+
+pub const ATLAS_SIZE: u32 = 2048;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FontStyle {
+    Regular = 0,
+    Bold = 1,
+    Italic = 2,
+    BoldItalic = 3,
+}
+
+#[derive(Clone, Copy)]
+pub struct Glyph {
+    /// Position and size in the atlas, in pixels.
+    pub uv: [f32; 4],
+    pub left: f32,
+    pub top: f32,
+    pub colored: bool,
+}
+
+pub struct Metrics {
+    pub cell_w: f32,
+    pub cell_h: f32,
+    /// Distance from the cell's top to the baseline.
+    pub baseline: f32,
+    pub underline_pos: f32,
+    pub underline_thickness: f32,
+    pub strikeout_pos: f32,
+}
+
+pub struct GlyphCache {
+    rasterizer: Rasterizer,
+    fonts: [FontKey; 4],
+    size: Size,
+    pub metrics: Metrics,
+    map: HashMap<(char, FontStyle), Option<Glyph>>,
+    // Shelf packer state.
+    x: u32,
+    y: u32,
+    row_h: u32,
+    /// Set when the atlas filled up and was cleared, so the frame should be redrawn.
+    pub overflowed: bool,
+}
+
+impl GlyphCache {
+    /// `px_size` is the font size in device pixels.
+    pub fn new(px_size: f32) -> Result<Self, crossfont::Error> {
+        let mut rasterizer = Rasterizer::new()?;
+        let size = Size::new(px_size);
+        let desc = |slant, weight| FontDesc::new(FONT_FAMILY, Style::Description { slant, weight });
+        let regular = rasterizer.load_font(&desc(Slant::Normal, Weight::Normal), size)?;
+        let mut load = |slant, weight| rasterizer.load_font(&desc(slant, weight), size).unwrap_or(regular);
+        let bold = load(Slant::Normal, Weight::Bold);
+        let italic = load(Slant::Italic, Weight::Normal);
+        let bold_italic = load(Slant::Italic, Weight::Bold);
+
+        // Size the cell from a real glyph so box drawing lines up.
+        let m = rasterizer.metrics(regular, size)?;
+        let cell_w = m.average_advance.round().max(1.0) as f32;
+        let cell_h = m.line_height.round().max(1.0) as f32;
+        let baseline = (cell_h + m.descent).round();
+        let metrics = Metrics {
+            cell_w,
+            cell_h,
+            baseline,
+            underline_pos: (baseline - m.underline_position).round(),
+            underline_thickness: m.underline_thickness.round().max(1.0),
+            strikeout_pos: (baseline - m.strikeout_position).round(),
+        };
+
+        Ok(Self {
+            rasterizer,
+            fonts: [regular, bold, italic, bold_italic],
+            size,
+            metrics,
+            map: HashMap::new(),
+            x: 1,
+            y: 1,
+            row_h: 0,
+            overflowed: false,
+        })
+    }
+
+    pub fn get(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, c: char, style: FontStyle) -> Option<Glyph> {
+        if let Some(g) = self.map.get(&(c, style)) {
+            return *g;
+        }
+        let g = self.rasterize(queue, atlas, c, style);
+        self.map.insert((c, style), g);
+        g
+    }
+
+    fn rasterize(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, c: char, style: FontStyle) -> Option<Glyph> {
+        let key = GlyphKey { character: c, font_key: self.fonts[style as usize], size: self.size };
+        let raster = self.rasterizer.get_glyph(key).ok()?;
+        let (w, h) = (raster.width as u32, raster.height as u32);
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let (rgba, colored) = match &raster.buffer {
+            // Grayscale coverage arrives as RGB triplets; keep one channel as alpha.
+            BitmapBuffer::Rgb(rgb) => {
+                let mut out = Vec::with_capacity((w * h * 4) as usize);
+                for px in rgb.chunks_exact(3) {
+                    let a = px[0].max(px[1]).max(px[2]);
+                    out.extend_from_slice(&[255, 255, 255, a]);
+                }
+                (out, false)
+            }
+            BitmapBuffer::Rgba(rgba) => (rgba.clone(), true),
+        };
+
+        let (x, y) = self.allocate(w, h)?;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: atlas,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &rgba,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        Some(Glyph {
+            uv: [x as f32, y as f32, w as f32, h as f32],
+            left: raster.left as f32,
+            top: raster.top as f32,
+            colored,
+        })
+    }
+
+    fn allocate(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
+        if w + 2 > ATLAS_SIZE || h + 2 > ATLAS_SIZE {
+            return None;
+        }
+        if self.x + w + 1 > ATLAS_SIZE {
+            self.x = 1;
+            self.y += self.row_h + 1;
+            self.row_h = 0;
+        }
+        if self.y + h + 1 > ATLAS_SIZE {
+            // Full: start over. Glyphs already queued this frame may show garbage
+            // for one frame, so ask for a redraw.
+            self.map.clear();
+            self.x = 1;
+            self.y = 1;
+            self.row_h = 0;
+            self.overflowed = true;
+        }
+        let pos = (self.x, self.y);
+        self.x += w + 1;
+        self.row_h = self.row_h.max(h);
+        Some(pos)
+    }
+}

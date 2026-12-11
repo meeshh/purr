@@ -1,0 +1,214 @@
+//! Turning key presses and mouse events into the bytes a terminal program expects
+//! (xterm's legacy encoding, SGR mouse reports).
+
+use alacritty_terminal::term::TermMode;
+use winit::keyboard::{ModifiersState, NamedKey};
+
+fn modifier_param(m: ModifiersState) -> u8 {
+    1 + u8::from(m.shift_key()) + 2 * u8::from(m.alt_key()) + 4 * u8::from(m.control_key())
+}
+
+fn cursor_key(final_: char, m: u8, mode: TermMode) -> Vec<u8> {
+    if m > 1 {
+        format!("\x1b[1;{m}{final_}").into_bytes()
+    } else if mode.contains(TermMode::APP_CURSOR) {
+        format!("\x1bO{final_}").into_bytes()
+    } else {
+        format!("\x1b[{final_}").into_bytes()
+    }
+}
+
+fn tilde_key(n: u8, m: u8) -> Vec<u8> {
+    if m > 1 {
+        format!("\x1b[{n};{m}~").into_bytes()
+    } else {
+        format!("\x1b[{n}~").into_bytes()
+    }
+}
+
+fn ss3_key(final_: char, m: u8) -> Vec<u8> {
+    if m > 1 {
+        format!("\x1b[1;{m}{final_}").into_bytes()
+    } else {
+        format!("\x1bO{final_}").into_bytes()
+    }
+}
+
+pub fn named_key(key: NamedKey, mods: ModifiersState, mode: TermMode) -> Option<Vec<u8>> {
+    let m = modifier_param(mods);
+    let alt = mods.alt_key();
+    let bytes = match key {
+        NamedKey::Enter => if alt { b"\x1b\r".to_vec() } else { b"\r".to_vec() },
+        NamedKey::Tab => if mods.shift_key() { b"\x1b[Z".to_vec() } else { b"\t".to_vec() },
+        NamedKey::Backspace => match (mods.control_key(), alt) {
+            (true, _) => b"\x08".to_vec(),
+            (false, true) => b"\x1b\x7f".to_vec(),
+            _ => b"\x7f".to_vec(),
+        },
+        NamedKey::Escape => b"\x1b".to_vec(),
+        NamedKey::Space => match (mods.control_key(), alt) {
+            (true, _) => b"\0".to_vec(),
+            (false, true) => b"\x1b ".to_vec(),
+            _ => b" ".to_vec(),
+        },
+        NamedKey::ArrowUp => cursor_key('A', m, mode),
+        NamedKey::ArrowDown => cursor_key('B', m, mode),
+        NamedKey::ArrowRight => cursor_key('C', m, mode),
+        NamedKey::ArrowLeft => cursor_key('D', m, mode),
+        NamedKey::Home => cursor_key('H', m, mode),
+        NamedKey::End => cursor_key('F', m, mode),
+        NamedKey::Insert => tilde_key(2, m),
+        NamedKey::Delete => tilde_key(3, m),
+        NamedKey::PageUp => tilde_key(5, m),
+        NamedKey::PageDown => tilde_key(6, m),
+        NamedKey::F1 => ss3_key('P', m),
+        NamedKey::F2 => ss3_key('Q', m),
+        NamedKey::F3 => ss3_key('R', m),
+        NamedKey::F4 => ss3_key('S', m),
+        NamedKey::F5 => tilde_key(15, m),
+        NamedKey::F6 => tilde_key(17, m),
+        NamedKey::F7 => tilde_key(18, m),
+        NamedKey::F8 => tilde_key(19, m),
+        NamedKey::F9 => tilde_key(20, m),
+        NamedKey::F10 => tilde_key(21, m),
+        NamedKey::F11 => tilde_key(23, m),
+        NamedKey::F12 => tilde_key(24, m),
+        _ => return None,
+    };
+    Some(bytes)
+}
+
+/// Ctrl plus a printable key, as a C0 control byte.
+pub fn ctrl_char(c: char) -> Option<u8> {
+    Some(match c.to_ascii_lowercase() {
+        c @ 'a'..='z' => c as u8 - b'a' + 1,
+        '@' | ' ' | '2' => 0,
+        '[' | '3' => 0x1b,
+        '\\' | '4' => 0x1c,
+        ']' | '5' => 0x1d,
+        '^' | '6' => 0x1e,
+        '_' | '-' | '/' | '7' => 0x1f,
+        '8' | '?' => 0x7f,
+        _ => return None,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Middle,
+    Right,
+    WheelUp,
+    WheelDown,
+    Moved,
+}
+
+/// An SGR (1006) mouse report; `col`/`line` are 0-based cell coordinates.
+pub fn sgr_mouse(button: MouseButton, pressed: bool, col: usize, line: usize, mods: ModifiersState, held: Option<MouseButton>) -> Vec<u8> {
+    let mut code: u8 = match button {
+        MouseButton::Left => 0,
+        MouseButton::Middle => 1,
+        MouseButton::Right => 2,
+        MouseButton::WheelUp => 64,
+        MouseButton::WheelDown => 65,
+        MouseButton::Moved => {
+            32 + match held {
+                Some(MouseButton::Left) => 0,
+                Some(MouseButton::Middle) => 1,
+                Some(MouseButton::Right) => 2,
+                _ => 3,
+            }
+        }
+    };
+    if mods.shift_key() {
+        code += 4;
+    }
+    if mods.alt_key() {
+        code += 8;
+    }
+    if mods.control_key() {
+        code += 16;
+    }
+    let end = if pressed { 'M' } else { 'm' };
+    format!("\x1b[<{code};{};{}{end}", col + 1, line + 1).into_bytes()
+}
+
+/// X10-style report for programs that didn't ask for SGR; it can't say which
+/// button was released and tops out at column 223.
+pub fn legacy_mouse(button: MouseButton, pressed: bool, col: usize, line: usize, held: Option<MouseButton>) -> Vec<u8> {
+    let code: u8 = match (button, pressed) {
+        (MouseButton::WheelUp, _) => 64,
+        (MouseButton::WheelDown, _) => 65,
+        (MouseButton::Moved, _) => 32 + held.map_or(3, |h| h as u8),
+        (_, false) => 3,
+        (b, true) => b as u8,
+    };
+    let clamp = |v: usize| (v.min(222) as u8) + 33;
+    vec![0x1b, b'[', b'M', 32 + code, clamp(col), clamp(line)]
+}
+
+/// Wraps pasted text for programs that asked for bracketed paste, and
+/// strips the end marker so a paste can't break out of it.
+pub fn paste_bytes(text: &str, mode: TermMode) -> Vec<u8> {
+    if mode.contains(TermMode::BRACKETED_PASTE) {
+        let clean = text.replace("\x1b[201~", "");
+        format!("\x1b[200~{clean}\x1b[201~").into_bytes()
+    } else {
+        text.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
+    }
+}
+
+/// The URL under `col` in a line of text, if any.
+pub fn url_at(line: &str, col: usize) -> Option<String> {
+    const SCHEMES: [&str; 5] = ["https://", "http://", "file://", "mailto:", "ftp://"];
+    let chars: Vec<char> = line.chars().collect();
+    let text: String = chars.iter().collect();
+    for scheme in SCHEMES {
+        let mut search = 0;
+        while let Some(found) = text[search..].find(scheme) {
+            let byte_start = search + found;
+            let start = text[..byte_start].chars().count();
+            let mut end = start;
+            while end < chars.len() && is_url_char(chars[end]) {
+                end += 1;
+            }
+            // Trailing punctuation usually belongs to the sentence, not the URL.
+            while end > start && matches!(chars[end - 1], '.' | ',' | ':' | ';' | '!' | '?' | ')' | '\'' | '"') {
+                end -= 1;
+            }
+            if col >= start && col < end {
+                return Some(chars[start..end].iter().collect());
+            }
+            search = byte_start + scheme.len();
+        }
+    }
+    None
+}
+
+fn is_url_char(c: char) -> bool {
+    !c.is_whitespace() && !matches!(c, '<' | '>' | '"' | '`' | '{' | '}' | '|' | '\\' | '^' | '│')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_url_under_cursor() {
+        let line = "see https://example.com/a?b=1, ok";
+        assert_eq!(url_at(line, 10).as_deref(), Some("https://example.com/a?b=1"));
+        assert_eq!(url_at(line, 1), None);
+    }
+
+    #[test]
+    fn ctrl_letters() {
+        assert_eq!(ctrl_char('c'), Some(3));
+        assert_eq!(ctrl_char('['), Some(0x1b));
+    }
+
+    #[test]
+    fn bracketed_paste_cannot_escape() {
+        let out = paste_bytes("a\x1b[201~b", TermMode::BRACKETED_PASTE);
+        assert_eq!(out, b"\x1b[200~ab\x1b[201~");
+    }
+}

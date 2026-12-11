@@ -1,0 +1,25 @@
+[package]
+name = "purr"
+version = "0.1.0"
+edition = "2021"
+description = "A small, fast terminal for macOS with kitty-style tabs, windows and layouts"
+license = "MIT"
+
+[dependencies]
+alacritty_terminal = "0.26.0"
+arboard = { version = "3.7.0", default-features = false }
+bytemuck = { version = "1.25.2", features = ["derive"] }
+crossfont = "0.9.0"
+libc = "0.2.191"
+objc2 = "0.6.5"
+pollster = "1.0.3"
+raw-window-handle = "0.6"
+wgpu = "31.0.1"
+winit = "0.30"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
