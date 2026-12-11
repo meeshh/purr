@@ -210,9 +210,21 @@ fn install_claude(path: &Path, exe: &str) -> Result<String, String> {
 
 const CLAUDE_EVENTS: &[&str] = &["SessionStart", "UserPromptSubmit", "PreToolUse", "Notification", "Stop"];
 
+/// Quotes `s` for a POSIX shell: Claude Code runs hook commands through one.
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// The hook command for Claude Code, with the binary's path quoted.
+fn claude_hook_command(exe: &str) -> String {
+    format!("{} hook claude", shell_quote(exe))
+}
+
 /// Adds purr's hook to each event, keeping whatever is already there. Idempotent.
+/// An entry from an older purr, with the path unquoted, is updated in place.
 pub fn merge_claude_hooks(mut settings: Value, exe: &str) -> Value {
-    let command = format!("{exe} hook claude");
+    let command = claude_hook_command(exe);
+    let legacy = format!("{exe} hook claude");
     if !settings.is_object() {
         settings = json!({});
     }
@@ -228,12 +240,14 @@ pub fn merge_claude_hooks(mut settings: Value, exe: &str) -> Value {
             *list = json!([]);
         }
         let list = list.as_array_mut().expect("array");
-        let present = list.iter().any(|entry| {
-            entry
-                .get("hooks")
-                .and_then(Value::as_array)
-                .is_some_and(|hs| hs.iter().any(|h| h.get("command").and_then(Value::as_str) == Some(command.as_str())))
-        });
+        let mut present = false;
+        let commands = list.iter_mut().filter_map(|entry| entry.get_mut("hooks")?.as_array_mut()).flatten();
+        for cmd in commands.filter_map(|h| h.get_mut("command")) {
+            if cmd.as_str() == Some(legacy.as_str()) {
+                *cmd = json!(command);
+            }
+            present |= cmd.as_str() == Some(command.as_str());
+        }
         if !present {
             list.push(json!({ "matcher": "", "hooks": [{ "type": "command", "command": command }] }));
         }
@@ -281,10 +295,25 @@ mod tests {
         let stop = once["hooks"]["Stop"].as_array().unwrap();
         assert_eq!(stop.len(), 2);
         assert_eq!(stop[0]["hooks"][0]["command"], "say done");
-        assert_eq!(stop[1]["hooks"][0]["command"], "/x/purr hook claude");
+        assert_eq!(stop[1]["hooks"][0]["command"], "'/x/purr' hook claude");
         for e in CLAUDE_EVENTS {
             assert!(once["hooks"][*e].is_array());
         }
+    }
+
+    #[test]
+    fn hook_path_is_shell_quoted() {
+        assert_eq!(claude_hook_command("/Users/J Smith/bin/purr"), "'/Users/J Smith/bin/purr' hook claude");
+        assert_eq!(claude_hook_command("/a/it's;x/purr"), r"'/a/it'\''s;x/purr' hook claude");
+    }
+
+    #[test]
+    fn merge_upgrades_unquoted_hooks() {
+        let old = json!({ "hooks": { "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "/x/purr hook claude" }] }] } });
+        let merged = merge_claude_hooks(old, "/x/purr");
+        let stop = merged["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 1);
+        assert_eq!(stop[0]["hooks"][0]["command"], "'/x/purr' hook claude");
     }
 
     #[test]

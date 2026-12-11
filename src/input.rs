@@ -147,23 +147,33 @@ pub fn legacy_mouse(button: MouseButton, pressed: bool, col: usize, line: usize,
     vec![0x1b, b'[', b'M', 32 + code, clamp(col), clamp(line)]
 }
 
-/// Wraps pasted text for programs that asked for bracketed paste, and
-/// strips the end marker so a paste can't break out of it.
+/// Whether a pasted character can reach the program. Control characters other
+/// than tab and line breaks are dropped: an escape in a paste could otherwise
+/// end bracketed paste early or drive the shell's line editor.
+fn pastable(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r') || !c.is_control()
+}
+
+/// Wraps pasted text for programs that asked for bracketed paste, and turns
+/// line breaks into the carriage returns a shell expects otherwise.
 pub fn paste_bytes(text: &str, mode: TermMode) -> Vec<u8> {
+    let clean: String = text.chars().filter(|&c| pastable(c)).collect();
     if mode.contains(TermMode::BRACKETED_PASTE) {
-        let clean = text.replace("\x1b[201~", "");
         format!("\x1b[200~{clean}\x1b[201~").into_bytes()
     } else {
-        text.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
+        clean.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
     }
 }
 
+/// The link schemes cmd+click opens. Only web and mail links: `open` would
+/// run a `file://` link to a script or an app.
+pub const URL_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
+
 /// The URL under `col` in a line of text, if any.
 pub fn url_at(line: &str, col: usize) -> Option<String> {
-    const SCHEMES: [&str; 5] = ["https://", "http://", "file://", "mailto:", "ftp://"];
     let chars: Vec<char> = line.chars().collect();
     let text: String = chars.iter().collect();
-    for scheme in SCHEMES {
+    for scheme in URL_SCHEMES {
         let mut search = 0;
         while let Some(found) = text[search..].find(scheme) {
             let byte_start = search + found;
@@ -209,6 +219,24 @@ mod tests {
     #[test]
     fn bracketed_paste_cannot_escape() {
         let out = paste_bytes("a\x1b[201~b", TermMode::BRACKETED_PASTE);
-        assert_eq!(out, b"\x1b[200~ab\x1b[201~");
+        assert_eq!(out, b"\x1b[200~a[201~b\x1b[201~");
+        // Removing one end marker must not assemble another from the pieces around it.
+        let out = paste_bytes("a\x1b[20\x1b[201~1~b", TermMode::BRACKETED_PASTE);
+        assert_eq!(out, b"\x1b[200~a[20[201~1~b\x1b[201~");
+        // C1 controls (U+009B is a one-character CSI) are dropped too.
+        let out = paste_bytes("a\u{9b}201~b", TermMode::BRACKETED_PASTE);
+        assert_eq!(out, b"\x1b[200~a201~b\x1b[201~");
+    }
+
+    #[test]
+    fn plain_paste_keeps_text_and_line_breaks() {
+        let out = paste_bytes("echo hi\r\nls\tx\x03\x1b[A\n", TermMode::empty());
+        assert_eq!(out, b"echo hi\rls\tx[A\r");
+    }
+
+    #[test]
+    fn file_links_are_not_urls() {
+        assert_eq!(url_at("file:///tmp/x.command", 3), None);
+        assert_eq!(url_at("mail mailto:a@b.c", 8).as_deref(), Some("mailto:a@b.c"));
     }
 }

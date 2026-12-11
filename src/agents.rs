@@ -2,6 +2,8 @@
 //! fed by signals (output, input, bells, hooks, foreground process), resume
 //! commands, and git branch lookup. Pure logic, no windowing.
 
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -230,32 +232,43 @@ impl Tracker {
 /// Current git branch (or short hash when detached) for a directory, walking
 /// up to `.git`. Handles worktrees, where `.git` is a `gitdir: …` file.
 pub fn git_branch(dir: &Path) -> Option<String> {
-    let mut cur = Some(dir);
-    while let Some(d) = cur {
+    for d in dir.ancestors() {
         let dot = d.join(".git");
         if dot.is_dir() {
             return read_head(&dot);
         }
         if dot.is_file() {
-            let text = std::fs::read_to_string(&dot).ok()?;
-            let target = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
-            let target = PathBuf::from(target);
-            let gitdir = if target.is_absolute() { target } else { d.join(target) };
-            return read_head(&gitdir);
+            let text = read_small(&dot)?;
+            let target = PathBuf::from(text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim());
+            return read_head(&if target.is_absolute() { target } else { d.join(target) });
         }
-        cur = d.parent();
     }
     None
 }
 
 fn read_head(gitdir: &Path) -> Option<String> {
-    let head = std::fs::read_to_string(gitdir.join("HEAD")).ok()?;
+    let head = read_small(&gitdir.join("HEAD"))?;
     let head = head.trim();
     if let Some(r) = head.strip_prefix("ref:") {
         let r = r.trim();
         return Some(r.strip_prefix("refs/heads/").unwrap_or(r).to_string());
     }
     (!head.is_empty()).then(|| head.chars().take(7).collect())
+}
+
+/// Reads the start of a regular file. This runs on the UI thread for whatever
+/// directory a pane is in, so a FIFO or a link to `/dev/zero` named `HEAD` in
+/// an untrusted folder must not hang or exhaust it.
+fn read_small(path: &Path) -> Option<String> {
+    const LIMIT: u64 = 4096;
+    // Opening a FIFO for reading blocks until a writer shows up, unless non-blocking.
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut text = String::new();
+    file.take(LIMIT).read_to_string(&mut text).ok()?;
+    Some(text)
 }
 
 #[cfg(test)]
@@ -378,6 +391,22 @@ mod tests {
         std::fs::write(real.join("HEAD"), "ref: refs/heads/wt-branch\n").unwrap();
         std::fs::write(wt.join(".git"), format!("gitdir: {}\n", real.display())).unwrap();
         assert_eq!(git_branch(&wt).as_deref(), Some("wt-branch"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn branch_ignores_special_files() {
+        let dir = std::env::temp_dir().join(format!("purr-git-special-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        // A HEAD that is a device would hang or exhaust a plain read.
+        std::os::unix::fs::symlink("/dev/zero", dir.join(".git/HEAD")).unwrap();
+        assert_eq!(git_branch(&dir), None);
+        // A FIFO would block the open itself.
+        std::fs::remove_file(dir.join(".git/HEAD")).unwrap();
+        let fifo = std::ffi::CString::new(dir.join(".git/HEAD").into_os_string().into_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert_eq!(git_branch(&dir), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

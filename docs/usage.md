@@ -38,7 +38,7 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+left/right`, `opt+left/right` | line start/end, word back/forward |
 
 Mouse: click to focus a window or tab, drag to select (double-click word, triple-click line,
-shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a URL.
+shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a web or mail link.
 
 ## Menu bar
 

@@ -1,6 +1,8 @@
 //! The control socket: one tab-separated request line per connection, one reply line.
 
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -105,6 +107,10 @@ pub fn parse(line: &str) -> Result<Command, String> {
     }
 }
 
+/// The longest request line accepted; real ones are well under 1 KiB.
+const MAX_REQUEST: u64 = 16 * 1024;
+
+/// `$TMPDIR/purr-<pid>.sock`. On macOS `$TMPDIR` is private to the user.
 pub fn socket_path() -> PathBuf {
     let dir = std::env::var_os("TMPDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
     dir.join(format!("purr-{}.sock", std::process::id()))
@@ -120,23 +126,44 @@ pub fn serve(path: PathBuf, proxy: EventLoopProxy<UserEvent>) {
             return;
         }
     };
+    // Owner only, in case `$TMPDIR` is unset and the socket lands in a shared /tmp.
+    if let Err(e) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
+        eprintln!("[purr] cannot restrict {}: {e}", path.display());
+        let _ = std::fs::remove_file(&path);
+        return;
+    }
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            if !same_user(&stream) {
+                continue;
+            }
             let proxy = proxy.clone();
             std::thread::spawn(move || handle(stream, proxy));
         }
     });
 }
 
+/// Whether the process on the other end runs as this user.
+fn same_user(stream: &UnixStream) -> bool {
+    let (mut uid, mut gid) = (0, 0);
+    // SAFETY: the fd is a connected socket owned by `stream`, and both out-pointers are valid.
+    let rc = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
+    // SAFETY: getuid has no preconditions.
+    rc == 0 && uid == unsafe { libc::getuid() }
+}
+
 fn handle(mut stream: UnixStream, proxy: EventLoopProxy<UserEvent>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let mut line = String::new();
+    // Capped, so a client can't grow the buffer by trickling bytes in under the timeout.
     let read = match stream.try_clone() {
-        Ok(s) => BufReader::new(s).read_line(&mut line),
+        Ok(s) => BufReader::new(s.take(MAX_REQUEST)).read_line(&mut line),
         Err(e) => Err(e),
     };
     let reply = match read {
-        Ok(n) if n > 0 => match parse(&line) {
+        Ok(0) => "error\tempty request".to_string(),
+        Ok(_) if !line.ends_with('\n') => "error\trequest too long or incomplete".to_string(),
+        Ok(_) => match parse(&line) {
             Ok(cmd) => {
                 let (tx, rx) = mpsc::channel();
                 if proxy.send_event(UserEvent::Control(cmd, tx)).is_err() {
@@ -147,7 +174,7 @@ fn handle(mut stream: UnixStream, proxy: EventLoopProxy<UserEvent>) {
             }
             Err(msg) => format!("error\t{msg}"),
         },
-        _ => "error\tempty request".to_string(),
+        Err(e) => format!("error\tcannot read request: {e}"),
     };
     let _ = writeln!(stream, "{}", reply.replace('\n', " "));
 }

@@ -38,10 +38,16 @@ pub fn hide_app() {
     }
 }
 
-/// Opens a URL with the default app. Only text starting with a URL scheme
-/// reaches here (see `input::url_at`), never something `open` reads as a flag.
+/// Opens a web or mail link with the default app. Anything else is refused,
+/// so `open` never sees a flag, a file path or a `file://` link.
 pub fn open_url(url: &str) {
-    let _ = std::process::Command::new("/usr/bin/open").arg(url).spawn();
+    if !crate::input::URL_SCHEMES.iter().any(|s| url.starts_with(s)) {
+        return;
+    }
+    if let Ok(mut child) = std::process::Command::new("/usr/bin/open").arg(url).spawn() {
+        // Reap it so it doesn't linger as a zombie.
+        std::thread::spawn(move || child.wait());
+    }
 }
 
 // ---- sound and notifications ----
