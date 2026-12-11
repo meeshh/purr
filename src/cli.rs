@@ -1,4 +1,4 @@
-//! `purr agent|ws|sound|banner|hooks|hook …`: the command line side of the running app.
+//! `purr agent|ws|sound|banner|hooks|hook|--version …`: the command line side of the running app.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -16,6 +16,10 @@ const SUBCOMMANDS: &[&str] = &["agent", "ws", "sound", "banner", "hooks", "hook"
 /// not a purr subcommand (so `-psn_…` and no args still launch the GUI).
 pub fn run(args: &[String]) -> Option<i32> {
     let sub = args.get(1)?.as_str();
+    if matches!(sub, "--version" | "-V" | "version") {
+        println!("purr {} · made by {}", env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_AUTHORS"));
+        return Some(0);
+    }
     if !SUBCOMMANDS.contains(&sub) {
         return None;
     }
