@@ -26,8 +26,6 @@ pub struct AgentKind {
     pub label: &'static str,
     /// Executable basenames that identify this agent.
     pub names: &'static [&'static str],
-    /// Command line to start it.
-    pub argv: &'static [&'static str],
 }
 
 impl PartialEq for AgentKind {
@@ -37,16 +35,16 @@ impl PartialEq for AgentKind {
 }
 
 pub static REGISTRY: &[AgentKind] = &[
-    AgentKind { key: "claude", label: "Claude Code", names: &["claude"], argv: &["claude"] },
-    AgentKind { key: "codex", label: "Codex", names: &["codex"], argv: &["codex"] },
-    AgentKind { key: "gemini", label: "Gemini", names: &["gemini"], argv: &["gemini"] },
-    AgentKind { key: "opencode", label: "OpenCode", names: &["opencode"], argv: &["opencode"] },
-    AgentKind { key: "aider", label: "Aider", names: &["aider"], argv: &["aider"] },
-    AgentKind { key: "amp", label: "Amp", names: &["amp"], argv: &["amp"] },
-    AgentKind { key: "goose", label: "Goose", names: &["goose"], argv: &["goose"] },
-    AgentKind { key: "cursor-agent", label: "Cursor Agent", names: &["cursor-agent"], argv: &["cursor-agent"] },
-    AgentKind { key: "copilot", label: "Copilot", names: &["copilot"], argv: &["copilot"] },
-    AgentKind { key: "qwen", label: "Qwen Code", names: &["qwen", "qwen-code"], argv: &["qwen"] },
+    AgentKind { key: "claude", label: "Claude Code", names: &["claude"] },
+    AgentKind { key: "codex", label: "Codex", names: &["codex"] },
+    AgentKind { key: "gemini", label: "Gemini", names: &["gemini"] },
+    AgentKind { key: "opencode", label: "OpenCode", names: &["opencode"] },
+    AgentKind { key: "aider", label: "Aider", names: &["aider"] },
+    AgentKind { key: "amp", label: "Amp", names: &["amp"] },
+    AgentKind { key: "goose", label: "Goose", names: &["goose"] },
+    AgentKind { key: "cursor-agent", label: "Cursor Agent", names: &["cursor-agent"] },
+    AgentKind { key: "copilot", label: "Copilot", names: &["copilot"] },
+    AgentKind { key: "qwen", label: "Qwen Code", names: &["qwen", "qwen-code"] },
 ];
 
 fn basename(s: &str) -> &str {

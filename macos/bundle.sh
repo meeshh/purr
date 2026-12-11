@@ -8,6 +8,7 @@ app=target/release/purr.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp target/release/purr "$app/Contents/MacOS/purr"
+strip -x "$app/Contents/MacOS/purr"
 cp macos/Info.plist "$app/Contents/Info.plist"
 [ -f macos/purr.icns ] && cp macos/purr.icns "$app/Contents/Resources/purr.icns"
 # A fixed identity keeps the designated requirement stable, so macOS privacy grants (Calendars…)
@@ -30,4 +31,7 @@ rm -rf "$app"
 # Finder and the Dock cache icons by bundle; touching it makes them pick up a new one.
 touch /Applications/purr.app
 "$lsregister" -f /Applications/purr.app
-echo "installed /Applications/purr.app"
+# The `purr` command (agent mode, workspaces, hooks) is the app's own binary.
+mkdir -p "$HOME/.local/bin"
+ln -sf /Applications/purr.app/Contents/MacOS/purr "$HOME/.local/bin/purr"
+echo "installed /Applications/purr.app (and ~/.local/bin/purr)"
