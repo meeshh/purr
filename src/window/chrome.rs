@@ -60,12 +60,20 @@ impl OsWindow {
         }
     }
 
+    /// What a tab is called: "git" for the git view, else its active pane's title.
+    pub(super) fn tab_title<'t>(&'t self, tab: &'t super::Tab) -> &'t str {
+        if tab.git.is_some() {
+            return "git";
+        }
+        tab.active_pane().and_then(|id| self.panes.get(&id)).map_or("purr", |p| p.title.as_str())
+    }
+
     /// "1: title" for each tab of the active workspace, with a bell on background tabs that rang.
     fn tab_labels(&self) -> Vec<String> {
         let Some(ws) = self.ws() else { return Vec::new() };
         let rang = |panes: &[PaneId]| panes.iter().any(|id| self.panes.get(id).is_some_and(|p| p.bell));
         let labels = ws.tabs.iter().enumerate().map(|(i, tab)| {
-            let title = tab.active_pane().and_then(|id| self.panes.get(&id)).map_or("purr", |p| p.title.as_str());
+            let title = self.tab_title(tab);
             let bell = if i != ws.active_tab && rang(&tab.panes) { "🔔 " } else { "" };
             let label = format!("{bell}{}: {title}", i + 1);
             if label.chars().count() > config::TAB_TITLE_MAX_CHARS {
@@ -117,7 +125,7 @@ impl OsWindow {
                 SidebarHit::Tab(t) => {
                     let ws = self.ws()?;
                     let tab = &ws.tabs[t];
-                    let title = tab.active_pane().and_then(|id| self.panes.get(&id)).map_or("purr", |p| p.title.as_str());
+                    let title = self.tab_title(tab);
                     let corner = if t + 1 == ws.tabs.len() { "└" } else { "├" };
                     (format!(" {corner} {}: {title}", t + 1), dot(waiting_in(&tab.panes)), t == ws.active_tab)
                 }

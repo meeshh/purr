@@ -33,6 +33,9 @@ works straight away, with no config file to copy around:
 - **kitty-style windows, tabs and layouts:** `horizontal`, `fat`, `grid` and `stack`.
 - **Agent mode.** Named workspaces with their own tabs, lazygit-style sidebar panels showing which coding agents
   are working, waiting or done, alerts when one needs you, and a palette (`cmd+k`) for every session and command.
+- **A git view of its own.** `cmd+g` opens lazygit-style sections (files, branches, commits, stash and a diff) drawn
+  like the rest of purr, with hairlines between them. Stage hunks or single lines, commit, push and pull, and reword,
+  squash, fix up, drop or move commits, all from the keyboard.
 - **At home on macOS.** A full menu bar, with agent mode and its settings a click away.
 - **Careful with what programs print.** Clipboard reads are refused, pastes can't break out of bracketed paste,
   and links only open web and mail addresses.
@@ -53,11 +56,13 @@ cd purr
 - `/Applications/purr.app`, which you can open from Launchpad or Spotlight
 - the `purr` command at `~/.local/bin/purr` (add `~/.local/bin` to your `PATH` if it isn't there yet)
 
-Run `./install.sh` again to update after a `git pull`. `./install.sh --uninstall` removes the app and the command.
-It leaves your settings in `~/Library/Application Support/purr` and any agent hooks in place.
+Then it offers a few addons, each optional and each still its own tool afterwards: FiraCode Nerd Font (the font
+purr draws with), [zoxide](https://github.com/ajeetdsouza/zoxide) (set up for your shell if you say yes),
+[lazygit](https://github.com/jesseduffield/lazygit) (for anything the git view doesn't do) and agent hooks for Claude Code and Codex.
+`./install.sh --yes` takes them all, `--no-addons` none, and `scripts/addons.sh` adds them later.
 
-purr expects [FiraCode Nerd Font Mono](https://www.nerdfonts.com/font-downloads), for example from
-`brew install --cask font-fira-code-nerd-font`.
+Run `./install.sh` again to update after a `git pull`. `./install.sh --uninstall` removes the app and the command.
+It leaves your settings in `~/Library/Application Support/purr`, any agent hooks and the addons in place.
 
 ## Getting around
 
@@ -67,6 +72,7 @@ purr expects [FiraCode Nerd Font Mono](https://www.nerdfonts.com/font-downloads)
 | `cmd+t` | new tab |
 | `ctrl+shift+l` | next layout |
 | `cmd+k` | palette: sessions and commands (`?` lists every shortcut) |
+| `cmd+g` | the git view (again to go back) |
 | `cmd+shift+a` | toggle agent mode |
 | `cmd+shift+1` / `2` | focus the workspaces / sessions panel |
 | `cmd+plus` / `cmd+minus` | font size |

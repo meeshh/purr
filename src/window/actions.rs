@@ -7,10 +7,9 @@ use alacritty_terminal::vte::ansi::{ClearMode, Handler};
 use winit::window::Fullscreen;
 
 use crate::agents::Signal;
-use crate::bindings::{Action, Panel};
+use crate::bindings::Action;
 use crate::config::{self};
 use crate::input;
-use crate::layout::Layout;
 
 use super::{AppRequest, Clipboard, OsWindow, Spawner};
 
@@ -75,6 +74,8 @@ impl OsWindow {
             MoveWindowToTop => self.move_pane_to_top(),
             FocusWindow(i) => self.focus_pane(i),
             NewTab => self.new_tab(spawner, self.active_cwd()),
+            Lazygit => self.toggle_lazygit(spawner),
+            GitView => self.toggle_git(spawner),
             CloseTab => self.close_tab(),
             NextTab => self.focus_tab((self.active_tab() + 1) % self.tab_count().max(1)),
             PrevTab => self.focus_tab((self.active_tab() + self.tab_count().max(1) - 1) % self.tab_count().max(1)),
@@ -142,12 +143,16 @@ impl OsWindow {
     /// `palette` opens the palette with `PURR_DEMO_QUERY` typed in.
     #[cfg(debug_assertions)]
     pub fn demo(&mut self, spawner: &mut Spawner, clipboard: &mut Clipboard) {
+        use crate::bindings::Panel;
+        use crate::layout::Layout;
         let Ok(script) = std::env::var("PURR_DEMO") else { return };
         let typed = std::env::var("PURR_DEMO_TYPE").unwrap_or_default();
         for step in script.split(',') {
             let action = match step.trim() {
                 "new_window" => Action::NewWindow,
                 "new_tab" => Action::NewTab,
+                "lazygit" => Action::Lazygit,
+                "git" => Action::GitView,
                 "next_layout" => Action::NextLayout,
                 "stack" => Action::GotoLayout(Layout::Stack),
                 "prev_tab" => Action::PrevTab,
@@ -232,6 +237,8 @@ fn changes_structure(action: Action) -> bool {
             | MoveWindowToTop
             | FocusWindow(_)
             | NewTab
+            | Lazygit
+            | GitView
             | CloseTab
             | NextTab
             | PrevTab

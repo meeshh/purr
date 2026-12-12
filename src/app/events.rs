@@ -145,6 +145,13 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::NotificationClicked(pane_id) => self.jump(pane_id),
             UserEvent::Menu(tag) => self.menu_command(event_loop, tag),
+            UserEvent::GitWake => {
+                for w in self.windows.values_mut() {
+                    if w.poll_git() {
+                        w.window.request_redraw();
+                    }
+                }
+            }
         }
         self.collect_closed();
         self.refresh_menu();

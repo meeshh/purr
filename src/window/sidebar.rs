@@ -148,6 +148,7 @@ impl OsWindow {
     pub fn focus_changed(&mut self, focused: bool) {
         self.focused = focused;
         self.send_focus(focused);
+        self.sync_git_visibility();
         self.window.request_redraw();
     }
 }

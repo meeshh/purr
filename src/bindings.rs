@@ -49,6 +49,10 @@ pub enum Action {
     PrevWorkspace,
     FocusTab(usize),
     FocusPanel(Panel),
+    /// lazygit in its own tab, or back from it.
+    Lazygit,
+    /// purr's git view in its own tab, or back from it.
+    GitView,
 }
 
 /// Where the keyboard goes in agent mode: the terminal, or one of the sidebar's panels.
@@ -73,6 +77,7 @@ pub const SHORTCUTS: &[(&str, &str, Action)] = {
         ("ctrl+cmd+1..9", "Go to workspace n", FocusWorkspace(0)),
         ("ctrl+cmd+]", "Next workspace", NextWorkspace),
         ("ctrl+cmd+[", "Previous workspace", PrevWorkspace),
+        ("cmd+g", "Git (again to go back)", GitView),
         ("cmd+t", "New tab", NewTab),
         ("ctrl+shift+q", "Close tab", CloseTab),
         ("cmd+shift+]", "Next tab", NextTab),
@@ -207,6 +212,7 @@ const BINDINGS: &[(Chord, &[Key], Action)] = &[
     (Cmd, &[Char('c')], Action::Copy),
     (Cmd, &[Char('v')], Action::Paste),
     (Cmd, &[Char('k')], Action::TogglePalette),
+    (Cmd, &[Char('g')], Action::GitView),
     (Cmd, &[Char('m')], Action::Minimize),
     (Cmd, &[Char('h')], Action::Hide),
     (Cmd, &[Char('+'), Char('='), Code(KeyCode::Equal)], Action::FontBigger),
@@ -319,6 +325,13 @@ mod tests {
         assert_eq!(keys_for(Action::NewTab), "cmd+t");
         assert_eq!(keys_for(Action::FocusWorkspace(2)), "ctrl+cmd+3");
         assert_eq!(keys_for(Action::FocusTab(0)), "");
+    }
+
+    #[test]
+    fn cmd_g_opens_the_git_view() {
+        assert_eq!(lookup(&ch('g'), CMD), Some(Action::GitView));
+        assert_eq!(keys_for(Action::GitView), "cmd+g");
+        assert_eq!(keys_for(Action::Lazygit), "");
     }
 
     #[test]

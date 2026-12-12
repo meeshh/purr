@@ -28,6 +28,7 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+k` | command palette (was: clear) |
 | `cmd+shift+k` | clear the scrollback and screen |
 | `cmd+shift+a` | toggle agent mode |
+| `cmd+g` | the git view; again to go back (see [Git view](#git-view)) |
 | `cmd+shift+1` / `cmd+shift+2` | focus the workspaces / sessions panel (agent mode) |
 | `cmd+shift+0`, `esc` | back to the terminal from a panel |
 | `ctrl+cmd+1..9` | go to workspace n (agent mode) |
@@ -47,7 +48,7 @@ and up to 4 MiB. They can never read the clipboard.
 
 purr has a full macOS menu bar. **purr** holds About, the agent mode, agent-mode-at-launch, sound and banner
 switches (with checkmarks), Hide and Quit. **Shell** makes and closes windows, tabs, splits and workspaces.
-**Edit** has copy, paste and clear. **View** has the palette, the shortcut list, the panels, layouts, font size and
+**Edit** has copy, paste and clear. **View** has the palette, the shortcut list, the git view and lazygit, the panels, layouts, font size and
 full screen. **Window** steps through tabs and workspaces and lists the open windows. **Help** has the shortcut list
 and the project page. Items show their shortcut only where the shortcut does exactly the same thing.
 
@@ -86,7 +87,77 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   purr reopens those windows with fresh shells in the saved folders and types `claude --resume <id>` (or the
   Codex / Gemini equivalent) without running it. With agent mode off, saved workspaces are ignored and left in the file.
 
+## Git view
+
+`cmd+g` (or "Git" in the palette or the View menu) opens purr's git view in a tab of its own, for the repository
+the current pane is in. Press `cmd+g` again (or `q`) to go back to the pane you came from; each workspace keeps one git
+tab, which isn't brought back after a restart. It refreshes itself every two seconds while it's on screen, so changes
+made in an editor or a shell show up on their own.
+
+It has lazygit's sections, drawn like purr's panels: a heading over each, hairlines between them, and the focused
+section's heading and selection in purr's green. **[1] Status** (branch, ahead/behind, a rebase or merge in
+progress), **[2] Files**, **[3] Local branches - Remotes**, **[4] Commits** and **[5] Stash** down the left, and the
+big **[0]** view on the right showing the selected file's diff, commit, branch history or stash.
+
+| Keys | Where | Action |
+| --- | --- | --- |
+| `1`-`5`, `h`/`l`, `tab` | everywhere | pick a section |
+| `j`/`k`, arrows, `home`/`end` | everywhere | move |
+| `J`/`K`, `page up`/`page down` | everywhere | scroll the [0] view |
+| `f` / `p` / `P` | everywhere (`f` is fixup in commits) | fetch / pull / push (a rejected push offers force with lease) |
+| `m` | everywhere | continue, abort or skip a rebase, merge, cherry-pick or revert that stopped |
+| `ctrl+r` | everywhere | refresh now |
+| `?` | everywhere | every key |
+| `L` | everywhere | open lazygit, for anything the git view doesn't do |
+| `space` / `a` | files | stage or unstage the file / everything |
+| `enter` | files | stage single lines: `j`/`k` move, `space` stages the line (or the `v` range), `a` the hunk, `tab` switches to the staged side to unstage, `esc` goes back |
+| `c` / `A` | files | commit what's staged / add it to the last commit |
+| `d` / `s` | files | discard the file's changes (asks first) / stash everything |
+| `space` / `n` | branches | check out / new branch from here |
+| `d` / `R` | branches | delete (asks, and offers a force delete if unmerged) / rename |
+| `M` / `r` | branches | merge into the current branch / rebase the current branch onto it |
+| `[` / `]` | branches | local / remote branches (checking out `origin/x` makes a local `x`) |
+| `r` | commits | reword: a new subject, the body stays |
+| `s` / `f` / `d` | commits | squash / fix up into the commit below, drop (each asks first) |
+| `ctrl+j` / `ctrl+k` | commits | move the commit down (older) / up (newer) |
+| `A` / `t` | commits | add what's staged to this commit / revert it |
+| `space` / `g` / `d` | stash | apply / pop / drop |
+
+History edits run `git rebase -i --autostash` with purr itself as the sequence editor (`purr rebase-todo`), so no
+editor opens. They refuse to rewrite across merge commits; use lazygit (`L`) for that. Confirmations warn when a commit
+is already pushed. git runs with prompts turned off, so a push that needs a password fails with git's message instead
+of hanging; use an SSH agent or a credential helper.
+
+### lazygit
+
+`L` in the git view (or "Open in lazygit" in the palette or View menu) opens
+[lazygit](https://github.com/jesseduffield/lazygit) in a tab of its own for the same repository. Quit it (`q`) and the
+tab closes. purr dresses it in its look: no frames around the sections, Catppuccin Mocha with purr's green. purr never
+touches your lazygit config: it writes its theme to `~/Library/Application Support/purr/lazygit.yml` and runs lazygit
+with `LG_CONFIG_FILE` listing that file first and your own `config.yml` after it, so anything you set wins. lazygit runs
+through your login shell, so it's found wherever your shell finds it; if it isn't installed, the tab says how to get it.
+
+## Addons
+
+`./install.sh` ends by offering tools that go well with purr. Each is optional and stays its own tool: purr only
+installs it (with Homebrew, or cargo or Go without it) and never manages it afterwards.
+
+| Addon | What purr does |
+| --- | --- |
+| `font` | installs FiraCode Nerd Font, the font purr draws with |
+| `zoxide` | installs zoxide and, if you say yes, adds its one `zoxide init` line to your login shell's startup file (fish, zsh or bash), under a `# added by purr installer` comment |
+| `lazygit` | installs lazygit, for what the git view doesn't do (`L` there) |
+| `hooks` | runs `purr hooks install` for Claude Code and Codex, if they're installed |
+
+Addons already set up are skipped: zoxide counts as set up when your startup file already has a `zoxide init` line,
+yours or purr's. A startup file that is a symlink (a dotfiles repo, home-manager) is never edited; purr prints the
+line to add instead. The shell is your account's login shell, the one purr runs, not `$SHELL`.
+
+Run `scripts/addons.sh` any time to add what you skipped; `--list` shows the state of each, `--yes` sets up
+everything, and `--addons zoxide,lazygit` just those. Without a terminal it changes nothing unless given `--yes` or
+`--addons`. `./install.sh --uninstall` leaves the addons installed and only offers to remove the line purr added.
+
 ## Debugging
 
 `PURR_SNAPSHOT=/path/frame.bmp` saves each rendered frame. Debug builds also take
-`PURR_DEMO="new_window,new_tab,next_layout"` and `PURR_DEMO_TYPE="ls"` to set up a scene without a keyboard.
+`PURR_DEMO="new_window,new_tab,next_layout,git"` and `PURR_DEMO_TYPE="ls"` to set up a scene without a keyboard.

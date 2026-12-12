@@ -85,6 +85,7 @@ impl OsWindow {
         for id in ids {
             self.draw_pane(&mut p, id);
         }
+        self.draw_git(&mut p);
         self.draw_tab_bar(&mut p);
         self.draw_sidebar(&mut p);
         p.raise();

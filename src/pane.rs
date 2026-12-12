@@ -23,6 +23,21 @@ use crate::config::SCROLLBACK_LINES;
 
 pub type PaneId = u64;
 
+/// What a pane runs: the user's shell, or lazygit in a tab of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Program {
+    #[default]
+    Shell,
+    Lazygit,
+}
+
+/// How to start a pane: where, with what extra environment, and what program.
+pub struct Launch {
+    pub cwd: Option<PathBuf>,
+    pub env: HashMap<String, String>,
+    pub program: Program,
+}
+
 #[derive(Debug)]
 pub enum UserEvent {
     Term(PaneId, Event),
@@ -32,6 +47,8 @@ pub enum UserEvent {
     NotificationClicked(PaneId),
     /// A menu bar item was chosen; the tag indexes `menu::Built::commands`.
     Menu(usize),
+    /// A git view's worker has news.
+    GitWake,
 }
 
 /// Sends one pane's terminal events to the app's event loop.
@@ -224,12 +241,14 @@ pub struct Pane {
     /// Text typed into the shell once it has printed its prompt (session restore).
     pub prefill: Option<String>,
     pub saw_output: bool,
+    pub program: Program,
     size: WindowSize,
 }
 
 impl Pane {
-    /// Starts the user's shell for the pane that `listener` reports for.
-    pub fn spawn(listener: EventProxy, size: WindowSize, cwd: Option<PathBuf>, env: HashMap<String, String>) -> std::io::Result<Pane> {
+    /// Starts the user's shell (or lazygit) for the pane that `listener` reports for.
+    pub fn spawn(listener: EventProxy, size: WindowSize, launch: Launch) -> std::io::Result<Pane> {
+        let Launch { cwd, mut env, program } = launch;
         let id = listener.pane;
         let config = Config { scrolling_history: SCROLLBACK_LINES, ..Config::default() };
         let grid = GridSize { cols: size.num_cols as usize, lines: size.num_lines as usize };
@@ -237,7 +256,8 @@ impl Pane {
 
         // Finder starts apps in `/`, so a window with no pane to inherit from opens in the home folder.
         let cwd = cwd.or_else(|| std::env::var_os("HOME").map(PathBuf::from));
-        let options = tty::Options { working_directory: cwd, env, ..tty::Options::default() };
+        let shell = if program == Program::Lazygit { crate::lazygit::prepare(&mut env) } else { None };
+        let options = tty::Options { shell, working_directory: cwd, env, ..tty::Options::default() };
         let pty = tty::new(&options, size, id)?;
         let master_fd = pty.file().as_raw_fd();
         let shell_pid = pty.child().id();
@@ -254,11 +274,12 @@ impl Pane {
             sender,
             master_fd,
             shell_pid,
-            title: String::from("purr"),
+            title: String::from(if program == Program::Lazygit { "lazygit" } else { "purr" }),
             bell: false,
             agent: Tracker::new(Instant::now()),
             prefill: None,
             saw_output: false,
+            program,
             size,
         })
     }

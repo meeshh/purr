@@ -3,9 +3,14 @@
 #   /Applications/purr.app   the app
 #   ~/.local/bin/purr        the command line (agent mode, workspaces, hooks)
 #
+# Then it offers addons that go well with purr: FiraCode Nerd Font, zoxide, lazygit and agent hooks.
+#
 # Usage:
-#   ./install.sh               build and install from this checkout
-#   ./install.sh --uninstall   remove the app and the command (keeps your state and hooks)
+#   ./install.sh                      build and install, then ask about each addon
+#   ./install.sh --yes                ...and set up every addon without asking
+#   ./install.sh --addons zoxide,font ...and set up just these
+#   ./install.sh --no-addons          ...and skip the addons
+#   ./install.sh --uninstall          remove the app and the command (keeps your state, hooks and addons)
 #
 # Run outside a checkout (e.g. downloaded on its own), it clones the repository into a
 # temporary folder first.
@@ -24,12 +29,18 @@ uninstall() {
   if [ -L "$link" ]; then rm -f "$link"; fi
   say "done. Your settings stay in ~/Library/Application Support/purr;"
   say "agent hooks stay in ~/.claude/settings.json and ~/.codex/config.toml until you remove them."
+  say "addons (zoxide, lazygit, the font) are yours to keep; only the shell line purr added can go:"
+  addons=$(cd "$(dirname "$0")" && pwd)/scripts/addons.sh
+  if [ -x "$addons" ]; then "$addons" --uninstall; fi
 }
 
+addon_args=""
 case "${1:-}" in
   --uninstall) uninstall; exit 0 ;;
   "") ;;
-  -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  --yes|--no-addons) addon_args=$1 ;;
+  --addons) [ -n "${2:-}" ] || die "--addons needs a list, e.g. --addons zoxide,lazygit"; addon_args="--addons $2" ;;
+  -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) die "unknown option: $1 (try --help)" ;;
 esac
 
@@ -63,3 +74,6 @@ case ":$PATH:" in
   *) say "add ~/.local/bin to your PATH to use the purr command outside purr" ;;
 esac
 say "installed. Open purr from Launchpad or Spotlight."
+
+# shellcheck disable=SC2086 # addon_args is one or two words on purpose
+[ "$addon_args" = --no-addons ] || "$src/scripts/addons.sh" $addon_args

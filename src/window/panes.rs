@@ -6,21 +6,29 @@ use alacritty_terminal::term::TermMode;
 
 use crate::bindings::Panel;
 use crate::layout::Layout;
-use crate::pane::PaneId;
+use crate::pane::{PaneId, Program};
 
 use super::{OsWindow, Spawner, Tab};
 
 impl OsWindow {
     pub(super) fn new_tab(&mut self, spawner: &mut Spawner, cwd: Option<PathBuf>) {
-        let Some(pane) = spawner.spawn(self.provisional_size(), cwd) else { return };
+        self.new_program_tab(spawner, cwd, Program::Shell);
+    }
+
+    pub(super) fn new_program_tab(&mut self, spawner: &mut Spawner, cwd: Option<PathBuf>, program: Program) {
+        let Some(pane) = spawner.spawn_program(self.provisional_size(), cwd, program) else { return };
         let Some(ws) = self.workspaces.get_mut(self.active_ws) else { return };
         let insert_at = if ws.tabs.is_empty() { 0 } else { ws.active_tab + 1 };
-        ws.tabs.insert(insert_at, Tab { panes: vec![pane.id], active: 0, layout: Layout::Horizontal });
+        ws.tabs.insert(insert_at, Tab { panes: vec![pane.id], active: 0, layout: Layout::Horizontal, git: None });
         self.panes.insert(pane.id, pane);
         self.focus_tab(insert_at);
     }
 
     pub(super) fn new_pane(&mut self, spawner: &mut Spawner, cwd: Option<PathBuf>) {
+        // The git tab holds only the git view; a split from it opens in a tab of its own.
+        if self.in_git_tab() {
+            return self.new_tab(spawner, cwd);
+        }
         let size = self.provisional_size();
         let Some(pane) = spawner.spawn(size, cwd) else { return };
         let id = pane.id;
@@ -31,6 +39,29 @@ impl OsWindow {
             self.focus_pane(at);
         }
         self.relayout();
+    }
+
+    /// cmd+g. In lazygit's tab it goes back to the pane you came from; anywhere else it goes to the
+    /// workspace's lazygit tab, opening one next to this tab, in this folder, if there is none.
+    pub(super) fn toggle_lazygit(&mut self, spawner: &mut Spawner) {
+        let lazygit_tab = self.ws().and_then(|ws| ws.tabs.iter().position(|t| self.runs_lazygit(t)));
+        let here = self.active_pane_id();
+        let Some(ws) = self.workspaces.get_mut(self.active_ws) else { return };
+        if lazygit_tab.is_some() && lazygit_tab == Some(ws.active_tab) {
+            let from = ws.return_to.take().and_then(|id| ws.tabs.iter().position(|t| t.panes.contains(&id)));
+            let back = from.unwrap_or_else(|| ws.active_tab.saturating_sub(1));
+            self.focus_tab(back);
+            return;
+        }
+        ws.return_to = here;
+        match lazygit_tab {
+            Some(i) => self.focus_tab(i),
+            None => self.new_program_tab(spawner, self.active_cwd(), Program::Lazygit),
+        }
+    }
+
+    fn runs_lazygit(&self, tab: &Tab) -> bool {
+        tab.panes.iter().any(|id| self.panes.get(id).is_some_and(|p| p.program == Program::Lazygit))
     }
 
     /// Drops the workspace at `wi` if it has no tabs left, and remembers that it closed.
@@ -115,6 +146,7 @@ impl OsWindow {
         }
         self.send_focus(true);
         self.update_title();
+        self.sync_git_visibility();
     }
 
     /// Focus in/out reports (DECSET 1004) for programs like vim.
@@ -127,7 +159,7 @@ impl OsWindow {
     }
 
     pub fn update_title(&self) {
-        let title = self.active_pane().map_or("purr", |p| p.title.as_str());
+        let title = if self.in_git_tab() { "git" } else { self.active_pane().map_or("purr", |p| p.title.as_str()) };
         self.window.set_title(title);
     }
 

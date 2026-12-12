@@ -47,7 +47,7 @@ impl OsWindow {
         }
         if let Some(ws) = self.ws() {
             for (i, tab) in ws.tabs.iter().enumerate().filter(|(i, _)| *i != ws.active_tab) {
-                let title = tab.active_pane().and_then(|id| self.panes.get(&id)).map_or("purr", |p| p.title.as_str());
+                let title = self.tab_title(tab);
                 out.push(Command::new(format!("Go to tab {}: {title}", i + 1), w(FocusTab(i))));
             }
         }
@@ -56,6 +56,8 @@ impl OsWindow {
             out.push(Command::new("Focus the sessions panel", w(FocusPanel(Panel::Sessions))));
         }
         for (label, action) in [
+            ("Git", GitView),
+            ("Open in lazygit", Lazygit),
             ("New tab", NewTab),
             ("Close tab", CloseTab),
             ("New split", NewWindow),

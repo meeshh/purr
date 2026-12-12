@@ -93,6 +93,10 @@ feat(palette): search sessions by git branch
 | `src/gpu.rs`, `src/glyphs.rs`, `src/shader.wgsl` | rendering with wgpu and CoreText glyphs |
 | `src/macos/`, `src/menu.rs` | `AppKit`: blur and alerts, notifications (`notifications.rs`) and the menu bar (`menu_bar.rs`, built from `menu.rs`) |
 | `src/config.rs` | the look: fonts, sizes and the Catppuccin Mocha colours |
+| `src/git/` | running git and reading its output: status, branches, commits, partial patches, rebase todo edits |
+| `src/gitview/` | the git view: sections, keys, dialogs and a worker thread, rendered as a frame of cells (`window/git_tab.rs` draws it) |
+| `src/lazygit.rs` | lazygit in a tab, for what the git view doesn't do: its purr theme and how its pane is started |
+| `install.sh`, `scripts/addons.sh`, `scripts/addons/` | building and installing, and the optional addons (one file each) |
 
 ## Security
 

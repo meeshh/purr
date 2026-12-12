@@ -4,12 +4,16 @@ mod actions;
 mod alerts;
 mod chrome;
 mod draw;
+mod git_tab;
 mod keyboard;
 mod mouse;
 mod palette_view;
 mod panes;
 mod sidebar;
+mod spawner;
 mod workspaces;
+
+pub use spawner::Spawner;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -19,7 +23,7 @@ use std::time::Instant;
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::index::Point;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
+use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::ModifiersState;
 use winit::platform::macos::WindowAttributesExtMacOS;
 use winit::window::{CursorIcon, Window, WindowId};
@@ -32,7 +36,7 @@ use crate::gpu::{Canvas, Gpu};
 use crate::input;
 use crate::layout::{Layout, Rect};
 use crate::palette::{Command, Entry, Palette, PaletteAction};
-use crate::pane::{EventProxy, Pane, PaneId, UserEvent};
+use crate::pane::{Pane, PaneId};
 
 /// Things only the application can do.
 pub enum AppRequest {
@@ -47,41 +51,12 @@ pub enum AppRequest {
     Changed,
 }
 
-/// What the window needs to create panes.
-pub struct Spawner {
-    pub proxy: EventLoopProxy<UserEvent>,
-    pub next_id: PaneId,
-    pub socket: PathBuf,
-    pub next_workspace: u64,
-}
-
-impl Spawner {
-    fn new_workspace_id(&mut self) -> u64 {
-        let id = self.next_workspace;
-        self.next_workspace += 1;
-        id
-    }
-
-    fn spawn(&mut self, size: WindowSize, cwd: Option<PathBuf>) -> Option<Pane> {
-        self.next_id += 1;
-        let env = HashMap::from([
-            ("PURR_SOCKET".to_string(), self.socket.to_string_lossy().into_owned()),
-            ("PURR_PANE".to_string(), self.next_id.to_string()),
-        ]);
-        match Pane::spawn(EventProxy::new(self.proxy.clone(), self.next_id), size, cwd, env) {
-            Ok(pane) => Some(pane),
-            Err(e) => {
-                eprintln!("[purr] could not start shell: {e}");
-                None
-            }
-        }
-    }
-}
-
 pub struct Tab {
     panes: Vec<PaneId>,
     active: usize,
     layout: Layout,
+    /// The git view, for the tab cmd+g opens; such a tab has no panes.
+    git: Option<Box<crate::gitview::GitView>>,
 }
 
 impl Tab {
@@ -98,6 +73,8 @@ pub struct Workspace {
     tabs: Vec<Tab>,
     active_tab: usize,
     branch: Option<String>,
+    /// The pane you were in when cmd+g took you to the git view (or lazygit), so cmd+g can bring you back.
+    return_to: Option<PaneId>,
 }
 
 /// A row of the sidebar: a workspace, one of the active workspace's tabs, or a pane (session).

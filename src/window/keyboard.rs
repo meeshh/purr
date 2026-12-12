@@ -51,6 +51,10 @@ impl OsWindow {
         if mods.super_key() || self.preedit {
             return None;
         }
+        if self.in_git_tab() {
+            self.git_key(&event, &id, spawner);
+            return None;
+        }
 
         let pane = self.active_pane()?;
         let mode = *pane.term.lock().mode();
@@ -79,6 +83,13 @@ impl OsWindow {
         self.preedit = false;
         if let Some(st) = self.palette.as_mut() {
             st.p.insert(&text);
+            self.window.request_redraw();
+            return;
+        }
+        if let Some(view) = self.git_view() {
+            for c in text.chars() {
+                view.key(crate::gitview::Key::Char(c));
+            }
             self.window.request_redraw();
             return;
         }

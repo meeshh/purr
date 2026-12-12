@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::agents;
 use crate::bindings::Panel;
 use crate::layout::Layout;
-use crate::pane::PaneId;
+use crate::pane::{PaneId, Program};
 use crate::state::{SavedPane, SavedTab, SavedWorkspace};
 
 use super::{OsWindow, Spawner, Tab, Workspace, dir_name};
@@ -51,7 +51,7 @@ impl OsWindow {
             }
             if !panes.is_empty() {
                 let layout = Layout::from_name(&st.layout).unwrap_or(Layout::Horizontal);
-                tabs.push(Tab { active: st.active.min(panes.len() - 1), panes, layout });
+                tabs.push(Tab { active: st.active.min(panes.len() - 1), panes, layout, git: None });
             }
         }
         if tabs.is_empty() {
@@ -65,6 +65,7 @@ impl OsWindow {
             tabs,
             active_tab,
             branch: None,
+            return_to: None,
         });
         self.focus_workspace(self.workspaces.len() - 1);
         true
@@ -83,6 +84,8 @@ impl OsWindow {
                 tabs: ws
                     .tabs
                     .iter()
+                    // The git tab is opened on demand, not brought back.
+                    .filter(|t| t.git.is_none())
                     .map(|t| SavedTab {
                         layout: t.layout.name().to_string(),
                         active: t.active,
@@ -90,6 +93,8 @@ impl OsWindow {
                             .panes
                             .iter()
                             .filter_map(|id| self.panes.get(id))
+                            // lazygit is opened on demand, not brought back after a restart.
+                            .filter(|p| p.program == Program::Shell)
                             .map(|p| SavedPane {
                                 cwd: p.cwd(),
                                 agent: p.agent.kind.map(|k| k.key.to_string()),
@@ -104,7 +109,7 @@ impl OsWindow {
 
     fn push_workspace(&mut self, spawner: &mut Spawner, name: String, root: PathBuf) {
         let id = spawner.new_workspace_id();
-        self.workspaces.push(Workspace { id, name, root, tabs: Vec::new(), active_tab: 0, branch: None });
+        self.workspaces.push(Workspace { id, name, root, tabs: Vec::new(), active_tab: 0, branch: None, return_to: None });
         self.active_ws = self.workspaces.len() - 1;
     }
 

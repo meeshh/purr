@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::agents::HookEvent;
 use crate::ipc::{self, Command};
 
-const SUBCOMMANDS: &[&str] = &["agent", "ws", "sound", "banner", "hooks", "hook"];
+const SUBCOMMANDS: &[&str] = &["agent", "ws", "sound", "banner", "hooks", "hook", "rebase-todo"];
 
 /// Runs a subcommand and returns its exit code, or None when the args are
 /// not a purr subcommand (so `-psn_…` and no args still launch the GUI).
@@ -27,6 +27,16 @@ pub fn run(args: &[String]) -> Option<i32> {
     if sub == "hook" {
         hook(&rest, args.last().map_or("", String::as_str));
         return Some(0);
+    }
+    // git runs this as the sequence editor for the git view's history edits.
+    if sub == "rebase-todo" {
+        return Some(crate::git::todo::cli(&rest).map_or_else(
+            |e| {
+                eprintln!("purr: {e}");
+                1
+            },
+            |()| 0,
+        ));
     }
     Some(match dispatch(sub, &rest) {
         Ok(msg) => {

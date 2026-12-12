@@ -137,6 +137,8 @@ impl Builder {
         vec![
             self.action("Command Palette", TogglePalette, ("k", CMD)),
             self.item("Keyboard Shortcuts", MenuCommand::Shortcuts, NO_KEYS),
+            self.action("Git", GitView, ("g", CMD)),
+            self.plain("Open in lazygit", Lazygit),
             Separator,
             self.action("Focus Workspaces Panel", FocusPanel(Panel::Workspaces), ("1", CMD | SHIFT)),
             self.action("Focus Sessions Panel", FocusPanel(Panel::Sessions), ("2", CMD | SHIFT)),
