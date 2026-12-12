@@ -1,13 +1,13 @@
 ---
 title: Agent mode — workspaces, sessions sidebar and palette
-status: planned
+status: done
 priority: high
 area: window
 origin: idea
 summary: An opt-in agent mode for purr with a workspace and sessions sidebar, a cmd+k session palette, agent detection with status, sound and banner alerts, and restored workspaces with prefilled agent resume. The goal is to make purr the best terminal for agentic coding with any vendor's CLI agent.
 tags: [agents, workspaces, sidebar, palette, notifications]
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 # Agent mode — workspaces, sessions sidebar and palette
@@ -23,28 +23,29 @@ I run several AI agents (Claude Code, Codex, Gemini…) across repos and lose tr
 - `cmd+k` currently clears the scrollback.
 
 ## Plan
-- [ ] **Workspace layer:** `OsWindow → Workspace → Tab → Pane`. Normal mode uses one hidden workspace. Tab and pane shortcuts apply to the active workspace. Add `ctrl+cmd+1..9` and `ctrl+cmd+]/[` to switch workspaces.
-- [ ] **State file:** `~/Library/Application Support/purr/state.toml`, written atomically and debounced. It holds the agent-mode default, mute toggles, and workspaces (name, root dir, tabs, layouts, pane cwds, window, agent session ids).
-- [ ] **Socket and CLI:** a Unix socket, with `PURR_SOCKET` exported to every pane. `purr agent on|off`, `purr agent default on|off`, `purr ws new <name> [dir]`, `purr sound on|off`, `purr banner on|off`. Plus a keybinding toggle (`cmd+shift+a`).
-- [ ] **Sidebar** (agent mode only): a fixed left `Rect` taken out before `layout.rs` places panes. The top half lists workspaces with name, branch and a waiting badge. The bottom half lists sessions across the workspace's tabs with agent and state. Clicking one jumps to it.
-- [ ] **Detection** in a new `src/agents.rs`:
+- [x] **Workspace layer:** `OsWindow → Workspace → Tab → Pane`. Normal mode uses one hidden workspace. Tab and pane shortcuts apply to the active workspace. Add `ctrl+cmd+1..9` and `ctrl+cmd+]/[` to switch workspaces.
+- [x] **State file:** `~/Library/Application Support/purr/state.toml`, written atomically and debounced. It holds the agent-mode default, mute toggles, and workspaces (name, root dir, tabs, layouts, pane cwds, window, agent session ids).
+- [x] **Socket and CLI:** a Unix socket, with `PURR_SOCKET` exported to every pane. `purr agent on|off`, `purr agent default on|off`, `purr ws new <name> [dir]`, `purr sound on|off`, `purr banner on|off`. Plus a keybinding toggle (`cmd+shift+a`).
+- [x] **Sidebar** (agent mode only): a fixed left `Rect` taken out before `layout.rs` places panes. The top half lists workspaces with name, branch and a waiting badge. The bottom half lists sessions across the workspace's tabs with agent and state. Clicking one jumps to it.
+- [x] **Detection** in a new `src/agents.rs`:
   - A registry of known CLIs matched on process name and argv (claude, codex, gemini, opencode, aider, amp, goose, cursor-agent, copilot, qwen…).
   - Generic signals for unknown agents: BEL, OSC 9/777, title changes, output going quiet.
   - States: working, waiting, done, shell.
-- [ ] **Palette** on `cmd+k`; clear moves to `cmd+shift+k`. It's an overlay drawn with `gpu.rs` and `glyphs.rs`, with text input in `input.rs`.
+- [x] **Palette** on `cmd+k`; clear moves to `cmd+shift+k`. It's an overlay drawn with `gpu.rs` and `glyphs.rs`, with text input in `input.rs`.
   - Fuzzy search over all sessions using `nucleo-matcher`. Waiting sessions come first, then most recently active.
   - `>` lists actions: new or close workspace, toggle mode, set default, mute.
   - It works in normal mode too.
-- [ ] **Attention:**
+- [x] **Attention:**
   - `NSSound` system sounds in `macos.rs`: "Glass" for waiting, "Pop" for done.
   - `UNUserNotificationCenter` banners; clicking one jumps to the session.
   - No alert if that pane is focused and the window is frontmost. Debounce bursts and add a cooldown per session.
-- [ ] **Restore:**
+- [x] **Restore:**
   - Reopen saved workspaces with fresh shells.
   - Closing a workspace or its last tab deletes it. Quitting does not.
   - Prefill the agent's resume command without running it: `--resume <id>` if a session id was captured, otherwise "continue latest".
-- [ ] **Hooks:** `purr hooks install claude|codex|gemini` sets up those agents to report exact state and session id over the socket.
-- [ ] **README:** document the new shortcuts, CLI, and the `cmd+k` change.
+- [x] **Hooks:** `purr hooks install claude|codex|gemini` sets up those agents to report exact state and session id over the socket.
+  Shipped for Claude Code and Codex; Gemini CLI is left for a follow-up and still gets registry detection, generic signals and resume.
+- [x] **README:** document the new shortcuts, CLI, and the `cmd+k` change.
 
 ## Needs from you
 - Allowing notifications when macOS asks, the first time a banner is sent.
