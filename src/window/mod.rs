@@ -69,6 +69,8 @@ impl Tab {
 pub struct Workspace {
     pub id: u64,
     pub name: String,
+    /// The user gave `name`; otherwise it follows the project of the active pane's folder.
+    named: bool,
     pub root: PathBuf,
     tabs: Vec<Tab>,
     active_tab: usize,

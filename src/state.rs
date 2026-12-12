@@ -33,6 +33,9 @@ impl Default for State {
 pub struct SavedWorkspace {
     pub id: u64,
     pub name: String,
+    /// Whether `name` was given by the user; otherwise it follows the project in use.
+    /// Absent in older state files.
+    pub named: Option<bool>,
     pub root: PathBuf,
     pub window: Option<u32>,
     pub active_tab: usize,
@@ -135,6 +138,7 @@ mod tests {
             workspaces: vec![SavedWorkspace {
                 id: 3,
                 name: "api".into(),
+                named: Some(true),
                 root: "/tmp/api".into(),
                 window: Some(1),
                 active_tab: 1,

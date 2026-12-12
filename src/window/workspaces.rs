@@ -16,7 +16,7 @@ impl OsWindow {
         let mut w = self;
         // The hidden workspace every window has; agent mode shows it in the sidebar.
         let root = cwd.clone().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("/"));
-        w.push_workspace(spawner, dir_name(&root), root);
+        w.push_workspace(spawner, None, root);
         w.new_tab(spawner, cwd);
         w.workspaces.last().is_some_and(|ws| !ws.tabs.is_empty()).then_some(w)
     }
@@ -61,6 +61,8 @@ impl OsWindow {
         self.workspaces.push(Workspace {
             id: saved.id,
             name: saved.name.clone(),
+            // Older state files didn't say: a name other than the folder's was typed by someone.
+            named: saved.named.unwrap_or_else(|| saved.name != dir_name(&saved.root)),
             root: saved.root.clone(),
             tabs,
             active_tab,
@@ -78,6 +80,7 @@ impl OsWindow {
             .map(|ws| SavedWorkspace {
                 id: ws.id,
                 name: ws.name.clone(),
+                named: Some(ws.named),
                 root: ws.root.clone(),
                 window: Some(self.slot),
                 active_tab: ws.active_tab,
@@ -107,14 +110,18 @@ impl OsWindow {
             .collect()
     }
 
-    fn push_workspace(&mut self, spawner: &mut Spawner, name: String, root: PathBuf) {
+    /// `name` is the user's; without one the workspace is named after its project, and follows it.
+    fn push_workspace(&mut self, spawner: &mut Spawner, name: Option<String>, root: PathBuf) {
         let id = spawner.new_workspace_id();
-        self.workspaces.push(Workspace { id, name, root, tabs: Vec::new(), active_tab: 0, branch: None, return_to: None });
+        let named = name.is_some();
+        let name = name.unwrap_or_else(|| agents::project_name(&root));
+        self.workspaces.push(Workspace { id, name, named, root, tabs: Vec::new(), active_tab: 0, branch: None, return_to: None });
         self.active_ws = self.workspaces.len() - 1;
     }
 
     /// A new workspace with one shell in `root`, shown at once. Agent mode only.
-    pub fn new_workspace(&mut self, spawner: &mut Spawner, name: String, root: PathBuf) -> bool {
+    /// Without a `name` it is named after the project its active pane is in.
+    pub fn new_workspace(&mut self, spawner: &mut Spawner, name: Option<String>, root: PathBuf) -> bool {
         if !self.agent_mode {
             return false;
         }

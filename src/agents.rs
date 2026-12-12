@@ -221,6 +221,15 @@ impl Tracker {
     }
 }
 
+/// What a folder is part of, for naming a workspace: the git repository holding it, or the
+/// folder itself. A repository at the home folder (dotfiles) doesn't count as a project.
+pub fn project_name(dir: &Path) -> String {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let repo = dir.ancestors().find(|d| d.join(".git").exists()).filter(|d| home.as_deref() != Some(*d));
+    let at = repo.unwrap_or(dir);
+    at.file_name().map_or_else(|| String::from("~"), |n| n.to_string_lossy().into_owned())
+}
+
 /// Current git branch (or short hash when detached) for a directory, walking
 /// up to `.git`. Handles worktrees, where `.git` is a `gitdir: …` file.
 pub fn git_branch(dir: &Path) -> Option<String> {
@@ -390,6 +399,20 @@ mod tests {
         std::fs::write(real.join("HEAD"), "ref: refs/heads/wt-branch\n").unwrap();
         std::fs::write(wt.join(".git"), format!("gitdir: {}\n", real.display())).unwrap();
         assert_eq!(git_branch(&wt).as_deref(), Some("wt-branch"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_is_the_repo_or_the_folder() {
+        let dir = std::env::temp_dir().join(format!("purr-project-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let repo = dir.join("lisa");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::create_dir_all(repo.join("src/deep")).unwrap();
+        std::fs::create_dir_all(dir.join("purr")).unwrap();
+        assert_eq!(project_name(&repo.join("src/deep")), "lisa");
+        assert_eq!(project_name(&repo), "lisa");
+        assert_eq!(project_name(&dir.join("purr")), "purr");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -86,8 +86,7 @@ impl App {
             PaletteAction::NewWorkspace => {
                 if let Some(w) = self.windows.get_mut(&id) {
                     let root = w.active_cwd().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("/"));
-                    let name = root.file_name().map_or_else(|| String::from("workspace"), |n| n.to_string_lossy().into_owned());
-                    w.new_workspace(&mut self.spawner, name, root);
+                    w.new_workspace(&mut self.spawner, None, root);
                 }
             }
             PaletteAction::CloseWorkspace => {
@@ -197,11 +196,7 @@ impl App {
                     .or_else(|| self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id))
                     .or_else(|| self.windows.keys().next().copied());
                 let Some(w) = target.and_then(|id| self.windows.get_mut(&id)) else { return String::from("error\tno window") };
-                let name = if name.is_empty() {
-                    dir.file_name().map_or_else(|| String::from("workspace"), |n| n.to_string_lossy().into_owned())
-                } else {
-                    name
-                };
+                let name = Some(name).filter(|n| !n.is_empty());
                 if w.new_workspace(&mut self.spawner, name, dir) {
                     self.saver.mark(Instant::now());
                     ok

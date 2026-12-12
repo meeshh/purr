@@ -2,8 +2,10 @@
 
 use winit::keyboard::NamedKey;
 
+use crate::agents::AgentState;
 use crate::bindings::{Action, KeyId, Panel};
 use crate::palette::PaletteAction;
+use crate::pane::PaneId;
 
 use super::{AppRequest, Clipboard, OsWindow, SidebarHit, Spawner};
 
@@ -20,9 +22,21 @@ impl OsWindow {
         out
     }
 
-    /// The sessions panel's rows: every pane of the active workspace.
+    /// The sessions panel's rows: every pane of the active workspace, and the running agents of
+    /// every other one, in workspace order.
     fn session_rows(&self) -> Vec<SidebarHit> {
-        self.ws().map_or_else(Vec::new, |ws| ws.tabs.iter().flat_map(|t| &t.panes).map(|id| SidebarHit::Pane(*id)).collect())
+        self.session_panes().into_iter().map(|(_, _, id)| SidebarHit::Pane(id)).collect()
+    }
+
+    /// The panes the sessions panel lists, with the index of their workspace and tab.
+    pub(super) fn session_panes(&self) -> Vec<(usize, usize, PaneId)> {
+        let running = |id: &PaneId| self.panes.get(id).is_some_and(|p| p.agent.state != AgentState::Shell);
+        self.workspaces
+            .iter()
+            .enumerate()
+            .flat_map(|(wi, ws)| ws.tabs.iter().enumerate().flat_map(move |(ti, tab)| tab.panes.iter().map(move |&id| (wi, ti, id))))
+            .filter(|(wi, _, id)| *wi == self.active_ws || running(id))
+            .collect()
     }
 
     /// Where the highlight starts in a panel: on what is showing now.

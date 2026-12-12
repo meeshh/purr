@@ -100,7 +100,7 @@ impl OsWindow {
     }
 
     /// Agent mode's left column, two lazygit-style panels: [1] the window's workspaces with the
-    /// active one's tabs under it, and [2] the active workspace's sessions with their state.
+    /// active one's tabs under it, and [2] the sessions: the active workspace's panes and every workspace's running agents.
     pub(super) fn draw_sidebar(&mut self, p: &mut Painter) {
         self.sidebar_hits.clear();
         if !self.agent_mode {
@@ -137,11 +137,13 @@ impl OsWindow {
     }
 
     fn session_panel_rows(&self) -> Vec<PanelRow> {
-        let Some(ws) = self.ws() else { return Vec::new() };
         let active = self.active_pane_id();
-        let panes = ws.tabs.iter().enumerate().flat_map(|(t, tab)| tab.panes.iter().map(move |id| (t, *id)));
+        let panes = self.session_panes();
+        // Once other workspaces' agents are listed, say which workspace each row is in.
+        let several = panes.iter().any(|(wi, _, _)| *wi != self.active_ws);
         panes
-            .filter_map(|(t, id)| {
+            .into_iter()
+            .filter_map(|(wi, t, id)| {
                 let p = self.panes.get(&id)?;
                 let label = p.agent.kind.map_or_else(|| p.title.clone(), |k| k.label.to_string());
                 let (note, note_color) = match p.agent.state {
@@ -152,7 +154,7 @@ impl OsWindow {
                 };
                 Some(PanelRow {
                     hit: SidebarHit::Pane(id),
-                    text: format!("{} {label}", t + 1),
+                    text: if several { format!("{}:{} {label}", self.workspaces[wi].name, t + 1) } else { format!("{} {label}", t + 1) },
                     note,
                     note_color,
                     current: Some(id) == active,

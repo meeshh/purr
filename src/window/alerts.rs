@@ -36,7 +36,7 @@ impl OsWindow {
         }
         if now.duration_since(self.last_branch) >= BRANCH_INTERVAL {
             self.last_branch = now;
-            changed |= self.refresh_branches();
+            changed |= self.refresh_projects();
         }
         if changed {
             self.window.request_redraw();
@@ -85,16 +85,23 @@ impl OsWindow {
         Some(Alert { pane: id, state, source, title: pane.title.clone() })
     }
 
-    /// Looks up each workspace's git branch from its active pane's folder. Returns whether any changed.
-    fn refresh_branches(&mut self) -> bool {
+    /// Looks up each workspace's git branch, and its project for a workspace the user didn't name,
+    /// from its active pane's folder. Returns whether any changed.
+    fn refresh_projects(&mut self) -> bool {
         let mut changed = false;
         for wi in 0..self.workspaces.len() {
             let ws = &self.workspaces[wi];
             let active = ws.tabs.get(ws.active_tab).and_then(Tab::active_pane).and_then(|id| self.panes.get(&id));
             let dir = active.and_then(Pane::cwd).unwrap_or_else(|| ws.root.clone());
             let branch = agents::git_branch(&dir);
+            let name = (!ws.named).then(|| agents::project_name(&dir)).filter(|n| *n != ws.name);
+            let ws = &mut self.workspaces[wi];
             if branch != ws.branch {
-                self.workspaces[wi].branch = branch;
+                ws.branch = branch;
+                changed = true;
+            }
+            if let Some(name) = name {
+                ws.name = name;
                 changed = true;
             }
         }
