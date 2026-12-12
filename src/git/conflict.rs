@@ -52,14 +52,14 @@ pub fn resolve(text: &str, index: usize, pick: Pick) -> Option<String> {
     let conflict = find(text).into_iter().nth(index)?;
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let mut out = String::with_capacity(text.len());
-    out.extend(&lines[..conflict.start]);
+    out.extend(lines[..conflict.start].iter().copied());
     if matches!(pick, Pick::Ours | Pick::Both) {
-        out.extend(&lines[conflict.ours.clone()]);
+        out.extend(lines[conflict.ours.clone()].iter().copied());
     }
     if matches!(pick, Pick::Theirs | Pick::Both) {
-        out.extend(&lines[conflict.theirs.clone()]);
+        out.extend(lines[conflict.theirs.clone()].iter().copied());
     }
-    out.extend(&lines[conflict.end + 1..]);
+    out.extend(lines[conflict.end + 1..].iter().copied());
     Some(out)
 }
 
@@ -107,7 +107,8 @@ mod tests {
 
     #[test]
     fn resolves_the_middle_of_several() {
-        let text = "<<<<<<< a\n1\n=======\n2\n>>>>>>> b\nmid\n<<<<<<< a\n3\n=======\n4\n>>>>>>> b\nmid2\n<<<<<<< a\n5\n=======\n6\n>>>>>>> b\n";
+        let text =
+            "<<<<<<< a\n1\n=======\n2\n>>>>>>> b\nmid\n<<<<<<< a\n3\n=======\n4\n>>>>>>> b\nmid2\n<<<<<<< a\n5\n=======\n6\n>>>>>>> b\n";
         assert_eq!(find(text).len(), 3);
         let out = resolve(text, 1, Pick::Theirs).unwrap();
         assert_eq!(find(&out).len(), 2);

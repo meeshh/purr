@@ -19,6 +19,7 @@ mod macos;
 mod menu;
 mod palette;
 mod pane;
+mod process;
 mod state;
 mod window;
 

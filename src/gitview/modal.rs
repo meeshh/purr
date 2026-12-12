@@ -22,12 +22,30 @@ pub enum Purpose {
 }
 
 pub enum Modal {
-    Input { title: String, text: String, purpose: Purpose },
+    Input {
+        title: String,
+        text: String,
+        purpose: Purpose,
+    },
     /// A subject and a body.
-    Message { title: String, msg: Message, purpose: Purpose },
-    Confirm { title: String, body: String, op: Op },
-    Menu { title: String, items: Vec<(char, String, Op)> },
-    Info { title: String, lines: Vec<String> },
+    Message {
+        title: String,
+        msg: Message,
+        purpose: Purpose,
+    },
+    Confirm {
+        title: String,
+        body: String,
+        op: Op,
+    },
+    Menu {
+        title: String,
+        items: Vec<(char, String, Op)>,
+    },
+    Info {
+        title: String,
+        lines: Vec<String>,
+    },
 }
 
 /// What a key in a dialog led to.

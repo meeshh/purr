@@ -172,11 +172,11 @@ impl MainView {
 
     /// Puts the staging cursor on the change at `spot`.
     pub fn set_cursor_to(&mut self, spot: Spot) {
-        if let Some(st) = &mut self.staging {
-            if let Some(i) = st.diff.changes().iter().position(|s| *s == spot) {
-                st.cursor = i;
-                st.anchor = None;
-            }
+        if let Some(st) = &mut self.staging
+            && let Some(i) = st.diff.changes().iter().position(|s| *s == spot)
+        {
+            st.cursor = i;
+            st.anchor = None;
         }
     }
 

@@ -57,21 +57,28 @@ impl OsWindow {
         }
     }
 
+    /// A left click on what purr draws around the panes: the sidebar, the tab bar or the git view.
+    /// Returns whether it was one.
+    fn chrome_click(&mut self, x: f32, y: f32) -> bool {
+        if self.sidebar_click(x, y) {
+            return true;
+        }
+        if let Some((_, tab)) = self.tab_hits.iter().find(|(r, _)| r.contains(x, y)) {
+            let tab = *tab;
+            self.focus_tab(tab);
+            return true;
+        }
+        if self.in_git_tab() {
+            self.git_click();
+            return true;
+        }
+        false
+    }
+
     pub fn mouse_input(&mut self, state: ElementState, button: MouseButton) {
         let (x, y) = (self.mouse.pos.x as f32, self.mouse.pos.y as f32);
-        if state == ElementState::Pressed && button == MouseButton::Left {
-            if self.sidebar_click(x, y) {
-                return;
-            }
-            if let Some((_, tab)) = self.tab_hits.iter().find(|(r, _)| r.contains(x, y)) {
-                let tab = *tab;
-                self.focus_tab(tab);
-                return;
-            }
-            if self.in_git_tab() {
-                self.git_click();
-                return;
-            }
+        if state == ElementState::Pressed && button == MouseButton::Left && self.chrome_click(x, y) {
+            return;
         }
         let Some((id, g)) = self.pane_at(x, y) else { return };
         if state == ElementState::Pressed {

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use winit::window::UserAttentionType;
 
 use crate::agents::{self, Foreground, Signal};
-use crate::pane::{self, Pane, PaneId};
+use crate::pane::{Pane, PaneId};
 
 use super::{Alert, OsWindow, Tab};
 
@@ -52,7 +52,7 @@ impl OsWindow {
             let fg = if is_shell {
                 Foreground::Shell
             } else {
-                let info = self.proc_cache.entry(pid).or_insert_with(|| pane::process_info(pid));
+                let info = self.proc_cache.entry(pid).or_insert_with(|| crate::process::info(pid));
                 info.as_ref().and_then(|(name, argv)| agents::identify(name, argv)).map_or(Foreground::Program, Foreground::Agent)
             };
             changed |= pane.agent.on(Signal::Foreground(fg), now);

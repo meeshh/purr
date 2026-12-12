@@ -266,7 +266,8 @@ fn clicks_select_and_the_wheel_scrolls() {
     wait(&mut view, "the snapshot", |v| v.snap.branches.len() == 2 && v.snap.status.files.len() == 1);
     wait(&mut view, "the diff", |v| matches!(v.main.content, Some(Ok(_))));
     let rows = view.frame(100, 30).dump();
-    let list = view.hits.iter().find(|h| matches!(h.kind, super::mouse::HitKind::List { section: Section::Branches, .. })).copied().unwrap();
+    let list =
+        view.hits.iter().find(|h| matches!(h.kind, super::mouse::HitKind::List { section: Section::Branches, .. })).copied().unwrap();
     view.click(list.row + 2, list.col + 3);
     assert_eq!(view.section, Section::Branches);
     assert_eq!(view.cursors[Section::Branches.index()], 1);

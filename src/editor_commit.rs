@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use alacritty_terminal::tty::Shell;
 
 /// Runs `git commit`; on failure, shows git's output and waits before the tab closes.
-const LAUNCH: &str = r#"git commit; s=$?; if [ $s -ne 0 ]; then printf '\n  git commit failed. Press enter to close this tab. '; read -r _; fi; exit $s"#;
+const LAUNCH: &str =
+    r#"git commit; s=$?; if [ $s -ne 0 ]; then printf '\n  git commit failed. Press enter to close this tab. '; read -r _; fi; exit $s"#;
 
 /// The program to run in a commit pane, and what it needs in `env`.
 pub fn prepare(env: &mut HashMap<String, String>) -> Option<Shell> {

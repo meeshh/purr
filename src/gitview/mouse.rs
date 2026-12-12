@@ -62,7 +62,7 @@ impl GitView {
 
     /// A click in the [0] view: on a change it starts staging with the cursor there; among conflicts it picks one.
     fn click_main(&mut self, hit: Hit, row: usize) {
-        let line =self.main.scroll + row - hit.row - 1;
+        let line = self.main.scroll + row - hit.row - 1;
         if self.main.conflict.is_some() {
             return self.main.select_conflict_at(line);
         }
