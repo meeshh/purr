@@ -1,0 +1,141 @@
+//! The bits of `AppKit` that winit doesn't expose: blur, alerts and sounds here, notifications in
+//! `notifications.rs` and the menu bar in `menu_bar.rs`.
+//!
+//! Everything here talks to Objective-C through `msg_send!`, which is unsafe
+//! because the compiler can't check selectors or argument types. Each call
+//! below uses a documented `AppKit` / `UserNotifications` selector with the
+//! types it declares, and runs on the main thread unless noted.
+
+mod menu_bar;
+mod notifications;
+
+pub use menu_bar::{ALT, CMD, CTRL, MenuEntry, MenuRole, SHIFT, install_menu, set_menu_checked};
+pub use notifications::{init_notifications, notify};
+
+use std::ffi::{CStr, CString, c_void};
+use std::sync::Mutex;
+
+use objc2::msg_send;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject, Bool};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use winit::event_loop::EventLoopProxy;
+use winit::window::Window;
+
+use crate::pane::UserEvent;
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    // Private, but what kitty and Alacritty use for `background_blur`.
+    fn CGSMainConnectionID() -> *mut c_void;
+    fn CGSSetWindowBackgroundBlurRadius(connection: *mut c_void, window: isize, radius: i64) -> i32;
+}
+
+#[link(name = "UserNotifications", kind = "framework")]
+unsafe extern "C" {}
+
+/// Where notification clicks and menu choices are sent.
+pub(super) static PROXY: Mutex<Option<EventLoopProxy<UserEvent>>> = Mutex::new(None);
+
+pub(super) fn class(name: &CStr) -> Option<&'static AnyClass> {
+    AnyClass::get(name)
+}
+
+/// An autoreleased `NSString` with the contents of `s` (NULs become spaces).
+///
+/// # Safety
+/// Call with an autorelease pool in place, as on the main thread inside the event loop,
+/// and don't keep the pointer past it.
+pub(super) unsafe fn ns_string(s: &str) -> *mut AnyObject {
+    let Some(class) = class(c"NSString") else { return std::ptr::null_mut() };
+    let c = CString::new(s.replace('\0', " ")).unwrap_or_default();
+    // SAFETY: `stringWithUTF8String:` takes a NUL-terminated UTF-8 C string, which `c` is, and copies it.
+    unsafe { msg_send![class, stringWithUTF8String: c.as_ptr()] }
+}
+
+/// `NSApplication.sharedApplication`, or null.
+pub(super) fn shared_app() -> *mut AnyObject {
+    let Some(class) = class(c"NSApplication") else { return std::ptr::null_mut() };
+    // SAFETY: `sharedApplication` takes no arguments and returns the app object.
+    unsafe { msg_send![class, sharedApplication] }
+}
+
+// ---- windows and the app ------------------------------------------------
+
+pub fn set_blur(window: &Window, radius: i32) {
+    let Ok(handle) = window.window_handle() else { return };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
+    // SAFETY: `ns_view` is the live `NSView` winit created for this window; `window` and
+    // `windowNumber` are plain getters, and the CGS call takes the connection and that number.
+    unsafe {
+        let view = handle.ns_view.as_ptr().cast::<AnyObject>();
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if ns_window.is_null() {
+            return;
+        }
+        let number: isize = msg_send![ns_window, windowNumber];
+        CGSSetWindowBackgroundBlurRadius(CGSMainConnectionID(), number, i64::from(radius));
+    }
+}
+
+pub fn hide_app() {
+    let app = shared_app();
+    if !app.is_null() {
+        // SAFETY: `hide:` takes an optional sender object; nil is allowed.
+        unsafe {
+            let _: () = msg_send![app, hide: std::ptr::null_mut::<AnyObject>()];
+        }
+    }
+}
+
+pub fn app_is_active() -> bool {
+    let app = shared_app();
+    if app.is_null() {
+        return false;
+    }
+    // SAFETY: `isActive` is a BOOL getter on NSApplication.
+    let active: Bool = unsafe { msg_send![app, isActive] };
+    active.as_bool()
+}
+
+/// Opens a web or mail link with the default app. Anything else is refused,
+/// so `open` never sees a flag, a file path or a `file://` link.
+pub fn open_url(url: &str) {
+    if !crate::input::URL_SCHEMES.iter().any(|s| url.starts_with(s)) {
+        return;
+    }
+    if let Ok(mut child) = std::process::Command::new("/usr/bin/open").arg(url).spawn() {
+        // Reap it so it doesn't linger as a zombie.
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+/// Asks a yes/no question in a modal alert; true when `confirm` is chosen.
+/// Return confirms and Escape cancels, as in any macOS alert.
+pub fn ask(message: &str, detail: &str, confirm: &str) -> bool {
+    /// `NSAlertFirstButtonReturn`.
+    const FIRST_BUTTON: isize = 1000;
+    let Some(class) = class(c"NSAlert") else { return false };
+    // SAFETY: NSAlert setters take NSStrings, `addButtonWithTitle:` returns the new button,
+    // and `runModal` returns an NSModalResponse (NSInteger). Callers run on the main thread.
+    unsafe {
+        let alert: Retained<AnyObject> = msg_send![class, new];
+        let _: () = msg_send![&*alert, setMessageText: ns_string(message)];
+        let _: () = msg_send![&*alert, setInformativeText: ns_string(detail)];
+        let _: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: ns_string(confirm)];
+        let _: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: ns_string("Cancel")];
+        let answer: isize = msg_send![&*alert, runModal];
+        answer == FIRST_BUTTON
+    }
+}
+
+pub fn play_sound(name: &str) {
+    let Some(class) = class(c"NSSound") else { return };
+    // SAFETY: `soundNamed:` takes an NSString and returns a sound or nil; `play` returns a BOOL.
+    unsafe {
+        let sound: *mut AnyObject = msg_send![class, soundNamed: ns_string(name)];
+        if !sound.is_null() {
+            let _: Bool = msg_send![sound, play];
+        }
+    }
+}
