@@ -29,6 +29,8 @@ pub enum Program {
     #[default]
     Shell,
     Lazygit,
+    /// `git commit`, with the user's editor, in a tab that closes when git is done.
+    GitCommit,
 }
 
 /// How to start a pane: where, with what extra environment, and what program.
@@ -256,7 +258,16 @@ impl Pane {
 
         // Finder starts apps in `/`, so a window with no pane to inherit from opens in the home folder.
         let cwd = cwd.or_else(|| std::env::var_os("HOME").map(PathBuf::from));
-        let shell = if program == Program::Lazygit { crate::lazygit::prepare(&mut env) } else { None };
+        let shell = match program {
+            Program::Lazygit => crate::lazygit::prepare(&mut env),
+            Program::GitCommit => crate::editor_commit::prepare(&mut env),
+            Program::Shell => None,
+        };
+        let title = match program {
+            Program::Lazygit => "lazygit",
+            Program::GitCommit => "git commit",
+            Program::Shell => "purr",
+        };
         let options = tty::Options { shell, working_directory: cwd, env, ..tty::Options::default() };
         let pty = tty::new(&options, size, id)?;
         let master_fd = pty.file().as_raw_fd();
@@ -274,7 +285,7 @@ impl Pane {
             sender,
             master_fd,
             shell_pid,
-            title: String::from(if program == Program::Lazygit { "lazygit" } else { "purr" }),
+            title: String::from(title),
             bell: false,
             agent: Tracker::new(Instant::now()),
             prefill: None,

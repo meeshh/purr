@@ -111,17 +111,42 @@ big **[0]** view on the right showing the selected file's diff, commit, branch h
 | `L` | everywhere | open lazygit, for anything the git view doesn't do |
 | `space` / `a` | files | stage or unstage the file / everything |
 | `enter` | files | stage single lines: `j`/`k` move, `space` stages the line (or the `v` range), `a` the hunk, `tab` switches to the staged side to unstage, `esc` goes back |
-| `c` / `A` | files | commit what's staged / add it to the last commit |
+| `` ` `` | files | switch between the tree and the flat list |
+| `enter` / `space` / `d` | files, on a folder | collapse or open it / stage or unstage everything in it / `d` asks you to discard file by file |
+| `c` / `C` | files | commit what's staged in a dialog / in your `$EDITOR` (a `git commit` tab opens; it closes when the commit is done) |
+| `A` | files | add what's staged to the last commit |
 | `d` / `s` | files | discard the file's changes (asks first) / stash everything |
+| `enter` | files, on a conflicted file | resolve its conflicts one by one (see below) |
+| `/` | files, branches, commits, stash | search the list; `enter` keeps it, then `n` / `N` step through the matches and `esc` clears it |
 | `space` / `n` | branches | check out / new branch from here |
 | `d` / `R` | branches | delete (asks, and offers a force delete if unmerged) / rename |
 | `M` / `r` | branches | merge into the current branch / rebase the current branch onto it |
 | `[` / `]` | branches | local / remote branches (checking out `origin/x` makes a local `x`) |
-| `r` | commits | reword: a new subject, the body stays |
+| `r` | commits | reword: the commit message dialog, filled in with the subject and body |
 | `s` / `f` / `d` | commits | squash / fix up into the commit below, drop (each asks first) |
 | `ctrl+j` / `ctrl+k` | commits | move the commit down (older) / up (newer) |
 | `A` / `t` | commits | add what's staged to this commit / revert it |
 | `space` / `g` / `d` | stash | apply / pop / drop |
+
+**Mouse.** Click a row in a section to select it, or a changed line in the [0] view to start staging there (among
+conflicts, to pick one). The wheel scrolls the [0] view, and moves the selection in a section.
+
+**File tree.** [2] groups files under folders (folders first, a chain of single-child folders as `a/b/`), red while
+anything in the folder isn't staged and green once it is. The [0] view shows the diffs of everything under the selected
+folder. `` ` `` goes back to the flat list.
+
+**Search.** `/` starts a search in the focused list: type, and the selection jumps to the first row containing the text
+(ignoring case) at or after where you were, wrapping around. `enter` keeps it (`n` / `N` next and previous, `esc`
+clears), `esc` while typing puts the selection back.
+
+**Commit message.** `c` (and `r` on a commit) opens a dialog with a subject and a body. `enter` in the subject commits,
+`enter` in the body adds a line, `tab` (or the arrows) switches between them, `ctrl+s` commits from either, `ctrl+u`
+clears the field and `esc` cancels. The subject can't be empty. `C` runs `git commit` in a tab of its own instead, with
+your editor; a failed commit waits for `enter` so you can read why.
+
+**Conflicts.** `enter` on a conflicted file shows the file with its conflicts coloured (ours green, theirs blue) and
+the selected one highlighted. `j`/`k` move between them, `o` keeps ours, `t` keeps theirs, `b` keeps both. `O` / `T` take
+one side for the whole file (asks first). When none are left the file is staged; `m` then continues the merge or rebase.
 
 History edits run `git rebase -i --autostash` with purr itself as the sequence editor (`purr rebase-todo`), so no
 editor opens. They refuse to rewrite across merge commits; use lazygit (`L`) for that. Confirmations warn when a commit

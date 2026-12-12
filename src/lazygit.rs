@@ -66,20 +66,20 @@ pub fn prepare(env: &mut HashMap<String, String>) -> Option<Shell> {
     env.insert("PURR_LAZYGIT_THEME".into(), theme.to_string_lossy().into_owned());
     env.insert("PURR_LAZYGIT_LAUNCH".into(), LAUNCH.into());
     let shell = std::env::var("SHELL").unwrap_or_default();
-    let (program, args) = command(&shell);
+    let (program, args) = command(&shell, "PURR_LAZYGIT_LAUNCH", LAUNCH);
     Some(Shell::new(program, args))
 }
 
-/// The launch script runs under the user's login shell when it is one purr knows, so lazygit is found
-/// wherever their shell finds it; otherwise under plain `sh`, with the usual install folders on PATH.
-fn command(shell: &str) -> (String, Vec<String>) {
+/// The launch script (in the env var `var`) runs under the user's login shell when it is one purr knows, so
+/// its programs are found wherever their shell finds them; otherwise `script` runs under plain `sh`.
+pub(crate) fn command(shell: &str, var: &str, script: &str) -> (String, Vec<String>) {
     let name = shell.rsplit('/').next().unwrap_or_default();
     if LOGIN_SHELLS.contains(&name) {
         // The same line works in sh, bash, zsh and fish.
-        let line = r#"exec /bin/sh -c "$PURR_LAZYGIT_LAUNCH""#;
-        (shell.to_string(), vec!["-l".into(), "-c".into(), line.into()])
+        let line = format!(r#"exec /bin/sh -c "${var}""#);
+        (shell.to_string(), vec!["-l".into(), "-c".into(), line])
     } else {
-        ("/bin/sh".to_string(), vec!["-c".into(), LAUNCH.into()])
+        ("/bin/sh".to_string(), vec!["-c".into(), script.into()])
     }
 }
 
@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn known_shells_run_the_script_as_login_shells() {
-        let (program, args) = command("/opt/homebrew/bin/fish");
+        let (program, args) = command("/opt/homebrew/bin/fish", "PURR_LAZYGIT_LAUNCH", LAUNCH);
         assert_eq!(program, "/opt/homebrew/bin/fish");
         assert_eq!(args[..2], ["-l", "-c"]);
         assert!(args[2].contains("$PURR_LAZYGIT_LAUNCH"));
@@ -97,10 +97,10 @@ mod tests {
 
     #[test]
     fn other_shells_fall_back_to_sh() {
-        let (program, args) = command("/opt/homebrew/bin/nu");
+        let (program, args) = command("/opt/homebrew/bin/nu", "PURR_LAZYGIT_LAUNCH", LAUNCH);
         assert_eq!(program, "/bin/sh");
         assert_eq!(args, ["-c", LAUNCH]);
-        assert_eq!(command("").0, "/bin/sh");
+        assert_eq!(command("", "PURR_LAZYGIT_LAUNCH", LAUNCH).0, "/bin/sh");
     }
 
     #[test]

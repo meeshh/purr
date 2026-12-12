@@ -41,7 +41,14 @@ impl TempRepo {
     }
 
     fn write(&self, file: &str, text: &str) {
-        std::fs::write(self.0.join(file), text).unwrap();
+        let path = self.0.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// Whether git succeeded; for a merge that is meant to stop on a conflict.
+    fn git_ok(&self, args: &[&str]) -> bool {
+        Command::new("git").arg("-C").arg(&self.0).args(args).output().unwrap().status.success()
     }
 
     fn git(&self, args: &[&str]) -> String {
@@ -180,4 +187,119 @@ fn says_when_there_is_no_repository() {
     assert!(text.contains("Not a git repository"), "{text}");
     assert_eq!(view.key(Key::Char('q')), super::Outcome::Close);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn commits_with_a_body() {
+    let repo = TempRepo::new("body");
+    repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\n");
+    let mut view = open(&repo.0);
+    wait(&mut view, "the file", |v| v.snap.status.files.len() == 1);
+    view.key(Key::Char(' '));
+    wait(&mut view, "staging", |v| idle(v) && v.snap.status.files[0].has_staged());
+    view.key(Key::Char('c'));
+    typed(&mut view, "feat: two");
+    view.key(Key::Tab);
+    typed(&mut view, "line one");
+    keys(&mut view, &[Key::Enter]);
+    typed(&mut view, "line two");
+    view.key(Key::Ctrl('s'));
+    wait(&mut view, "the commit", |v| idle(v) && v.snap.commits.len() == 2);
+    assert_eq!(repo.git(&["log", "-1", "--format=%B"]).trim_end(), "feat: two\n\nline one\nline two");
+}
+
+#[test]
+fn space_on_a_folder_stages_all_of_it() {
+    let repo = TempRepo::new("folder");
+    repo.write("sub/x.txt", "x\n");
+    repo.write("sub/y.txt", "y\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-q", "-m", "sub"]);
+    repo.write("sub/x.txt", "x2\n");
+    repo.write("sub/y.txt", "y2\n");
+    let mut view = open(&repo.0);
+    wait(&mut view, "the files", |v| v.snap.status.files.len() == 2 && v.nodes.len() == 3);
+    assert_eq!(view.selected_dir().as_deref(), Some("sub"));
+    view.key(Key::Char(' '));
+    wait(&mut view, "staging", |v| idle(v) && v.snap.status.files.iter().all(crate::git::status::FileEntry::has_staged));
+    assert_eq!(repo.git(&["diff", "--cached", "--name-only"]).lines().count(), 2);
+    // Enter closes the folder: only its row is left.
+    view.key(Key::Enter);
+    assert_eq!(view.nodes.len(), 1);
+}
+
+#[test]
+fn resolves_conflicts_one_by_one() {
+    let repo = TempRepo::new("conflict");
+    let base: String = (1..=20).map(|i| format!("l{i}\n")).collect();
+    let with = |a: &str, b: &str| base.replace("l2\n", &format!("{a}\n")).replace("l18\n", &format!("{b}\n"));
+    repo.write("c.txt", &base);
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-q", "-m", "base"]);
+    repo.git(&["checkout", "-q", "-b", "feature"]);
+    repo.write("c.txt", &with("F2", "F18"));
+    repo.git(&["commit", "-q", "-am", "feature"]);
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("c.txt", &with("M2", "M18"));
+    repo.git(&["commit", "-q", "-am", "main"]);
+    assert!(!repo.git_ok(&["merge", "feature"]), "the merge should stop on a conflict");
+
+    let mut view = open(&repo.0);
+    wait(&mut view, "the conflict", |v| matches!(v.main.content, Some(Ok(_))) && v.main.conflicts().len() == 2);
+    view.key(Key::Enter);
+    assert!(view.in_main && view.main.conflict == Some(0));
+    view.key(Key::Char('o'));
+    wait(&mut view, "the first", |v| idle(v) && v.main.conflicts().len() == 1);
+    view.key(Key::Char('t'));
+    wait(&mut view, "the second", |v| idle(v) && v.snap.status.files.iter().all(|f| f.kind != crate::git::status::FileKind::Conflict));
+    assert_eq!(std::fs::read_to_string(repo.0.join("c.txt")).unwrap(), with("M2", "F18"));
+    assert!(repo.git(&["ls-files", "-u"]).is_empty());
+    assert!(view.snap.status.files[0].has_staged());
+}
+
+#[test]
+fn clicks_select_and_the_wheel_scrolls() {
+    let repo = TempRepo::new("mouse");
+    repo.git(&["branch", "feature"]);
+    repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\n");
+    let mut view = open(&repo.0);
+    wait(&mut view, "the snapshot", |v| v.snap.branches.len() == 2 && v.snap.status.files.len() == 1);
+    wait(&mut view, "the diff", |v| matches!(v.main.content, Some(Ok(_))));
+    let rows = view.frame(100, 30).dump();
+    let list = view.hits.iter().find(|h| matches!(h.kind, super::mouse::HitKind::List { section: Section::Branches, .. })).copied().unwrap();
+    view.click(list.row + 2, list.col + 3);
+    assert_eq!(view.section, Section::Branches);
+    assert_eq!(view.cursors[Section::Branches.index()], 1);
+
+    // Back on the file, a click on a changed line starts staging there.
+    view.key(Key::Char('2'));
+    wait(&mut view, "the diff", |v| matches!(v.main.content, Some(Ok(_))));
+    let line = rows.iter().position(|l| l.contains("+TWO")).unwrap();
+    view.frame(100, 30);
+    view.click(line, 60);
+    assert!(view.in_main);
+    assert_eq!(view.main.staging.as_ref().map(|s| s.cursor), Some(1));
+
+    view.wheel(line, 60, -3);
+    assert_eq!(view.main.scroll, 3);
+    view.wheel(line, 60, 2);
+    assert_eq!(view.main.scroll, 1);
+}
+
+#[test]
+fn a_click_lands_on_the_right_side_when_some_changes_are_staged() {
+    let repo = TempRepo::new("sides");
+    repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\n");
+    let mut view = open(&repo.0);
+    wait(&mut view, "the file", |v| v.snap.status.files.len() == 1);
+    view.key(Key::Char(' '));
+    wait(&mut view, "staging", |v| idle(v) && v.snap.status.files[0].has_staged());
+    repo.write("a.txt", "one\nTWO\nthree\nFOUR\nfive\n");
+    let both = |v: &GitView| matches!(&v.main.content, Some(Ok(c)) if c.unstaged.contains("FOUR") && c.staged.contains("TWO"));
+    wait(&mut view, "both diffs", both);
+    let rows = view.frame(100, 30).dump();
+    let line = rows.iter().position(|l| l.contains("+FOUR")).unwrap();
+    view.click(line, 60);
+    let st = view.main.staging.as_ref().unwrap();
+    assert_eq!((st.side, st.cursor), (super::main_view::Side::Unstaged, 1));
 }

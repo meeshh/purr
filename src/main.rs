@@ -5,6 +5,7 @@ mod app;
 mod bindings;
 mod cli;
 mod config;
+mod editor_commit;
 mod files;
 mod git;
 mod gitview;

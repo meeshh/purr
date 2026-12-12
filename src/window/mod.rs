@@ -147,6 +147,8 @@ pub struct OsWindow {
     focused: bool,
     proc_cache: HashMap<libc::pid_t, Option<(String, Vec<String>)>>,
     last_branch: Instant,
+    /// Where the git tab drew its cells last frame, for mouse hits.
+    git_text: Option<Rect>,
 }
 
 fn dir_name(path: &std::path::Path) -> String {
@@ -217,6 +219,7 @@ impl OsWindow {
             focused: true,
             proc_cache: HashMap::new(),
             last_branch: Instant::now(),
+            git_text: None,
         }
     }
 

@@ -1,6 +1,7 @@
 //! Talking to git for purr's git view: running it, and reading its machine-readable output. Nothing here
 //! draws or knows about windows; `gitview` builds the screen from what this module reads.
 
+pub mod conflict;
 pub mod ops;
 pub mod patch;
 pub mod refs;

@@ -1,5 +1,6 @@
 //! Everything the git view can change, as one `Op` each, and how each one runs.
 
+use super::conflict::{self, Pick};
 use super::status::{FileEntry, FileKind};
 use super::todo::Edit;
 use super::{Extra, Repo};
@@ -48,6 +49,17 @@ pub enum Op {
     /// Adds what's staged to an older commit.
     AmendInto(String),
     Revert(String),
+    /// Settles one conflict (by its number in the file) and stages the file once none are left.
+    Resolve {
+        path: String,
+        index: usize,
+        pick: Pick,
+    },
+    /// Takes one side for the whole file and stages it.
+    ResolveFile {
+        path: String,
+        pick: Pick,
+    },
 }
 
 impl Op {
@@ -63,6 +75,7 @@ impl Op {
             Op::Merge(b) => format!("Merging {b}…"),
             Op::Rebase(b) => format!("Rebasing onto {b}…"),
             Op::History(_) | Op::AmendInto(_) | Op::Continue | Op::Skip => "Rebasing…".into(),
+            Op::Resolve { .. } | Op::ResolveFile { .. } => "Resolving…".into(),
             _ => "Working…".into(),
         }
     }
@@ -76,6 +89,8 @@ impl Op {
             Op::AmendInto(hash) => amend_into(repo, hash),
             Op::Discard(file) => discard(repo, file),
             Op::Apply { patch, reverse } => apply(repo, patch, *reverse),
+            Op::Resolve { path, index, pick } => resolve(repo, path, *index, *pick),
+            Op::ResolveFile { path, pick } => resolve_file(repo, path, *pick),
             Op::Commit(message) => {
                 repo.git_with(&["commit", "-F", "-"], &Extra { stdin: Some(message), ..Extra::default() })?;
                 Ok("Committed".into())
@@ -137,6 +152,32 @@ fn discard(repo: &Repo, file: &FileEntry) -> Result<String, String> {
         _ => repo.git(&["restore", "--source=HEAD", "--staged", "--worktree", "--", path]),
     }
     .map(|_| format!("Discarded {path}"))
+}
+
+/// Settles conflict `index` in the working-tree file; once none are left the file is staged.
+fn resolve(repo: &Repo, path: &str, index: usize, pick: Pick) -> Result<String, String> {
+    let file = repo.root.join(path);
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("could not read {path}: {e}"))?;
+    let resolved = conflict::resolve(&text, index, pick).ok_or_else(|| format!("no such conflict in {path}"))?;
+    std::fs::write(&file, &resolved).map_err(|e| format!("could not write {path}: {e}"))?;
+    let left = conflict::find(&resolved).len();
+    if left > 0 {
+        return Ok(format!("{left} {} left", if left == 1 { "conflict" } else { "conflicts" }));
+    }
+    repo.git(&["add", "--", path])?;
+    Ok(format!("Resolved {path}"))
+}
+
+/// Takes our or their version of the whole file, and stages it.
+fn resolve_file(repo: &Repo, path: &str, pick: Pick) -> Result<String, String> {
+    let side = match pick {
+        Pick::Ours => "--ours",
+        Pick::Theirs => "--theirs",
+        Pick::Both => return Err("pick ours or theirs for a whole file".into()),
+    };
+    repo.git(&["checkout", side, "--", path])?;
+    repo.git(&["add", "--", path])?;
+    Ok(format!("Resolved {path}"))
 }
 
 fn remote_op(repo: &Repo, op: &Op) -> Result<String, String> {

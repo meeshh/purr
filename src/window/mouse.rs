@@ -68,6 +68,10 @@ impl OsWindow {
                 self.focus_tab(tab);
                 return;
             }
+            if self.in_git_tab() {
+                self.git_click();
+                return;
+            }
         }
         let Some((id, g)) = self.pane_at(x, y) else { return };
         if state == ElementState::Pressed {
@@ -142,11 +146,9 @@ impl OsWindow {
         input::url_at(&text, col)
     }
 
-    pub fn wheel(&mut self, delta: MouseScrollDelta) {
-        let (x, y) = (self.mouse.pos.x as f32, self.mouse.pos.y as f32);
-        let Some((id, g)) = self.pane_at(x, y) else { return };
-        let Some(pane) = self.panes.get(&id) else { return };
-        let lines = match delta {
+    /// A wheel or trackpad step as whole lines, positive up; trackpad pixels add up until they make a line.
+    fn wheel_lines(&mut self, delta: MouseScrollDelta) -> i32 {
+        (match delta {
             MouseScrollDelta::LineDelta(_, dy) => dy as f64 * 3.0,
             MouseScrollDelta::PixelDelta(p) => {
                 self.mouse.scroll_acc += p.y / self.glyphs.metrics.cell_h as f64;
@@ -154,7 +156,19 @@ impl OsWindow {
                 self.mouse.scroll_acc -= whole;
                 whole
             }
-        } as i32;
+        }) as i32
+    }
+
+    pub fn wheel(&mut self, delta: MouseScrollDelta) {
+        if self.in_git_tab() {
+            let lines = self.wheel_lines(delta);
+            self.git_wheel(lines);
+            return;
+        }
+        let (x, y) = (self.mouse.pos.x as f32, self.mouse.pos.y as f32);
+        let Some((id, g)) = self.pane_at(x, y) else { return };
+        let lines = self.wheel_lines(delta);
+        let Some(pane) = self.panes.get(&id) else { return };
         if lines == 0 {
             return;
         }

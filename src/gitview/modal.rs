@@ -6,6 +6,7 @@ use crate::git::ops::Op;
 
 use super::Key;
 use super::frame::{Boxed, Frame, clip};
+use super::message::{Message, MessageAnswer};
 
 /// What a line of input is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,15 +15,16 @@ pub enum Purpose {
     Stash,
     NewBranch,
     RenameBranch(String),
-    /// A new subject for a commit; its body is kept.
+    /// A new message for a commit.
     Reword {
         hash: String,
-        body: String,
     },
 }
 
 pub enum Modal {
     Input { title: String, text: String, purpose: Purpose },
+    /// A subject and a body.
+    Message { title: String, msg: Message, purpose: Purpose },
     Confirm { title: String, body: String, op: Op },
     Menu { title: String, items: Vec<(char, String, Op)> },
     Info { title: String, lines: Vec<String> },
@@ -42,6 +44,10 @@ impl Modal {
         Modal::Input { title: title.into(), text: text.into(), purpose }
     }
 
+    pub fn message(title: &str, msg: Message, purpose: Purpose) -> Modal {
+        Modal::Message { title: title.into(), msg, purpose }
+    }
+
     pub fn confirm(title: &str, body: &str, op: Op) -> Modal {
         Modal::Confirm { title: title.into(), body: body.into(), op }
     }
@@ -49,6 +55,11 @@ impl Modal {
     pub fn key(&mut self, key: Key) -> Answer {
         match self {
             Modal::Input { text, purpose, .. } => input_key(text, purpose, key),
+            Modal::Message { msg, purpose, .. } => match msg.key(key) {
+                MessageAnswer::Open => Answer::Open,
+                MessageAnswer::Cancel => Answer::Cancel,
+                MessageAnswer::Submit(text) => Answer::Submit(purpose.clone(), text),
+            },
             Modal::Confirm { op, .. } => match key {
                 Key::Char('y' | 'Y') | Key::Enter => Answer::Run(op.clone()),
                 Key::Char('n' | 'N' | 'q') | Key::Esc => Answer::Cancel,
@@ -68,6 +79,9 @@ impl Modal {
 
     /// Draws the dialog centred over the frame, in its overlay layer.
     pub fn draw(&self, frame: &mut Frame) {
+        if let Modal::Message { title, msg, .. } = self {
+            return msg.draw(title, frame);
+        }
         let (title, lines, hint) = self.content();
         let cols = (lines.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(title.chars().count()) + 6)
             .clamp(40, frame.cols.saturating_sub(4).max(10));
@@ -94,6 +108,7 @@ impl Modal {
                 let tail: String = text.chars().rev().take(200).collect::<Vec<_>>().into_iter().rev().collect();
                 (title.clone(), vec![tail], "enter to confirm · esc to cancel".into())
             }
+            Modal::Message { title, .. } => (title.clone(), Vec::new(), String::new()),
             Modal::Confirm { title, body, .. } => (title.clone(), body.lines().map(str::to_string).collect(), "y yes · n no".into()),
             Modal::Menu { title, items } => {
                 (title.clone(), items.iter().map(|(k, label, _)| format!("{k}  {label}")).collect(), "esc to cancel".into())

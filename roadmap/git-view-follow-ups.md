@@ -17,7 +17,7 @@ The git view ([git-view](git-view.md)) covers browsing, staging, branches and hi
 open when it shipped, and lazygit (`L`) is still needed for them.
 
 ## Plan
-- [ ] Mouse: click to select and scroll the [0] view with the wheel.
-- [ ] A file tree in [2] for large change sets, and searching (`/`) in lists.
-- [ ] Multi-line commit messages (a body), and committing through `$EDITOR` in a pane.
-- [ ] Conflict resolution helpers (pick ours / theirs per hunk).
+- [x] Mouse: click to select and scroll the [0] view with the wheel.
+- [x] A file tree in [2] for large change sets, and searching (`/`) in lists.
+- [x] Multi-line commit messages (a body), and committing through `$EDITOR` in a pane.
+- [x] Conflict resolution helpers (pick ours / theirs per hunk).

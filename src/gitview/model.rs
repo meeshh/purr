@@ -36,6 +36,8 @@ pub enum Target {
         path: String,
         kind: FileKind,
     },
+    /// A folder in the file tree: the diffs of everything under it.
+    Dir(String),
     Branch(String),
     Commit(String),
     Stash(String),
@@ -59,7 +61,8 @@ impl Target {
         let text = |args: &[&str]| repo.git(args).map(|t| Content { unstaged: t, staged: String::new() });
         match self {
             Target::File { path, kind: FileKind::Untracked } => Ok(Content { unstaged: untracked(repo, path), staged: String::new() }),
-            Target::File { path, .. } => Ok(Content {
+            Target::File { path, kind: FileKind::Conflict } => Ok(Content { unstaged: conflicted(repo, path), staged: String::new() }),
+            Target::File { path, .. } | Target::Dir(path) => Ok(Content {
                 unstaged: repo.git(&["diff", "--no-ext-diff", "--", path])?,
                 staged: repo.git(&["diff", "--no-ext-diff", "--cached", "--", path])?,
             }),
@@ -77,10 +80,25 @@ fn untracked(repo: &Repo, path: &str) -> String {
     if full.is_dir() {
         return repo.git(&["ls-files", "--others", "--exclude-standard", "--", path]).unwrap_or_default();
     }
-    let Ok(bytes) = std::fs::read(&full) else { return String::new() };
-    let shown = &bytes[..bytes.len().min(UNTRACKED_MAX_BYTES)];
-    if shown.contains(&0) {
+    let Some(bytes) = read_capped(&full) else { return String::new() };
+    if bytes.contains(&0) {
         return "(binary file)".to_string();
     }
-    String::from_utf8_lossy(shown).lines().map(|l| format!("+{l}\n")).collect()
+    String::from_utf8_lossy(&bytes).lines().map(|l| format!("+{l}\n")).collect()
+}
+
+/// A conflicted file as it is on disk, markers and all.
+fn conflicted(repo: &Repo, path: &str) -> String {
+    match read_capped(&repo.root.join(path)) {
+        Some(bytes) if bytes.contains(&0) => "(binary file)".to_string(),
+        Some(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        None => String::new(),
+    }
+}
+
+/// The start of a file, no more than the view reads.
+fn read_capped(path: &std::path::Path) -> Option<Vec<u8>> {
+    let mut bytes = std::fs::read(path).ok()?;
+    bytes.truncate(UNTRACKED_MAX_BYTES);
+    Some(bytes)
 }

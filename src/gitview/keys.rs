@@ -2,9 +2,10 @@
 //! everywhere. lazygit's keys where they make sense, so its users feel at home.
 
 use crate::git::ops::Op;
-use crate::git::status::{FileEntry, FileKind, Operation};
+use crate::git::status::{FileEntry, Operation};
 use crate::git::todo::Edit;
 
+use super::message::Message;
 use super::modal::{Answer, Modal, Purpose};
 use super::worker::Job;
 use super::{GitView, Key, Outcome, Section};
@@ -26,8 +27,23 @@ impl GitView {
                 _ => Outcome::Nothing,
             };
         }
+        if self.search.as_ref().is_some_and(|s| s.typing) {
+            self.search_key(key);
+            return Outcome::Nothing;
+        }
         if self.in_main {
-            self.staging_key(key);
+            if self.main.conflict.is_some() {
+                self.conflict_key(key);
+            } else {
+                self.staging_key(key);
+            }
+            return Outcome::Nothing;
+        }
+        if self.kept_search_key(key) {
+            return Outcome::Nothing;
+        }
+        if key == Key::Char('/') && self.section != Section::Status {
+            self.start_search();
             return Outcome::Nothing;
         }
         let handled = match self.section {
@@ -37,7 +53,7 @@ impl GitView {
             Section::Stash => self.stash_key(key),
             Section::Status => false,
         };
-        if handled { Outcome::Nothing } else { self.global_key(key) }
+        if handled { self.pending.take().unwrap_or(Outcome::Nothing) } else { self.global_key(key) }
     }
 
     fn answer(&mut self, answer: Answer) {
@@ -59,13 +75,10 @@ impl GitView {
             Purpose::Stash => Op::Stash(text),
             Purpose::NewBranch => Op::NewBranch(text),
             Purpose::RenameBranch(from) => Op::RenameBranch { from, to: text },
-            Purpose::Reword { hash, body } => {
-                let message = if body.trim().is_empty() { text } else { format!("{text}\n\n{}", body.trim_end()) };
-                match write_message(&message) {
-                    Ok(file) => Op::History(Edit::Reword(hash, file)),
-                    Err(e) => return self.say(e, true),
-                }
-            }
+            Purpose::Reword { hash } => match write_message(&text) {
+                Ok(file) => Op::History(Edit::Reword(hash, file)),
+                Err(e) => return self.say(e, true),
+            },
         };
         self.run(op);
     }
@@ -89,7 +102,7 @@ impl GitView {
             Key::Char('p') => self.run(Op::Pull),
             Key::Char('P') => self.run(Op::Push { force: false }),
             Key::Char('m') => self.operation_menu(),
-            Key::Char('?') => self.modal = Some(super::render::help()),
+            Key::Char('?') => self.modal = Some(super::items::help()),
             Key::Esc => self.note = None,
             Key::Char('L') => return Outcome::Lazygit,
             Key::Char('q') => return Outcome::Close,
@@ -99,11 +112,26 @@ impl GitView {
     }
 
     fn focus(&mut self, section: Section) {
-        self.section = section;
+        self.switch_to(section);
         self.follow_selection();
     }
 
-    fn move_cursor(&mut self, delta: isize) {
+    /// Gives a section the keyboard; a search belongs to the section it began in.
+    pub(super) fn switch_to(&mut self, section: Section) {
+        if self.section != section {
+            self.search = None;
+        }
+        self.section = section;
+    }
+
+    /// Takes the keyboard back from the [0] view.
+    pub(super) fn leave_main(&mut self) {
+        self.in_main = false;
+        self.main.staging = None;
+        self.main.conflict = None;
+    }
+
+    pub(super) fn move_cursor(&mut self, delta: isize) {
         let n = self.len(self.section);
         let c = &mut self.cursors[self.section.index()];
         *c = (*c as isize + delta).clamp(0, (n as isize - 1).max(0)) as usize;
@@ -128,52 +156,6 @@ impl GitView {
             items.push(('s', "skip this commit".to_string(), Op::Skip));
         }
         self.modal = Some(Modal::Menu { title: format!("The repository is {}", op.label()), items });
-    }
-
-    fn selected_file(&self) -> Option<FileEntry> {
-        self.snap.status.files.get(self.cursors[Section::Files.index()]).cloned()
-    }
-
-    fn files_key(&mut self, key: Key) -> bool {
-        let file = self.selected_file();
-        match (key, file) {
-            (Key::Char(' '), Some(f)) => self.run(if f.has_unstaged() { Op::Stage(vec![f.path]) } else { Op::Unstage(vec![f.path]) }),
-            (Key::Char('a'), _) if !self.snap.status.files.is_empty() => {
-                let any_unstaged = self.snap.status.files.iter().any(FileEntry::has_unstaged);
-                self.run(if any_unstaged { Op::StageAll } else { Op::UnstageAll });
-            }
-            (Key::Enter, Some(f)) => {
-                if self.main.content.is_some() && self.main.start_staging() {
-                    self.in_main = true;
-                } else if f.kind == FileKind::Untracked {
-                    self.say("A new file is staged whole: press space", false);
-                }
-            }
-            (Key::Char('c'), _) => self.start_commit(),
-            (Key::Char('A'), _) => self.confirm("Amend the last commit?", "What's staged joins it; its message stays.", Op::Amend),
-            (Key::Char('d'), Some(f)) => {
-                let body =
-                    if f.kind == FileKind::Untracked { "The file will be deleted." } else { "Its changes, staged and not, will be lost." };
-                self.confirm(&format!("Discard {}?", f.path), body, Op::Discard(f));
-            }
-            (Key::Char('s'), _) if !self.snap.status.files.is_empty() => {
-                self.modal = Some(Modal::input("Stash everything, with a message (optional)", "", Purpose::Stash));
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    fn start_commit(&mut self) {
-        if self.snap.status.files.iter().any(FileEntry::has_staged) {
-            self.modal = Some(Modal::input("Commit message", "", Purpose::Commit));
-        } else {
-            self.say("Nothing is staged: space stages a file, a stages all", true);
-        }
-    }
-
-    fn confirm(&mut self, title: &str, body: &str, op: Op) {
-        self.modal = Some(Modal::confirm(title, body, op));
     }
 
     fn branches_key(&mut self, key: Key) -> bool {
@@ -256,7 +238,8 @@ impl GitView {
 
     fn start_reword(&mut self, hash: &str, subject: &str) {
         let body = self.repo.as_ref().and_then(|r| r.git(&["log", "-1", "--format=%b", hash]).ok()).unwrap_or_default();
-        self.modal = Some(Modal::input("New subject (the body stays)", subject, Purpose::Reword { hash: hash.to_string(), body }));
+        let msg = Message::new(subject, &body);
+        self.modal = Some(Modal::message("Reword commit", msg, Purpose::Reword { hash: hash.to_string() }));
     }
 
     fn stash_key(&mut self, key: Key) -> bool {
@@ -272,10 +255,7 @@ impl GitView {
 
     fn staging_key(&mut self, key: Key) {
         match key {
-            Key::Esc | Key::Left | Key::Char('h' | 'q') => {
-                self.in_main = false;
-                self.main.staging = None;
-            }
+            Key::Esc | Key::Left | Key::Char('h' | 'q') => self.leave_main(),
             Key::Down | Key::Char('j') => self.main.move_cursor(1),
             Key::Up | Key::Char('k') => self.main.move_cursor(-1),
             Key::PageDown => self.main.move_cursor(PAGE as isize),

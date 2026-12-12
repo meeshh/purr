@@ -91,9 +91,44 @@ impl OsWindow {
             Outcome::Nothing => {}
             Outcome::Close => self.toggle_git(spawner),
             Outcome::Lazygit => self.open_lazygit(spawner, root),
+            Outcome::CommitInEditor => self.new_program_tab(spawner, root, Program::GitCommit),
         }
         self.window.request_redraw();
         true
+    }
+
+    /// The git view's cell under the mouse, as (row, col) in its frame.
+    pub(super) fn git_cell(&self) -> Option<(usize, usize)> {
+        let text = self.git_text?;
+        let (x, y) = (self.mouse.pos.x as f32, self.mouse.pos.y as f32);
+        if x < text.x || y < text.y {
+            return None;
+        }
+        let m = &self.glyphs.metrics;
+        Some((((y - text.y) / m.cell_h) as usize, ((x - text.x) / m.cell_w) as usize))
+    }
+
+    /// A left press in the git tab.
+    pub(super) fn git_click(&mut self) {
+        if let Some((row, col)) = self.git_cell()
+            && let Some(view) = self.git_view()
+        {
+            view.click(row, col);
+            self.window.request_redraw();
+        }
+    }
+
+    /// The wheel over the git tab; positive `lines` scroll up.
+    pub(super) fn git_wheel(&mut self, lines: i32) {
+        if lines == 0 {
+            return;
+        }
+        if let Some((row, col)) = self.git_cell()
+            && let Some(view) = self.git_view()
+        {
+            view.wheel(row, col, lines as isize);
+            self.window.request_redraw();
+        }
     }
 
     /// lazygit in a tab of its own, for what purr's view doesn't do.
@@ -117,6 +152,7 @@ impl OsWindow {
             p.back.push(Instance::frame(border, config::FRAME_RADIUS * s, bw, rgba(color, 1.0)));
         }
         let text = border.inset(bw + config::WINDOW_PADDING * s);
+        self.git_text = Some(text);
         let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
         let (cols, rows) = ((text.w / cw).floor().max(0.0) as usize, (text.h / ch).floor().max(0.0) as usize);
         let Some(frame) = self.git_view().map(|v| v.frame(cols, rows)) else { return };

@@ -2,11 +2,12 @@
 //! to the [0] view, and a line of key hints at the bottom.
 
 use crate::config::theme::{self, Rgb};
-use crate::git::refs::initials;
-use crate::git::status::{FileEntry, FileKind, Operation};
+use crate::git::status::Operation;
 
 use super::frame::{Frame, Layer, Rule, clip};
-use super::modal::Modal;
+use super::items::{branch_item, commit_item};
+use super::main_view::Row;
+use super::mouse::{Hit, HitKind};
 use super::{GitView, Section};
 
 /// The selection bar in a section that doesn't have the keyboard: Catppuccin's surface0.
@@ -29,6 +30,7 @@ struct Area {
 impl GitView {
     pub fn frame(&mut self, cols: usize, rows: usize) -> Frame {
         let mut frame = Frame::new(cols, rows);
+        self.hits.clear();
         if rows < 4 || cols < 20 {
             return frame;
         }
@@ -63,7 +65,7 @@ impl GitView {
         sizes
     }
 
-    fn draw_sections(&self, layer: &mut Layer, cols: usize, total: usize) {
+    fn draw_sections(&mut self, layer: &mut Layer, cols: usize, total: usize) {
         let sizes = self.section_rows(total);
         let mut row = 0;
         for (i, section) in Section::ALL.into_iter().enumerate() {
@@ -81,10 +83,10 @@ impl GitView {
         }
     }
 
-    fn section_content(&self, section: Section) -> (String, Vec<Item>) {
+    pub(super) fn section_content(&self, section: Section) -> (String, Vec<Item>) {
         match section {
             Section::Status => ("[1] Status".into(), vec![self.status_item()]),
-            Section::Files => ("[2] Files".into(), self.snap.status.files.iter().map(file_item).collect()),
+            Section::Files => ("[2] Files".into(), self.file_items()),
             Section::Branches if self.remotes => (
                 "[3] Local branches - Remotes".into(),
                 self.snap.remotes.iter().map(|r| Item(vec![(r.clone(), theme::FOREGROUND)])).collect(),
@@ -126,7 +128,7 @@ impl GitView {
 
     /// A heading (in the accent when focused), the rows that fit, scrolled to keep the cursor in view, and
     /// "n of m" against the right edge.
-    fn draw_list(&self, layer: &mut Layer, a: Area, section: Section) {
+    fn draw_list(&mut self, layer: &mut Layer, a: Area, section: Section) {
         let (title, items) = self.section_content(section);
         let focused = self.section == section && !self.in_main;
         let title_color = if focused { theme::ACCENT } else { theme::dim(theme::FOREGROUND) };
@@ -143,6 +145,7 @@ impl GitView {
         }
         let fit = a.rows.saturating_sub(1).max(1);
         let first = if cursor >= fit { cursor + 1 - fit } else { 0 };
+        self.hits.push(Hit { row: a.row, rows: a.rows, col: a.col - 1, cols: a.cols + 2, kind: HitKind::List { section, first } });
         for (n, item) in items.iter().enumerate().skip(first).take(fit) {
             let row = a.row + 1 + n - first;
             let selected = n == cursor && section != Section::Status;
@@ -169,18 +172,12 @@ impl GitView {
         let rows = self.main.rows();
         let fit = a.rows.saturating_sub(1);
         let picked = self.main.picked();
-        // In staging, the view follows the cursor; otherwise it scrolls freely, but not past the end.
-        if let Some(cursor_row) = rows.iter().position(|r| r.spot.is_some() && r.spot == picked.last().copied()) {
-            if cursor_row < self.main.scroll {
-                self.main.scroll = cursor_row.saturating_sub(2);
-            } else if cursor_row >= self.main.scroll + fit {
-                self.main.scroll = cursor_row + 3 - fit.min(cursor_row + 3);
-            }
-        }
+        self.follow_cursor(&rows, fit);
         self.main.scroll = self.main.scroll.min(rows.len().saturating_sub(fit));
+        self.hits.push(Hit { row: a.row, rows: a.rows, col: a.col - 1, cols: a.cols + 1, kind: HitKind::Main });
         for (n, r) in rows.iter().skip(self.main.scroll).take(fit).enumerate() {
             let row = a.row + 1 + n;
-            if r.spot.is_some_and(|s| picked.contains(&s)) {
+            if r.selected || r.spot.is_some_and(|s| picked.contains(&s)) {
                 layer.fill((row, a.col - 1), a.cols + 1, PICKED);
             }
             let text = clip(&r.text.replace('\t', "    "), a.cols);
@@ -192,30 +189,56 @@ impl GitView {
         }
     }
 
+    /// In staging or among conflicts the view follows the cursor, but only when it moves, so the wheel can
+    /// scroll away. Otherwise it scrolls freely.
+    fn follow_cursor(&mut self, rows: &[Row], fit: usize) {
+        let focus = self.main.focus_row(rows);
+        if focus == self.main.last_focus {
+            return;
+        }
+        self.main.last_focus = focus;
+        let Some(cursor_row) = focus else { return };
+        if cursor_row < self.main.scroll {
+            self.main.scroll = cursor_row.saturating_sub(2);
+        } else if cursor_row >= self.main.scroll + fit {
+            self.main.scroll = cursor_row + 3 - fit.min(cursor_row + 3);
+        }
+    }
+
     fn draw_bottom(&self, layer: &mut Layer, row: usize, cols: usize) {
-        let (text, color) = if let Some(label) = self.busy.first() {
+        let typing = self.search.as_ref().is_some_and(|s| s.typing);
+        let (text, color) = if let Some(bar) = self.search_bar().filter(|_| typing) {
+            bar
+        } else if let Some(label) = self.busy.first() {
             (label.clone(), theme::ANSI[3])
         } else if let Some(note) = &self.note {
             (note.text.clone(), if note.error { theme::ANSI[1] } else { theme::ACCENT })
         } else {
-            (self.hints().to_string(), theme::ANSI[4])
+            self.search_bar().unwrap_or_else(|| (self.hints().to_string(), theme::ANSI[4]))
         };
         let right = "? keys · L lazygit";
         let room = cols.saturating_sub(right.len() + 3);
-        layer.text((row, 1), clip(&text, room), color);
+        let shown = clip(&text, room);
+        layer.text((row, 1), shown.as_str(), color);
+        if typing {
+            layer.fill((row, 1 + shown.chars().count()), 1, theme::CURSOR);
+        }
         layer.text((row, cols.saturating_sub(right.chars().count() + 1)), right, theme::dim(theme::FOREGROUND));
     }
 
     fn hints(&self) -> &'static str {
+        if self.main.conflict.is_some() {
+            return "o ours · t theirs · b both · O/T whole file · j/k move · esc back";
+        }
         if self.in_main {
             return "space stage line · a stage hunk · v range · tab other side · esc back";
         }
         match self.section {
             Section::Status => "f fetch · p pull · P push · m continue/abort",
-            Section::Files => "space stage · a all · enter lines · c commit · A amend · d discard · s stash · P push",
-            Section::Branches => "space checkout · n new · d delete · R rename · M merge · r rebase · [ ] local/remote",
-            Section::Commits => "r reword · s squash · f fixup · d drop · ctrl+j/k move · A amend into · t revert",
-            Section::Stash => "space apply · g pop · d drop",
+            Section::Files => "space stage · a all · enter lines · c commit · C editor · d discard · ` tree · / search · s stash",
+            Section::Branches => "space checkout · n new · d delete · R rename · M merge · r rebase · [ ] local/remote · / search",
+            Section::Commits => "r reword · s squash · f fixup · d drop · ctrl+j/k move · A amend into · t revert · / search",
+            Section::Stash => "space apply · g pop · d drop · / search",
         }
     }
 }
@@ -232,113 +255,5 @@ fn draw_item(layer: &mut Layer, a: Area, item: &Item, on_bar: bool) {
         }
         let shown = clip(text, room);
         col = if on_bar { layer.bold((row, col), shown, theme::ACTIVE_TAB_FG) } else { layer.text((row, col), shown, *color) };
-    }
-}
-
-fn file_item(f: &FileEntry) -> Item {
-    let red = theme::ANSI[1];
-    let green = theme::ANSI[2];
-    let code: Vec<char> = f.code().chars().collect();
-    let (xc, yc) = match f.kind {
-        FileKind::Tracked => (green, red),
-        _ => (red, red),
-    };
-    let name = match &f.orig {
-        Some(orig) => format!(" {orig} → {}", f.path),
-        None => format!(" {}", f.path),
-    };
-    let name_color = if f.has_unstaged() { red } else { green };
-    Item(vec![(code[0].to_string(), xc), (code[1].to_string(), yc), (name, name_color)])
-}
-
-fn branch_item(b: &crate::git::refs::Branch) -> Item {
-    let mut segs = vec![(format!("{:<4}", short_when(&b.when)), theme::dim(theme::FOREGROUND))];
-    if b.current {
-        segs.push((format!("* {}", b.name), theme::ACCENT));
-    } else {
-        segs.push((format!("  {}", b.name), theme::FOREGROUND));
-    }
-    segs.push((track(&b.track, b.upstream.is_some()), theme::ANSI[4]));
-    Item(segs)
-}
-
-/// git's "ahead 2, behind 1" as " ↑2↓1", a tick when in step, "gone" when the upstream was deleted.
-fn track(track: &str, has_upstream: bool) -> String {
-    if track == "gone" {
-        return " (upstream gone)".into();
-    }
-    let mut out = String::new();
-    for part in track.split(", ") {
-        if let Some(n) = part.strip_prefix("ahead ") {
-            out += &format!("↑{n}");
-        } else if let Some(n) = part.strip_prefix("behind ") {
-            out += &format!("↓{n}");
-        }
-    }
-    if out.is_empty() && has_upstream {
-        " ✓".into()
-    } else if out.is_empty() {
-        String::new()
-    } else {
-        format!(" {out}")
-    }
-}
-
-/// "2 hours ago" as "2h", "3 weeks ago" as "3w".
-fn short_when(when: &str) -> String {
-    let mut words = when.split_whitespace();
-    let (Some(n), Some(unit)) = (words.next(), words.next()) else { return String::new() };
-    let u = match unit.trim_end_matches('s') {
-        "second" => "s",
-        "minute" => "m",
-        "hour" => "h",
-        "day" => "d",
-        "week" => "w",
-        "month" => "mo",
-        "year" => "y",
-        _ => "",
-    };
-    format!("{n}{u}")
-}
-
-fn commit_item(c: &crate::git::refs::Commit) -> Item {
-    let hash_color = if c.unpushed { theme::ANSI[3] } else { theme::ANSI[4] };
-    Item(vec![
-        (c.short.clone(), hash_color),
-        (format!(" {:<2}", initials(&c.author)), theme::ANSI[5]),
-        (format!(" {}", c.subject), theme::FOREGROUND),
-    ])
-}
-
-/// The `?` list.
-pub fn help() -> Modal {
-    let lines = [
-        "everywhere   1-5 sections · h/l or tab switch · j/k move · J/K scroll [0]",
-        "             f fetch · p pull · P push · ctrl+r refresh · m continue/abort",
-        "             L lazygit · q back · cmd+g back and forth",
-        "files        space stage/unstage · a all · c commit · A amend · d discard",
-        "             s stash · enter stage lines",
-        "lines        j/k move · space stage line · v range · a hunk · tab side · esc",
-        "branches     space checkout · n new · d delete · R rename · M merge",
-        "             r rebase onto · [ ] local / remote",
-        "commits      r reword · d drop · s squash · f fixup · ctrl+j/k move",
-        "             A add staged to it · t revert",
-        "stash        space apply · g pop · d drop",
-    ];
-    Modal::Info { title: "Keys".into(), lines: lines.iter().map(ToString::to_string).collect() }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shortens_times_and_tracking() {
-        assert_eq!(short_when("2 hours ago"), "2h");
-        assert_eq!(short_when("3 months ago"), "3mo");
-        assert_eq!(track("ahead 2, behind 1", true), " ↑2↓1");
-        assert_eq!(track("", true), " ✓");
-        assert_eq!(track("", false), "");
-        assert_eq!(track("gone", true), " (upstream gone)");
     }
 }

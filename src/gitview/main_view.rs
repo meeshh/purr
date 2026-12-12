@@ -3,6 +3,7 @@
 use crate::config::theme::{self, Rgb};
 use crate::git::ops::Op;
 use crate::git::patch::{Direction, FileDiff, Spot};
+use crate::git::status::FileKind;
 
 use super::model::{Content, Target};
 
@@ -29,6 +30,10 @@ pub struct MainView {
     pub content: Option<Result<Content, String>>,
     pub scroll: usize,
     pub staging: Option<Staging>,
+    /// The conflict the cursor is on, while resolving a conflicted file.
+    pub conflict: Option<usize>,
+    /// The row the view last scrolled to follow, so the wheel can scroll away from it.
+    pub last_focus: Option<usize>,
 }
 
 /// One row of the [0] view.
@@ -38,11 +43,13 @@ pub struct Row {
     pub bold: bool,
     /// Where it sits in the staged diff, for the staging cursor.
     pub spot: Option<Spot>,
+    /// Part of the conflict being resolved.
+    pub selected: bool,
 }
 
 impl Row {
-    fn plain(text: impl Into<String>, color: Rgb, bold: bool) -> Row {
-        Row { text: text.into(), color, bold, spot: None }
+    pub(super) fn plain(text: impl Into<String>, color: Rgb, bold: bool) -> Row {
+        Row { text: text.into(), color, bold, spot: None, selected: false }
     }
 }
 
@@ -57,9 +64,10 @@ impl MainView {
         }
         self.content = Some(content);
         self.restage();
+        self.reconcile_conflict();
     }
 
-    fn text(&self, side: Side) -> &str {
+    pub(super) fn text(&self, side: Side) -> &str {
         match &self.content {
             Some(Ok(c)) if side == Side::Unstaged => &c.unstaged,
             Some(Ok(c)) => &c.staged,
@@ -73,17 +81,59 @@ impl MainView {
 
     /// Enters line staging on the side that has changes; false if neither has hunks (an untracked file).
     pub fn start_staging(&mut self) -> bool {
+        [Side::Unstaged, Side::Staged].into_iter().any(|side| self.start_staging_on(side))
+    }
+
+    /// Enters line staging on `side`; false if that side has no hunks.
+    fn start_staging_on(&mut self, side: Side) -> bool {
         if !matches!(self.target, Some(Target::File { .. })) {
             return false;
         }
-        for side in [Side::Unstaged, Side::Staged] {
-            let diff = self.diff(side);
-            if !diff.changes().is_empty() {
-                self.staging = Some(Staging { side, diff, cursor: 0, anchor: None });
-                return true;
-            }
+        let diff = self.diff(side);
+        if diff.changes().is_empty() {
+            return false;
         }
-        false
+        self.staging = Some(Staging { side, diff, cursor: 0, anchor: None });
+        true
+    }
+
+    /// Which diff the row `line` of the plain file view is in, and which row of that diff's hunks it is: the
+    /// layout `file_rows` draws, with its blank and heading rows.
+    fn side_at(&self, line: usize) -> Option<(Side, usize)> {
+        let Some(Ok(c)) = &self.content else { return None };
+        let headed = !c.staged.trim().is_empty();
+        let mut at = 0;
+        for (side, text) in [(Side::Unstaged, &c.unstaged), (Side::Staged, &c.staged)] {
+            if text.trim().is_empty() {
+                continue;
+            }
+            if headed {
+                at += if at > 0 { 2 } else { 1 };
+            }
+            let n = text.lines().filter(|l| !is_file_header(l)).count();
+            if line < at + n {
+                return line.checked_sub(at).map(|offset| (side, offset));
+            }
+            at += n;
+        }
+        None
+    }
+
+    /// The change a click on row `line` of the [0] view landed on. When not yet staging, that starts staging on
+    /// the diff the row belongs to.
+    pub fn click_spot(&mut self, line: usize) -> Option<Spot> {
+        if self.staging.is_some() {
+            return self.rows().get(line).and_then(|r| r.spot);
+        }
+        let (side, offset) = self.side_at(line)?;
+        if !self.start_staging_on(side) {
+            return None;
+        }
+        let spot = self.rows().get(offset).and_then(|r| r.spot);
+        if spot.is_none() {
+            self.staging = None;
+        }
+        spot
     }
 
     /// After new content: the staging diff again, on the other side if this one has run dry.
@@ -120,6 +170,25 @@ impl MainView {
         }
     }
 
+    /// Puts the staging cursor on the change at `spot`.
+    pub fn set_cursor_to(&mut self, spot: Spot) {
+        if let Some(st) = &mut self.staging {
+            if let Some(i) = st.diff.changes().iter().position(|s| *s == spot) {
+                st.cursor = i;
+                st.anchor = None;
+            }
+        }
+    }
+
+    /// The row the view should keep in sight: the staging cursor's or the selected conflict's.
+    pub fn focus_row(&self, rows: &[Row]) -> Option<usize> {
+        if self.conflict.is_some() {
+            return rows.iter().position(|r| r.selected);
+        }
+        let cursor = self.picked().last().copied()?;
+        rows.iter().position(|r| r.spot == Some(cursor))
+    }
+
     pub fn toggle_anchor(&mut self) {
         if let Some(st) = &mut self.staging {
             st.anchor = if st.anchor.is_some() { None } else { Some(st.cursor) };
@@ -151,6 +220,8 @@ impl MainView {
     /// The heading of the [0] view.
     pub fn title(&self) -> String {
         match (&self.staging, &self.target) {
+            _ if self.conflict.is_some() => "[0] Conflicts · o ours · t theirs · b both".into(),
+            (None, Some(Target::Dir(d))) => format!("[0] {d}/"),
             (Some(st), _) if st.side == Side::Unstaged => "[0] Unstaged changes · staging lines".into(),
             (Some(_), _) => "[0] Staged changes · unstaging lines".into(),
             (None, Some(Target::Commit(h))) => format!("[0] Commit {}", h.chars().take(8).collect::<String>()),
@@ -169,18 +240,23 @@ impl MainView {
             Some(Err(e)) => return e.lines().map(|l| Row::plain(l, theme::ANSI[1], false)).collect(),
             Some(Ok(c)) => c,
         };
+        if let Some(selected) = self.conflict {
+            return self.conflict_rows(selected);
+        }
         if let Some(st) = &self.staging {
             return staging_rows(&st.diff);
         }
-        if !matches!(self.target, Some(Target::File { .. })) {
-            return content.unstaged.lines().map(text_row).collect();
+        match self.target {
+            Some(Target::File { kind: FileKind::Conflict, .. }) => self.conflict_rows(usize::MAX),
+            Some(Target::File { .. }) => file_rows(content, false),
+            Some(Target::Dir(_)) => file_rows(content, true),
+            _ => content.unstaged.lines().map(text_row).collect(),
         }
-        file_rows(content)
     }
 }
 
-/// Both of a file's diffs, each under a heading when it has one.
-fn file_rows(content: &Content) -> Vec<Row> {
+/// Both of a file's diffs, each under a heading when it has one. A folder's keep each file's own header line.
+fn file_rows(content: &Content, keep_names: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     for (label, text) in [("Unstaged changes", &content.unstaged), ("Staged changes", &content.staged)] {
         if text.trim().is_empty() {
@@ -192,7 +268,7 @@ fn file_rows(content: &Content) -> Vec<Row> {
             }
             rows.push(Row::plain(label, theme::FOREGROUND, true));
         }
-        rows.extend(text.lines().filter(|l| !is_file_header(l)).map(text_row));
+        rows.extend(text.lines().filter(|l| !is_file_header(l) || (keep_names && l.starts_with("diff --git"))).map(text_row));
     }
     if rows.is_empty() {
         rows.push(Row::plain("No changes", theme::dim(theme::FOREGROUND), false));
@@ -212,7 +288,7 @@ fn staging_rows(diff: &FileDiff) -> Vec<Row> {
         for (l, line) in hunk.lines.iter().enumerate() {
             let text = format!("{}{}", line.kind, line.text);
             let (color, bold) = line_color(&text);
-            rows.push(Row { text, color, bold, spot: line.is_change().then_some((h, l)) });
+            rows.push(Row { text, color, bold, spot: line.is_change().then_some((h, l)), selected: false });
         }
     }
     rows

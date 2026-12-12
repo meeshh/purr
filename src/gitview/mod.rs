@@ -2,14 +2,22 @@
 //! drawn the way purr draws its panels, with headings and hairline dividers instead of frames. It renders into a
 //! cell-grid `Frame` the window turns into pixels; git itself runs on a worker thread.
 
+mod conflicts;
+mod files;
 pub mod frame;
+mod items;
 mod keys;
 mod main_view;
+mod message;
 mod modal;
 mod model;
+mod mouse;
 mod render;
+mod search;
+mod tree;
 mod worker;
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use crate::git::Repo;
@@ -18,6 +26,8 @@ use crate::git::ops::Op;
 use main_view::MainView;
 use modal::Modal;
 use model::{Snapshot, Target};
+use search::Search;
+use tree::Node;
 pub use worker::Wake;
 use worker::{Job, Reply, Worker};
 
@@ -71,6 +81,8 @@ pub enum Outcome {
     Close,
     /// Open lazygit for what purr's view can't do.
     Lazygit,
+    /// Open `git commit` in a pane, so the user's editor writes the message.
+    CommitInEditor,
 }
 
 /// A line for the status bar: what just happened.
@@ -95,6 +107,16 @@ pub struct GitView {
     modal: Option<Modal>,
     busy: Vec<String>,
     note: Option<Note>,
+    /// Where the last frame drew the sections and the [0] view, for the mouse.
+    hits: Vec<mouse::Hit>,
+    /// [2] lists files as a tree rather than flat.
+    tree: bool,
+    /// The folders of the tree that are collapsed, by path.
+    closed: HashSet<String>,
+    nodes: Vec<Node>,
+    search: Option<Search>,
+    /// What a key asked of the window, handed back by `key`.
+    pending: Option<Outcome>,
 }
 
 impl GitView {
@@ -115,6 +137,12 @@ impl GitView {
             modal: None,
             busy: Vec::new(),
             note: None,
+            hits: Vec::new(),
+            tree: true,
+            closed: HashSet::new(),
+            nodes: Vec::new(),
+            search: None,
+            pending: None,
         };
         view.send(Job::Refresh);
         view
@@ -157,18 +185,28 @@ impl GitView {
         let changed = !replies.is_empty();
         for reply in replies {
             match reply {
-                Reply::Snapshot(Ok(snap)) => {
-                    self.snap = snap;
-                    self.error = None;
-                    self.clamp_cursors();
-                    self.follow_selection();
-                }
+                Reply::Snapshot(Ok(snap)) => self.take_snapshot(snap),
                 Reply::Snapshot(Err(e)) => self.error = Some(e),
-                Reply::Loaded(target, content) => self.main.loaded(target, content),
+                Reply::Loaded(target, content) => {
+                    self.main.loaded(target, content);
+                    if self.main.staging.is_none() && self.main.conflict.is_none() {
+                        self.in_main = false;
+                    }
+                }
                 Reply::Done(op, result) => self.finished(op, result),
             }
         }
         changed
+    }
+
+    /// A new snapshot: the tree rebuilt, the cursor staying on the same file when it can.
+    fn take_snapshot(&mut self, snap: Snapshot) {
+        let keep = self.selected_path();
+        self.snap = snap;
+        self.error = None;
+        self.rebuild_nodes(keep);
+        self.clamp_cursors();
+        self.follow_selection();
     }
 
     /// An op came back: say how it went, and offer the obvious next step when git refused.
@@ -192,6 +230,7 @@ impl GitView {
     fn len(&self, section: Section) -> usize {
         match section {
             Section::Status => 1,
+            Section::Files if self.tree => self.nodes.len(),
             Section::Files => self.snap.status.files.len(),
             Section::Branches if self.remotes => self.snap.remotes.len(),
             Section::Branches => self.snap.branches.len(),
@@ -217,7 +256,10 @@ impl GitView {
         let i = self.cursor();
         match self.section {
             Section::Status => Some(Target::Graph),
-            Section::Files => self.snap.status.files.get(i).map(|f| Target::File { path: f.path.clone(), kind: f.kind }),
+            Section::Files => match self.selected_dir() {
+                Some(dir) => Some(Target::Dir(dir)),
+                None => self.selected_file().map(|f| Target::File { path: f.path, kind: f.kind }),
+            },
             Section::Branches if self.remotes => self.snap.remotes.get(i).map(|b| Target::Branch(b.clone())),
             Section::Branches => self.snap.branches.get(i).map(|b| Target::Branch(b.name.clone())),
             Section::Commits => self.snap.commits.get(i).map(|c| Target::Commit(c.hash.clone())),
