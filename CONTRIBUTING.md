@@ -32,6 +32,7 @@ CI runs these checks, and so should you:
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+scripts/check-file-size.sh
 ```
 
 - **Keep it small and focused.** One change per pull request, with tests for logic that can be tested without
@@ -41,6 +42,30 @@ cargo test
   writes) can come from a file being viewed or a remote host. Don't let it run commands, open files or pose as
   purr.
 - **Update the docs** in [docs/usage.md](docs/usage.md) when you change a shortcut, a command or a behaviour.
+
+## Code health
+
+purr follows rules modelled on [CodeScene](https://codescene.io)'s code health checks. They keep each piece small
+enough to read in one go, and CI enforces them:
+
+| Rule | Limit | Checked by |
+| --- | --- | --- |
+| Large method | 70 lines per function | clippy `too_many_lines` |
+| Complex method, bumpy road | cognitive complexity of 15 | clippy `cognitive_complexity` |
+| Deep nesting | 5 levels of blocks | clippy `excessive_nesting` |
+| Too many arguments | 4, counting `self` | clippy `too_many_arguments` |
+| Bool arguments and flags | 2 per function, 3 per struct | clippy `fn_params_excessive_bools`, `struct_excessive_bools` |
+| Large file | 400 lines of code, not counting the test module | `scripts/check-file-size.sh` |
+
+The limits live in [clippy.toml](clippy.toml). When you hit one, restructure rather than silence it:
+
+- **A long or complex function:** pull out steps with names that say what they do, or turn an `if` chain into a
+  table (see `bindings.rs`).
+- **Too many arguments:** group the ones that travel together into a small struct (see `Painter` and `Text` in
+  `window/draw.rs`).
+- **A large file:** split it by concern into a module directory, as `app/`, `window/` and `macos/` are.
+
+`#[allow(...)]` for these lints isn't accepted.
 
 ## Commit messages
 
@@ -58,14 +83,15 @@ feat(palette): search sessions by git branch
 
 | Path | What lives there |
 | --- | --- |
-| `src/main.rs` | the app: windows, events, the control socket's commands, saving state |
-| `src/window/` | one OS window: tabs, panes, layouts, input, the sidebar, the palette and drawing |
+| `src/main.rs` | startup: the CLI, the shell, the event loop |
+| `src/app/` | the app: its OS windows and saved state (`mod.rs`), event-loop callbacks (`events.rs`), and menu, palette and socket commands (`commands.rs`) |
+| `src/window/` | one OS window: workspaces, tabs and panes, input, drawing (`draw.rs`, `chrome.rs`), the palette and agent alerts |
 | `src/pane.rs` | a shell in a PTY, with alacritty's terminal state |
 | `src/agents.rs` | spotting coding agents and tracking whether they're working, waiting or done |
 | `src/cli.rs`, `src/ipc.rs` | the `purr` command and the socket it talks to the running app over |
 | `src/bindings.rs`, `src/input.rs` | shortcuts, and keys and mouse events as bytes for the terminal |
 | `src/gpu.rs`, `src/glyphs.rs`, `src/shader.wgsl` | rendering with wgpu and CoreText glyphs |
-| `src/macos.rs`, `src/menu.rs` | `AppKit`: blur, alerts, notifications and the menu bar |
+| `src/macos/`, `src/menu.rs` | `AppKit`: blur and alerts, notifications (`notifications.rs`) and the menu bar (`menu_bar.rs`, built from `menu.rs`) |
 | `src/config.rs` | the look: fonts, sizes and the Catppuccin Mocha colours |
 
 ## Security

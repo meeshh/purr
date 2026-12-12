@@ -15,7 +15,7 @@
 ## Why purr
 
 purr started as my own terminal setup turned into an app. For years I ran [kitty](https://sw.kovidgoyal.net/kitty/)
-with a carefully tuned config, [lazygit](https://github.com/jesseduffield/lazygit) for git, and tools like herdr
+with a carefully tuned config, [lazygit](https://github.com/jesseduffield/lazygit) for git, and tools like [herdr](https://github.com/ogulcancelik/herdr)
 to keep an eye on the coding agents running in my panes. purr puts that setup into one native macOS app that
 works straight away, with no config file to copy around:
 
@@ -90,9 +90,11 @@ cargo run                                   # a debug build
 cargo fmt --check                           # formatting
 cargo clippy --all-targets -- -D warnings   # lints
 cargo test                                  # tests
+scripts/check-file-size.sh                  # no file over 400 lines of code
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the checks CI runs, commit messages and a map of the code.
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the checks CI runs, the code-health rules, commit messages and a
+map of the code.
 Please report security issues privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Credits
@@ -100,7 +102,8 @@ Please report security issues privately, as described in [SECURITY.md](SECURITY.
 purr stands on [alacritty_terminal](https://github.com/alacritty/alacritty) for terminal emulation,
 [wgpu](https://wgpu.rs) and [winit](https://github.com/rust-windowing/winit) for drawing and windows, and
 [Catppuccin](https://catppuccin.com) for its colours. Its look and feel owe everything to
-[kitty](https://sw.kovidgoyal.net/kitty/), [lazygit](https://github.com/jesseduffield/lazygit) and herdr.
+[kitty](https://sw.kovidgoyal.net/kitty/), [lazygit](https://github.com/jesseduffield/lazygit) and
+[herdr](https://github.com/ogulcancelik/herdr).
 
 ## License
 
