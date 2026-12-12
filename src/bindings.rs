@@ -125,253 +125,155 @@ pub struct KeyId {
     pub code: Option<KeyCode>,
 }
 
-#[derive(Clone, Copy)]
-struct Mods {
-    cmd: bool,
-    ctrl: bool,
-    shift: bool,
-    alt: bool,
-}
-
-impl Mods {
-    fn is(&self, cmd: bool, ctrl: bool, shift: bool, alt: bool) -> bool {
-        self.cmd == cmd && self.ctrl == ctrl && self.shift == shift && self.alt == alt
-    }
-    fn cmd(&self) -> bool {
-        self.is(true, false, false, false)
-    }
-    fn cmd_shift(&self) -> bool {
-        self.is(true, false, true, false)
-    }
-    fn kitty(&self) -> bool {
-        self.is(false, true, true, false)
-    }
-    fn opt(&self) -> bool {
-        self.is(false, false, false, true)
-    }
-}
-
 impl KeyId {
-    fn char(&self, c: char) -> bool {
-        self.ch == Some(c)
+    fn is(&self, key: Key) -> bool {
+        match key {
+            Key::Char(c) => self.ch == Some(c),
+            Key::Named(n) => self.named == Some(n),
+            Key::Code(c) => self.code == Some(c),
+        }
     }
-    fn named(&self, n: NamedKey) -> bool {
-        self.named.as_ref() == Some(&n)
-    }
-    fn code(&self, c: KeyCode) -> bool {
-        self.code == Some(c)
-    }
-    /// Punctuation moves around between layouts, so accept the character or the key position.
-    fn punct(&self, c: char, code: KeyCode) -> bool {
-        self.char(c) || self.code(code)
-    }
+
     fn digit(&self) -> Option<usize> {
         use KeyCode::*;
         let codes = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9];
-        codes.iter().position(|c| self.code(*c))
+        codes.iter().position(|c| self.code == Some(*c))
     }
 }
 
-pub fn lookup(k: &KeyId, state: ModifiersState) -> Option<Action> {
-    use Action::*;
-    let m = Mods { cmd: state.super_key(), ctrl: state.control_key(), shift: state.shift_key(), alt: state.alt_key() };
+/// One way a binding can name a key. Punctuation moves around between layouts, so bindings for it list both the
+/// character and the key position.
+#[derive(Clone, Copy, PartialEq)]
+enum Key {
+    Char(char),
+    Named(NamedKey),
+    Code(KeyCode),
+}
 
+/// The modifier combinations purr binds. Any other combination goes to the terminal.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Chord {
+    Cmd,
+    CmdShift,
+    CmdCtrl,
+    CmdOpt,
+    Ctrl,
+    Opt,
+    /// ctrl+shift, kitty's `kitty_mod`.
+    Kitty,
+}
+
+impl Chord {
+    fn of(state: ModifiersState) -> Option<Self> {
+        match (state.super_key(), state.control_key(), state.shift_key(), state.alt_key()) {
+            (true, false, false, false) => Some(Self::Cmd),
+            (true, false, true, false) => Some(Self::CmdShift),
+            (true, true, false, false) => Some(Self::CmdCtrl),
+            (true, false, false, true) => Some(Self::CmdOpt),
+            (false, true, false, false) => Some(Self::Ctrl),
+            (false, false, false, true) => Some(Self::Opt),
+            (false, true, true, false) => Some(Self::Kitty),
+            _ => None,
+        }
+    }
+}
+
+use Chord::{Cmd, CmdCtrl, CmdOpt, CmdShift, Ctrl, Kitty, Opt};
+use Key::{Char, Code, Named};
+
+/// Every binding, checked in order; the first match wins. The keymaps.conf overrides come first, then kitty's
+/// macOS defaults.
+const BINDINGS: &[(Chord, &[Key], Action)] = &[
     // keymaps.conf
-    if m.cmd() {
-        if k.char('w') {
-            return Some(SendText(b"\x1b[87;5u"));
-        }
-        if k.named(NamedKey::Delete) {
-            return Some(SendText(b"\x0b"));
-        }
-        if k.named(NamedKey::Backspace) {
-            return Some(SendText(b"\x15"));
-        }
-        if k.named(NamedKey::ArrowLeft) {
-            return Some(SendText(b"\x01"));
-        }
-        if k.named(NamedKey::ArrowRight) {
-            return Some(SendText(b"\x05"));
-        }
-    }
-    if m.opt() {
-        if k.named(NamedKey::ArrowLeft) {
-            return Some(SendText(b"\x1bb"));
-        }
-        if k.named(NamedKey::ArrowRight) {
-            return Some(SendText(b"\x1bf"));
-        }
-    }
-    if m.cmd_shift() {
-        if k.char('h') {
-            return Some(GotoLayout(Layout::Horizontal));
-        }
-        if k.char('s') {
-            return Some(GotoLayout(Layout::Stack));
-        }
-        if k.char('a') {
-            return Some(ToggleAgentMode);
-        }
-        if k.char('k') {
-            return Some(ClearToCursor);
-        }
-        if k.code(KeyCode::Digit1) {
-            return Some(FocusPanel(Panel::Workspaces));
-        }
-        if k.code(KeyCode::Digit2) {
-            return Some(FocusPanel(Panel::Sessions));
-        }
-        if k.code(KeyCode::Digit0) {
-            return Some(FocusPanel(Panel::Terminal));
-        }
-    }
+    (Cmd, &[Char('w')], Action::SendText(b"\x1b[87;5u")),
+    (Cmd, &[Named(NamedKey::Delete)], Action::SendText(b"\x0b")),
+    (Cmd, &[Named(NamedKey::Backspace)], Action::SendText(b"\x15")),
+    (Cmd, &[Named(NamedKey::ArrowLeft)], Action::SendText(b"\x01")),
+    (Cmd, &[Named(NamedKey::ArrowRight)], Action::SendText(b"\x05")),
+    (Opt, &[Named(NamedKey::ArrowLeft)], Action::SendText(b"\x1bb")),
+    (Opt, &[Named(NamedKey::ArrowRight)], Action::SendText(b"\x1bf")),
+    (CmdShift, &[Char('h')], Action::GotoLayout(Layout::Horizontal)),
+    (CmdShift, &[Char('s')], Action::GotoLayout(Layout::Stack)),
+    (CmdShift, &[Char('a')], Action::ToggleAgentMode),
+    (CmdShift, &[Char('k')], Action::ClearToCursor),
+    (CmdShift, &[Code(KeyCode::Digit1)], Action::FocusPanel(Panel::Workspaces)),
+    (CmdShift, &[Code(KeyCode::Digit2)], Action::FocusPanel(Panel::Sessions)),
+    (CmdShift, &[Code(KeyCode::Digit0)], Action::FocusPanel(Panel::Terminal)),
+    // kitty's macOS defaults: cmd
+    (Cmd, &[Named(NamedKey::Enter)], Action::NewWindow),
+    (Cmd, &[Char('n')], Action::NewOsWindow),
+    (Cmd, &[Char('t')], Action::NewTab),
+    (Cmd, &[Char('q')], Action::Quit),
+    (Cmd, &[Char('c')], Action::Copy),
+    (Cmd, &[Char('v')], Action::Paste),
+    (Cmd, &[Char('k')], Action::TogglePalette),
+    (Cmd, &[Char('m')], Action::Minimize),
+    (Cmd, &[Char('h')], Action::Hide),
+    (Cmd, &[Char('+'), Char('='), Code(KeyCode::Equal)], Action::FontBigger),
+    (Cmd, &[Char('-'), Code(KeyCode::Minus)], Action::FontSmaller),
+    (Cmd, &[Char('0'), Code(KeyCode::Digit0)], Action::FontReset),
+    (Cmd, &[Named(NamedKey::ArrowUp)], Action::ScrollLineUp),
+    (Cmd, &[Named(NamedKey::ArrowDown)], Action::ScrollLineDown),
+    (Cmd, &[Named(NamedKey::PageUp)], Action::ScrollPageUp),
+    (Cmd, &[Named(NamedKey::PageDown)], Action::ScrollPageDown),
+    (Cmd, &[Named(NamedKey::Home)], Action::ScrollTop),
+    (Cmd, &[Named(NamedKey::End)], Action::ScrollBottom),
+    // cmd+shift
+    (CmdShift, &[Char('d')], Action::CloseWindow),
+    (CmdShift, &[Char('w')], Action::CloseOsWindow),
+    (CmdShift, &[Char(']'), Code(KeyCode::BracketRight), Char('}')], Action::NextTab),
+    (CmdShift, &[Char('['), Code(KeyCode::BracketLeft), Char('{')], Action::PrevTab),
+    (CmdShift, &[Char('+'), Char('='), Code(KeyCode::Equal)], Action::FontBigger),
+    // cmd+ctrl, ctrl, cmd+opt
+    (CmdCtrl, &[Char('f')], Action::ToggleFullscreen),
+    (CmdCtrl, &[Char(']'), Code(KeyCode::BracketRight)], Action::NextWorkspace),
+    (CmdCtrl, &[Char('['), Code(KeyCode::BracketLeft)], Action::PrevWorkspace),
+    (Ctrl, &[Named(NamedKey::Tab)], Action::NextTab),
+    (CmdOpt, &[Named(NamedKey::PageUp)], Action::ScrollLineUp),
+    (CmdOpt, &[Named(NamedKey::PageDown)], Action::ScrollLineDown),
+    // kitty_mod
+    (Kitty, &[Named(NamedKey::Enter)], Action::NewWindow),
+    (Kitty, &[Char('n')], Action::NewOsWindow),
+    (Kitty, &[Char('w')], Action::CloseWindow),
+    (Kitty, &[Char(']'), Code(KeyCode::BracketRight)], Action::NextWindow),
+    (Kitty, &[Char('['), Code(KeyCode::BracketLeft)], Action::PrevWindow),
+    (Kitty, &[Char('f')], Action::MoveWindowForward),
+    (Kitty, &[Char('b')], Action::MoveWindowBackward),
+    (Kitty, &[Char('`'), Code(KeyCode::Backquote)], Action::MoveWindowToTop),
+    (Kitty, &[Char('t')], Action::NewTab),
+    (Kitty, &[Char('q')], Action::CloseTab),
+    (Kitty, &[Named(NamedKey::ArrowRight)], Action::NextTab),
+    (Kitty, &[Named(NamedKey::ArrowLeft), Named(NamedKey::Tab)], Action::PrevTab),
+    (Kitty, &[Char('.'), Code(KeyCode::Period)], Action::MoveTabForward),
+    (Kitty, &[Char(','), Code(KeyCode::Comma)], Action::MoveTabBackward),
+    (Kitty, &[Char('l')], Action::NextLayout),
+    (Kitty, &[Char('c')], Action::Copy),
+    (Kitty, &[Char('v')], Action::Paste),
+    (Kitty, &[Char('='), Code(KeyCode::Equal), Char('+')], Action::FontBigger),
+    (Kitty, &[Char('-'), Code(KeyCode::Minus), Char('_')], Action::FontSmaller),
+    (Kitty, &[Named(NamedKey::Backspace)], Action::FontReset),
+    (Kitty, &[Named(NamedKey::ArrowUp), Char('k')], Action::ScrollLineUp),
+    (Kitty, &[Named(NamedKey::ArrowDown), Char('j')], Action::ScrollLineDown),
+    (Kitty, &[Named(NamedKey::PageUp)], Action::ScrollPageUp),
+    (Kitty, &[Named(NamedKey::PageDown)], Action::ScrollPageDown),
+    (Kitty, &[Named(NamedKey::Home)], Action::ScrollTop),
+    (Kitty, &[Named(NamedKey::End)], Action::ScrollBottom),
+];
 
-    // kitty defaults on macOS
-    if m.cmd() {
-        let found = if k.named(NamedKey::Enter) {
-            NewWindow
-        } else if k.char('n') {
-            NewOsWindow
-        } else if k.char('t') {
-            NewTab
-        } else if k.char('q') {
-            Quit
-        } else if k.char('c') {
-            Copy
-        } else if k.char('v') {
-            Paste
-        } else if k.char('k') {
-            TogglePalette
-        } else if k.char('m') {
-            Minimize
-        } else if k.char('h') {
-            Hide
-        } else if k.char('+') || k.char('=') || k.code(KeyCode::Equal) {
-            FontBigger
-        } else if k.char('-') || k.code(KeyCode::Minus) {
-            FontSmaller
-        } else if k.char('0') || k.code(KeyCode::Digit0) {
-            FontReset
-        } else if k.named(NamedKey::ArrowUp) {
-            ScrollLineUp
-        } else if k.named(NamedKey::ArrowDown) {
-            ScrollLineDown
-        } else if k.named(NamedKey::PageUp) {
-            ScrollPageUp
-        } else if k.named(NamedKey::PageDown) {
-            ScrollPageDown
-        } else if k.named(NamedKey::Home) {
-            ScrollTop
-        } else if k.named(NamedKey::End) {
-            ScrollBottom
-        } else {
-            FocusWindow(k.digit()?)
-        };
-        return Some(found);
+/// The action bound to a key press, if any.
+pub fn lookup(k: &KeyId, state: ModifiersState) -> Option<Action> {
+    let chord = Chord::of(state)?;
+    let bound = BINDINGS.iter().find(|(c, keys, _)| *c == chord && keys.iter().any(|key| k.is(*key)));
+    if let Some((_, _, action)) = bound {
+        return Some(*action);
     }
-
-    if m.cmd_shift() {
-        return if k.char('d') {
-            Some(CloseWindow)
-        } else if k.char('w') {
-            Some(CloseOsWindow)
-        } else if k.punct(']', KeyCode::BracketRight) || k.char('}') {
-            Some(NextTab)
-        } else if k.punct('[', KeyCode::BracketLeft) || k.char('{') {
-            Some(PrevTab)
-        } else if k.char('+') || k.char('=') || k.code(KeyCode::Equal) {
-            Some(FontBigger)
-        } else {
-            None
-        };
+    // The digit rows: cmd and kitty_mod pick a window, cmd+ctrl a workspace.
+    let n = k.digit()?;
+    match chord {
+        Cmd | Kitty => Some(Action::FocusWindow(n)),
+        CmdCtrl => Some(Action::FocusWorkspace(n)),
+        _ => None,
     }
-
-    if m.is(true, true, false, false) && k.char('f') {
-        return Some(ToggleFullscreen);
-    }
-    if m.is(true, true, false, false) {
-        if let Some(n) = k.digit() {
-            return Some(FocusWorkspace(n));
-        }
-        if k.punct(']', KeyCode::BracketRight) {
-            return Some(NextWorkspace);
-        }
-        if k.punct('[', KeyCode::BracketLeft) {
-            return Some(PrevWorkspace);
-        }
-    }
-    if m.is(false, true, false, false) && k.named(NamedKey::Tab) {
-        return Some(NextTab);
-    }
-
-    if m.kitty() {
-        let found = if k.named(NamedKey::Enter) {
-            NewWindow
-        } else if k.char('n') {
-            NewOsWindow
-        } else if k.char('w') {
-            CloseWindow
-        } else if k.punct(']', KeyCode::BracketRight) {
-            NextWindow
-        } else if k.punct('[', KeyCode::BracketLeft) {
-            PrevWindow
-        } else if k.char('f') {
-            MoveWindowForward
-        } else if k.char('b') {
-            MoveWindowBackward
-        } else if k.punct('`', KeyCode::Backquote) {
-            MoveWindowToTop
-        } else if k.char('t') {
-            NewTab
-        } else if k.char('q') {
-            CloseTab
-        } else if k.named(NamedKey::ArrowRight) {
-            NextTab
-        } else if k.named(NamedKey::ArrowLeft) || k.named(NamedKey::Tab) {
-            PrevTab
-        } else if k.punct('.', KeyCode::Period) {
-            MoveTabForward
-        } else if k.punct(',', KeyCode::Comma) {
-            MoveTabBackward
-        } else if k.char('l') {
-            NextLayout
-        } else if k.char('c') {
-            Copy
-        } else if k.char('v') {
-            Paste
-        } else if k.punct('=', KeyCode::Equal) || k.char('+') {
-            FontBigger
-        } else if k.punct('-', KeyCode::Minus) || k.char('_') {
-            FontSmaller
-        } else if k.named(NamedKey::Backspace) {
-            FontReset
-        } else if k.named(NamedKey::ArrowUp) || k.char('k') {
-            ScrollLineUp
-        } else if k.named(NamedKey::ArrowDown) || k.char('j') {
-            ScrollLineDown
-        } else if k.named(NamedKey::PageUp) {
-            ScrollPageUp
-        } else if k.named(NamedKey::PageDown) {
-            ScrollPageDown
-        } else if k.named(NamedKey::Home) {
-            ScrollTop
-        } else if k.named(NamedKey::End) {
-            ScrollBottom
-        } else {
-            FocusWindow(k.digit()?)
-        };
-        return Some(found);
-    }
-
-    if m.is(true, false, false, true) {
-        if k.named(NamedKey::PageUp) {
-            return Some(ScrollLineUp);
-        }
-        if k.named(NamedKey::PageDown) {
-            return Some(ScrollLineDown);
-        }
-    }
-    None
 }
 
 #[cfg(test)]
@@ -387,6 +289,16 @@ mod tests {
     }
 
     const CMD: ModifiersState = ModifiersState::SUPER;
+
+    #[test]
+    fn no_binding_is_shadowed_by_an_earlier_one() {
+        for (i, (chord, keys, action)) in BINDINGS.iter().enumerate() {
+            for key in *keys {
+                let earlier = BINDINGS[..i].iter().find(|(c, ks, _)| c == chord && ks.contains(key));
+                assert!(earlier.is_none(), "{action:?} is unreachable: an earlier binding takes the same key");
+            }
+        }
+    }
 
     #[test]
     fn cmd_k_opens_the_palette_and_cmd_shift_k_clears() {
