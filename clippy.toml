@@ -1,0 +1,15 @@
+# Code-health limits, modelled on CodeScene's code health rules: functions stay short, simple and shallow, and
+# take few arguments. Cargo.toml turns the matching lints on; CI fails on any warning. File length (CodeScene's
+# "large file") has no clippy lint, so scripts/check-file-size.sh checks it.
+
+# Large Method: at most 70 lines in a function.
+too-many-lines-threshold = 70
+# Complex Method / Bumpy Road: branches and nesting add up, and 15 is the most a function may score.
+cognitive-complexity-threshold = 15
+# Excess Number of Function Arguments: at most 4, counting `self`. Group the rest into a struct.
+too-many-arguments-threshold = 4
+# Deep, Nested Complexity: blocks inside blocks, counted from the item.
+excessive-nesting-threshold = 5
+# Bool arguments are hard to read at the call site: use an enum or a struct instead.
+max-fn-params-bools = 2
+max-struct-bools = 3

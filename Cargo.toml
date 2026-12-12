@@ -42,6 +42,12 @@ strip = false
 unsafe_op_in_unsafe_fn = "warn"
 
 [lints.clippy]
+# Code health; the limits are in clippy.toml.
+cognitive_complexity = "warn"
+excessive_nesting = "warn"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"
+too_many_lines = "warn"
 # Every unsafe block says why it is sound.
 undocumented_unsafe_blocks = "warn"
 borrow_as_ptr = "warn"

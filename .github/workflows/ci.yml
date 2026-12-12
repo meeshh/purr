@@ -17,7 +17,7 @@ env:
 
 jobs:
   check:
-    name: fmt, clippy and tests
+    name: fmt, clippy, file size and tests
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +27,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked
+      - run: scripts/check-file-size.sh
       - run: cargo test --locked
 
   msrv:
