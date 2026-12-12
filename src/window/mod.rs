@@ -1,11 +1,15 @@
 //! One OS window: its tabs, each tab's panes in a layout, input and drawing.
 
 mod actions;
+mod alerts;
+mod chrome;
 mod draw;
 mod keyboard;
 mod mouse;
 mod palette_view;
+mod panes;
 mod sidebar;
+mod workspaces;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -14,14 +18,13 @@ use std::time::Instant;
 
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::index::Point;
-use alacritty_terminal::term::TermMode;
 use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
 use winit::platform::macos::WindowAttributesExtMacOS;
 use winit::window::{CursorIcon, Window, WindowId};
 
-use crate::agents::{self, AgentState};
+use crate::agents::AgentState;
 use crate::bindings::Panel;
 use crate::config::{self, theme::Rgb};
 use crate::glyphs::GlyphCache;
@@ -29,8 +32,7 @@ use crate::gpu::{Canvas, Gpu};
 use crate::input;
 use crate::layout::{Layout, Rect};
 use crate::palette::{Command, Entry, Palette, PaletteAction};
-use crate::pane::{Pane, PaneId, UserEvent};
-use crate::state::{SavedPane, SavedTab, SavedWorkspace};
+use crate::pane::{EventProxy, Pane, PaneId, UserEvent};
 
 /// Things only the application can do.
 pub enum AppRequest {
@@ -66,7 +68,7 @@ impl Spawner {
             ("PURR_SOCKET".to_string(), self.socket.to_string_lossy().into_owned()),
             ("PURR_PANE".to_string(), self.next_id.to_string()),
         ]);
-        match Pane::spawn(self.next_id, self.proxy.clone(), size, cwd, env) {
+        match Pane::spawn(EventProxy::new(self.proxy.clone(), self.next_id), size, cwd, env) {
             Ok(pane) => Some(pane),
             Err(e) => {
                 eprintln!("[purr] could not start shell: {e}");
@@ -196,172 +198,6 @@ pub fn window_attributes() -> winit::window::WindowAttributes {
 }
 
 impl OsWindow {
-    pub fn new(
-        window: Arc<Window>,
-        gpu: &Gpu,
-        surface: wgpu::Surface<'static>,
-        spawner: &mut Spawner,
-        cwd: Option<PathBuf>,
-    ) -> Option<OsWindow> {
-        let mut w = Self::build(window, gpu, surface);
-        // The hidden workspace every window has; agent mode shows it in the sidebar.
-        let root = cwd.clone().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("/"));
-        w.push_workspace(spawner, dir_name(&root), root);
-        w.new_tab(spawner, cwd);
-        w.workspaces.last().is_some_and(|ws| !ws.tabs.is_empty()).then_some(w)
-    }
-
-    /// A window with the saved workspaces, each with fresh shells in the saved folders.
-    /// Agents that were running get their resume command typed but not run.
-    pub fn restore(
-        window: Arc<Window>,
-        gpu: &Gpu,
-        surface: wgpu::Surface<'static>,
-        spawner: &mut Spawner,
-        saved: &[SavedWorkspace],
-    ) -> Option<OsWindow> {
-        let mut w = Self::build(window, gpu, surface);
-        w.agent_mode = true;
-        for s in saved {
-            w.add_saved(spawner, s);
-        }
-        (!w.workspaces.is_empty()).then_some(w)
-    }
-
-    /// Adds a saved workspace and shows it. False if none of its panes could start.
-    pub fn add_saved(&mut self, spawner: &mut Spawner, saved: &SavedWorkspace) -> bool {
-        spawner.next_workspace = spawner.next_workspace.max(saved.id + 1);
-        let mut tabs = Vec::new();
-        for st in &saved.tabs {
-            let mut panes = Vec::new();
-            for sp in &st.panes {
-                let cwd = sp.cwd.clone().filter(|p| p.is_dir()).or_else(|| Some(saved.root.clone()).filter(|p| p.is_dir()));
-                let Some(mut pane) = spawner.spawn(self.provisional_size(), cwd) else { continue };
-                if let Some(key) = sp.agent.as_deref() {
-                    pane.agent.kind = agents::by_key(key);
-                    pane.agent.session_id = sp.session_id.clone();
-                    pane.prefill = agents::resume_command(key, sp.session_id.as_deref());
-                }
-                panes.push(pane.id);
-                self.panes.insert(pane.id, pane);
-            }
-            if !panes.is_empty() {
-                let layout = Layout::from_name(&st.layout).unwrap_or(Layout::Horizontal);
-                tabs.push(Tab { active: st.active.min(panes.len() - 1), panes, layout });
-            }
-        }
-        if tabs.is_empty() {
-            return false;
-        }
-        let active_tab = saved.active_tab.min(tabs.len() - 1);
-        self.workspaces.push(Workspace {
-            id: saved.id,
-            name: saved.name.clone(),
-            root: saved.root.clone(),
-            tabs,
-            active_tab,
-            branch: None,
-        });
-        self.focus_workspace(self.workspaces.len() - 1);
-        true
-    }
-
-    /// The saved form of every workspace, for state.toml.
-    pub fn snapshot(&self) -> Vec<SavedWorkspace> {
-        self.workspaces
-            .iter()
-            .map(|ws| SavedWorkspace {
-                id: ws.id,
-                name: ws.name.clone(),
-                root: ws.root.clone(),
-                window: Some(self.slot),
-                active_tab: ws.active_tab,
-                tabs: ws
-                    .tabs
-                    .iter()
-                    .map(|t| SavedTab {
-                        layout: t.layout.name().to_string(),
-                        active: t.active,
-                        panes: t
-                            .panes
-                            .iter()
-                            .filter_map(|id| self.panes.get(id))
-                            .map(|p| SavedPane {
-                                cwd: p.cwd(),
-                                agent: p.agent.kind.map(|k| k.key.to_string()),
-                                session_id: p.agent.session_id.clone(),
-                            })
-                            .collect(),
-                    })
-                    .collect(),
-            })
-            .collect()
-    }
-
-    fn push_workspace(&mut self, spawner: &mut Spawner, name: String, root: PathBuf) {
-        let id = spawner.new_workspace_id();
-        self.workspaces.push(Workspace { id, name, root, tabs: Vec::new(), active_tab: 0, branch: None });
-        self.active_ws = self.workspaces.len() - 1;
-    }
-
-    /// A new workspace with one shell in `root`, shown at once. Agent mode only.
-    pub fn new_workspace(&mut self, spawner: &mut Spawner, name: String, root: PathBuf) -> bool {
-        if !self.agent_mode {
-            return false;
-        }
-        self.send_focus(false);
-        let previous = self.active_ws;
-        self.push_workspace(spawner, name, root.clone());
-        self.new_tab(spawner, Some(root));
-        if self.ws().is_some_and(|ws| ws.tabs.is_empty()) {
-            // The shell wouldn't start: undo.
-            self.workspaces.pop();
-            self.active_ws = previous;
-            return false;
-        }
-        true
-    }
-
-    pub fn close_workspace(&mut self) {
-        if !self.agent_mode || self.active_ws >= self.workspaces.len() {
-            return;
-        }
-        let ws = self.workspaces.remove(self.active_ws);
-        self.closed_workspaces.push(ws.id);
-        for tab in ws.tabs {
-            for id in tab.panes {
-                self.panes.remove(&id);
-            }
-        }
-        self.active_ws = self.active_ws.min(self.workspaces.len().saturating_sub(1));
-        self.after_focus_change();
-        self.relayout();
-    }
-
-    fn focus_workspace(&mut self, i: usize) {
-        if i < self.workspaces.len() && i != self.active_ws {
-            self.send_focus(false);
-            self.active_ws = i;
-            self.after_focus_change();
-            self.relayout();
-        }
-    }
-
-    fn cycle_workspace(&mut self, delta: isize) {
-        let n = self.workspaces.len() as isize;
-        if n > 1 {
-            self.focus_workspace((self.active_ws as isize + delta).rem_euclid(n) as usize);
-        }
-    }
-
-    pub fn set_agent_mode(&mut self, on: bool) {
-        self.agent_mode = on;
-        self.panel = Panel::Terminal;
-        self.palette = None;
-        self.sidebar_hits.clear();
-        self.relayout();
-    }
-
     pub fn is_focused(&self) -> bool {
         self.focused
     }
@@ -371,22 +207,8 @@ impl OsWindow {
         self.focused && self.active_pane_id() == Some(pane)
     }
 
-    /// Switches to the workspace, tab and pane that hold `pane`.
-    pub fn jump_to(&mut self, pane: PaneId) {
-        let Some((wi, ti, pi)) = self.workspaces.iter().enumerate().find_map(|(wi, ws)| {
-            ws.tabs.iter().enumerate().find_map(|(ti, t)| t.panes.iter().position(|p| *p == pane).map(|pi| (wi, ti, pi)))
-        }) else {
-            return;
-        };
-        self.send_focus(false);
-        self.active_ws = wi;
-        self.workspaces[wi].active_tab = ti;
-        self.workspaces[wi].tabs[ti].active = pi;
-        self.after_focus_change();
-        self.relayout();
-    }
-
-    fn build(window: Arc<Window>, gpu: &Gpu, surface: wgpu::Surface<'static>) -> OsWindow {
+    /// An empty window; `with_shell` or `with_saved` fills it.
+    pub fn new(window: Arc<Window>, gpu: &Gpu, surface: wgpu::Surface<'static>) -> OsWindow {
         crate::macos::set_blur(&window, config::BACKGROUND_BLUR);
         window.set_cursor(CursorIcon::Text);
         window.set_ime_allowed(true);
@@ -548,177 +370,6 @@ impl OsWindow {
     }
 
     // ---- tabs and panes ---------------------------------------------
-
-    fn new_tab(&mut self, spawner: &mut Spawner, cwd: Option<PathBuf>) {
-        let Some(pane) = spawner.spawn(self.provisional_size(), cwd) else { return };
-        let Some(ws) = self.workspaces.get_mut(self.active_ws) else { return };
-        let insert_at = if ws.tabs.is_empty() { 0 } else { ws.active_tab + 1 };
-        ws.tabs.insert(insert_at, Tab { panes: vec![pane.id], active: 0, layout: Layout::Horizontal });
-        self.panes.insert(pane.id, pane);
-        self.focus_tab(insert_at);
-    }
-
-    fn new_pane(&mut self, spawner: &mut Spawner, cwd: Option<PathBuf>) {
-        let size = self.provisional_size();
-        let Some(pane) = spawner.spawn(size, cwd) else { return };
-        let id = pane.id;
-        self.panes.insert(id, pane);
-        if let Some(tab) = self.tab_mut() {
-            let at = (tab.active + 1).min(tab.panes.len());
-            tab.panes.insert(at, id);
-            self.focus_pane(at);
-        }
-        self.relayout();
-    }
-
-    /// Drops the workspace at `wi` if it has no tabs left, and remembers that it closed.
-    fn drop_workspace_if_empty(&mut self, wi: usize) {
-        if !self.workspaces.get(wi).is_some_and(|w| w.tabs.is_empty()) {
-            return;
-        }
-        let gone = self.workspaces.remove(wi);
-        self.closed_workspaces.push(gone.id);
-        if wi < self.active_ws || self.active_ws >= self.workspaces.len() {
-            self.active_ws = self.active_ws.saturating_sub(1);
-        }
-    }
-
-    /// Closes a pane wherever it lives; empty tabs and workspaces close with it.
-    pub fn remove_pane(&mut self, id: PaneId) {
-        self.panes.remove(&id);
-        let Some(wi) = self.workspaces.iter().position(|w| w.tabs.iter().any(|t| t.panes.contains(&id))) else { return };
-        let ws = &mut self.workspaces[wi];
-        let ti = ws.tabs.iter().position(|t| t.panes.contains(&id)).unwrap_or(0);
-        let tab = &mut ws.tabs[ti];
-        let pi = tab.panes.iter().position(|p| *p == id).unwrap_or(0);
-        tab.panes.remove(pi);
-        if pi < tab.active || tab.active >= tab.panes.len() {
-            tab.active = tab.active.saturating_sub(1);
-        }
-        if tab.panes.is_empty() {
-            ws.tabs.remove(ti);
-            if ti < ws.active_tab || ws.active_tab >= ws.tabs.len() {
-                ws.active_tab = ws.active_tab.saturating_sub(1);
-            }
-        }
-        self.drop_workspace_if_empty(wi);
-        self.after_focus_change();
-        self.relayout();
-    }
-
-    fn close_tab(&mut self) {
-        let wi = self.active_ws;
-        let Some(ws) = self.workspaces.get_mut(wi) else { return };
-        if ws.active_tab >= ws.tabs.len() {
-            return;
-        }
-        let tab = ws.tabs.remove(ws.active_tab);
-        ws.active_tab = ws.active_tab.min(ws.tabs.len().saturating_sub(1));
-        for id in tab.panes {
-            self.panes.remove(&id);
-        }
-        self.drop_workspace_if_empty(wi);
-        self.after_focus_change();
-        self.relayout();
-    }
-
-    fn focus_tab(&mut self, i: usize) {
-        if i < self.tab_count() {
-            self.send_focus(false);
-            self.workspaces[self.active_ws].active_tab = i;
-            self.after_focus_change();
-            self.relayout();
-        }
-    }
-
-    fn focus_pane(&mut self, i: usize) {
-        let Some(tab) = self.tab() else { return };
-        if i >= tab.panes.len() || i == tab.active {
-            return;
-        }
-        self.send_focus(false);
-        if let Some(tab) = self.tab_mut() {
-            tab.active = i;
-        }
-        self.after_focus_change();
-        // Stack shows only the active pane, so the layout changes with focus.
-        self.relayout();
-    }
-
-    fn after_focus_change(&mut self) {
-        if let Some(id) = self.active_pane_id()
-            && let Some(p) = self.panes.get_mut(&id)
-        {
-            p.bell = false;
-        }
-        self.send_focus(true);
-        self.update_title();
-    }
-
-    /// Focus in/out reports (DECSET 1004) for programs like vim.
-    fn send_focus(&self, focused: bool) {
-        if let Some(pane) = self.active_pane()
-            && pane.term.lock().mode().contains(TermMode::FOCUS_IN_OUT)
-        {
-            pane.write(if focused { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] });
-        }
-    }
-
-    pub fn update_title(&self) {
-        let title = self.active_pane().map_or("purr", |p| p.title.as_str());
-        self.window.set_title(title);
-    }
-
-    /// Next / previous window. In agent mode the sidebar's two panels are stops in the same
-    /// ring, before the panes: workspaces, sessions, pane 1, pane 2, … and round again.
-    fn cycle_pane(&mut self, delta: isize) {
-        let Some(tab) = self.tab() else { return };
-        let (n, active) = (tab.panes.len(), tab.active);
-        if !self.agent_mode {
-            if n > 1 {
-                self.focus_pane((active as isize + delta).rem_euclid(n as isize) as usize);
-            }
-            return;
-        }
-        let here = match self.panel {
-            Panel::Workspaces => 0,
-            Panel::Sessions => 1,
-            Panel::Terminal => 2 + active,
-        };
-        let next = (here as isize + delta).rem_euclid(2 + n as isize) as usize;
-        match next {
-            0 => self.focus_panel(Panel::Workspaces),
-            1 => self.focus_panel(Panel::Sessions),
-            i => {
-                self.focus_pane(i - 2);
-                self.focus_panel(Panel::Terminal);
-            }
-        }
-    }
-
-    fn move_pane(&mut self, delta: isize) {
-        let Some(tab) = self.tab_mut() else { return };
-        let n = tab.panes.len() as isize;
-        if n < 2 {
-            return;
-        }
-        let to = (tab.active as isize + delta).rem_euclid(n) as usize;
-        tab.panes.swap(tab.active, to);
-        tab.active = to;
-        self.relayout();
-    }
-
-    fn move_tab(&mut self, delta: isize) {
-        let n = self.tab_count() as isize;
-        if n < 2 {
-            return;
-        }
-        let ws = &mut self.workspaces[self.active_ws];
-        let to = (ws.active_tab as isize + delta).rem_euclid(n) as usize;
-        ws.tabs.swap(ws.active_tab, to);
-        ws.active_tab = to;
-        self.window.request_redraw();
-    }
 }
 
 /// The system clipboard, which can fail to open in odd sessions.

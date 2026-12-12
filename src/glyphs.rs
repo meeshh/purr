@@ -88,16 +88,17 @@ impl GlyphCache {
         })
     }
 
-    pub fn get(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, c: char, style: FontStyle) -> Option<Glyph> {
-        if let Some(g) = self.map.get(&(c, style)) {
+    /// The glyph for a character in a style, rasterized into the atlas on first use.
+    pub fn get(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, key: (char, FontStyle)) -> Option<Glyph> {
+        if let Some(g) = self.map.get(&key) {
             return *g;
         }
-        let g = self.rasterize(queue, atlas, c, style);
-        self.map.insert((c, style), g);
+        let g = self.rasterize(queue, atlas, key);
+        self.map.insert(key, g);
         g
     }
 
-    fn rasterize(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, c: char, style: FontStyle) -> Option<Glyph> {
+    fn rasterize(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, (c, style): (char, FontStyle)) -> Option<Glyph> {
         let key = GlyphKey { character: c, font_key: self.fonts[style as usize], size: self.size };
         let raster = self.rasterizer.get_glyph(key).ok()?;
         let (w, h) = (raster.width as u32, raster.height as u32);

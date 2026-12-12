@@ -107,48 +107,65 @@ pub enum MouseButton {
     Moved,
 }
 
-/// An SGR (1006) mouse report; `col`/`line` are 0-based cell coordinates.
-pub fn sgr_mouse(button: MouseButton, pressed: bool, col: usize, line: usize, mods: ModifiersState, held: Option<MouseButton>) -> Vec<u8> {
-    let mut code: u8 = match button {
-        MouseButton::Left => 0,
-        MouseButton::Middle => 1,
-        MouseButton::Right => 2,
-        MouseButton::WheelUp => 64,
-        MouseButton::WheelDown => 65,
-        MouseButton::Moved => {
-            32 + match held {
-                Some(MouseButton::Left) => 0,
-                Some(MouseButton::Middle) => 1,
-                Some(MouseButton::Right) => 2,
-                _ => 3,
-            }
-        }
-    };
-    if mods.shift_key() {
-        code += 4;
-    }
-    if mods.alt_key() {
-        code += 8;
-    }
-    if mods.control_key() {
-        code += 16;
-    }
-    let end = if pressed { 'M' } else { 'm' };
-    format!("\x1b[<{code};{};{}{end}", col + 1, line + 1).into_bytes()
+/// A mouse event for a program that asked for mouse reports. `col` and `line` are 0-based cell coordinates, and
+/// `held` is the button down during a move.
+pub struct MouseReport {
+    pub button: MouseButton,
+    pub pressed: bool,
+    pub col: usize,
+    pub line: usize,
+    pub held: Option<MouseButton>,
 }
 
-/// X10-style report for programs that didn't ask for SGR; it can't say which
-/// button was released and tops out at column 223.
-pub fn legacy_mouse(button: MouseButton, pressed: bool, col: usize, line: usize, held: Option<MouseButton>) -> Vec<u8> {
-    let code: u8 = match (button, pressed) {
-        (MouseButton::WheelUp, _) => 64,
-        (MouseButton::WheelDown, _) => 65,
-        (MouseButton::Moved, _) => 32 + held.map_or(3, |h| h as u8),
-        (_, false) => 3,
-        (b, true) => b as u8,
-    };
-    let clamp = |v: usize| (v.min(222) as u8) + 33;
-    vec![0x1b, b'[', b'M', 32 + code, clamp(col), clamp(line)]
+impl MouseReport {
+    /// The bytes to send, in the encoding the program asked for.
+    pub fn encode(&self, mods: ModifiersState, mode: TermMode) -> Vec<u8> {
+        if mode.contains(TermMode::SGR_MOUSE) { self.sgr(mods) } else { self.legacy() }
+    }
+
+    /// An SGR (1006) report.
+    fn sgr(&self, mods: ModifiersState) -> Vec<u8> {
+        let mut code: u8 = match self.button {
+            MouseButton::Left => 0,
+            MouseButton::Middle => 1,
+            MouseButton::Right => 2,
+            MouseButton::WheelUp => 64,
+            MouseButton::WheelDown => 65,
+            MouseButton::Moved => {
+                32 + match self.held {
+                    Some(MouseButton::Left) => 0,
+                    Some(MouseButton::Middle) => 1,
+                    Some(MouseButton::Right) => 2,
+                    _ => 3,
+                }
+            }
+        };
+        if mods.shift_key() {
+            code += 4;
+        }
+        if mods.alt_key() {
+            code += 8;
+        }
+        if mods.control_key() {
+            code += 16;
+        }
+        let end = if self.pressed { 'M' } else { 'm' };
+        format!("\x1b[<{code};{};{}{end}", self.col + 1, self.line + 1).into_bytes()
+    }
+
+    /// An X10-style report for programs that didn't ask for SGR; it can't say which button was released and tops
+    /// out at column 223.
+    fn legacy(&self) -> Vec<u8> {
+        let code: u8 = match (self.button, self.pressed) {
+            (MouseButton::WheelUp, _) => 64,
+            (MouseButton::WheelDown, _) => 65,
+            (MouseButton::Moved, _) => 32 + self.held.map_or(3, |h| h as u8),
+            (_, false) => 3,
+            (b, true) => b as u8,
+        };
+        let clamp = |v: usize| (v.min(222) as u8) + 33;
+        vec![0x1b, b'[', b'M', 32 + code, clamp(self.col), clamp(self.line)]
+    }
 }
 
 /// Whether a pasted character can reach the program. Control characters other
@@ -212,6 +229,17 @@ fn is_url_char(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mouse_reports_in_both_encodings() {
+        let click = MouseReport { button: MouseButton::Left, pressed: true, col: 4, line: 9, held: None };
+        assert_eq!(click.encode(ModifiersState::SHIFT, TermMode::SGR_MOUSE), b"\x1b[<4;5;10M");
+        assert_eq!(click.encode(ModifiersState::empty(), TermMode::empty()), [0x1b, b'[', b'M', 32, 37, 42]);
+        let drag = MouseReport { button: MouseButton::Moved, pressed: true, col: 0, line: 0, held: Some(MouseButton::Right) };
+        assert_eq!(drag.encode(ModifiersState::empty(), TermMode::SGR_MOUSE), b"\x1b[<34;1;1M");
+        let release = MouseReport { pressed: false, ..click };
+        assert_eq!(release.encode(ModifiersState::empty(), TermMode::empty())[3], 32 + 3);
+    }
 
     #[test]
     fn finds_url_under_cursor() {

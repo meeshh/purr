@@ -40,13 +40,17 @@ pub struct Built {
     pub checks: Vec<(usize, Setting)>,
 }
 
+/// A menu item's key equivalent and its modifier mask.
+type Keys = (&'static str, usize);
+const NO_KEYS: Keys = ("", 0);
+
 struct Builder {
     commands: Vec<MenuCommand>,
     checks: Vec<(usize, Setting)>,
 }
 
 impl Builder {
-    fn item(&mut self, title: &str, command: MenuCommand, key: &'static str, mods: usize) -> MenuEntry {
+    fn item(&mut self, title: &str, command: MenuCommand, (key, mods): Keys) -> MenuEntry {
         let tag = self.commands.len();
         if let MenuCommand::Toggle(s) = command {
             self.checks.push((tag, s));
@@ -55,103 +59,134 @@ impl Builder {
         MenuEntry::Item { title: title.to_string(), tag: Some(tag), selector: None, key, mods }
     }
 
-    fn action(&mut self, title: &str, action: Action, key: &'static str, mods: usize) -> MenuEntry {
-        self.item(title, MenuCommand::Action(action), key, mods)
+    fn action(&mut self, title: &str, action: Action, keys: Keys) -> MenuEntry {
+        self.item(title, MenuCommand::Action(action), keys)
     }
 
     fn plain(&mut self, title: &str, action: Action) -> MenuEntry {
-        self.action(title, action, "", 0)
+        self.action(title, action, NO_KEYS)
+    }
+
+    /// The app menu: about, the agent settings, hiding and quitting.
+    fn app_menu(&mut self) -> Vec<MenuEntry> {
+        use Action::*;
+        use MenuEntry::Separator;
+        vec![
+            native("About purr", c"orderFrontStandardAboutPanel:", NO_KEYS),
+            Separator,
+            self.item("Agent Mode", MenuCommand::Toggle(Setting::AgentMode), ("a", CMD | SHIFT)),
+            self.item("Agent Mode at Launch", MenuCommand::Toggle(Setting::AgentDefault), NO_KEYS),
+            self.item("Sounds", MenuCommand::Toggle(Setting::Sound), NO_KEYS),
+            self.item("Banners", MenuCommand::Toggle(Setting::Banner), NO_KEYS),
+            Separator,
+            native("Hide purr", c"hide:", ("h", CMD)),
+            native("Hide Others", c"hideOtherApplications:", ("h", CMD | crate::macos::ALT)),
+            native("Show All", c"unhideAllApplications:", NO_KEYS),
+            Separator,
+            self.action("Quit purr", Quit, ("q", CMD)),
+        ]
+    }
+
+    /// Opening and closing windows, tabs, splits and workspaces.
+    fn shell_menu(&mut self) -> Vec<MenuEntry> {
+        use Action::*;
+        use MenuEntry::Separator;
+        vec![
+            self.action("New Window", NewOsWindow, ("n", CMD)),
+            self.action("New Tab", NewTab, ("t", CMD)),
+            self.action("New Split", NewWindow, ("\r", CMD)),
+            self.item("New Workspace", MenuCommand::Palette(PaletteAction::NewWorkspace), NO_KEYS),
+            Separator,
+            self.action("Close Split", CloseWindow, ("d", CMD | SHIFT)),
+            self.plain("Close Tab", CloseTab),
+            self.item("Close Workspace", MenuCommand::Palette(PaletteAction::CloseWorkspace), NO_KEYS),
+            self.action("Close Window", CloseOsWindow, ("w", CMD | SHIFT)),
+        ]
+    }
+
+    /// The clipboard and clearing the screen.
+    fn edit_menu(&mut self) -> Vec<MenuEntry> {
+        use Action::*;
+        use MenuEntry::Separator;
+        vec![
+            self.action("Copy", Copy, ("c", CMD)),
+            self.action("Paste", Paste, ("v", CMD)),
+            Separator,
+            self.action("Clear Screen and Scrollback", ClearToCursor, ("k", CMD | SHIFT)),
+        ]
+    }
+
+    /// The layouts, under View.
+    fn layout_menu(&mut self) -> Vec<MenuEntry> {
+        use Action::*;
+        use MenuEntry::Separator;
+        vec![
+            self.plain("Next Layout", NextLayout),
+            Separator,
+            self.action("Horizontal", GotoLayout(Layout::Horizontal), ("h", CMD | SHIFT)),
+            self.plain("Fat", GotoLayout(Layout::Fat)),
+            self.plain("Grid", GotoLayout(Layout::Grid)),
+            self.action("Stack", GotoLayout(Layout::Stack), ("s", CMD | SHIFT)),
+        ]
+    }
+
+    /// The palette, panel focus, layouts, font size and full screen.
+    fn view_menu(&mut self) -> Vec<MenuEntry> {
+        use Action::*;
+        use MenuEntry::Separator;
+        vec![
+            self.action("Command Palette", TogglePalette, ("k", CMD)),
+            self.item("Keyboard Shortcuts", MenuCommand::Shortcuts, NO_KEYS),
+            Separator,
+            self.action("Focus Workspaces Panel", FocusPanel(Panel::Workspaces), ("1", CMD | SHIFT)),
+            self.action("Focus Sessions Panel", FocusPanel(Panel::Sessions), ("2", CMD | SHIFT)),
+            self.action("Focus Terminal", FocusPanel(Panel::Terminal), ("0", CMD | SHIFT)),
+            Separator,
+            MenuEntry::Submenu { title: "Layout".to_string(), entries: self.layout_menu() },
+            Separator,
+            self.action("Bigger Font", FontBigger, ("=", CMD)),
+            self.action("Smaller Font", FontSmaller, ("-", CMD)),
+            self.action("Reset Font Size", FontReset, ("0", CMD)),
+            Separator,
+            self.action("Toggle Full Screen", ToggleFullscreen, ("f", CMD | CTRL)),
+        ]
+    }
+
+    /// macOS fills in the window list below these.
+    fn window_menu(&mut self) -> Vec<MenuEntry> {
+        use Action::*;
+        use MenuEntry::Separator;
+        vec![
+            self.action("Minimize", Minimize, ("m", CMD)),
+            Separator,
+            self.action("Next Tab", NextTab, ("}", CMD)),
+            self.action("Previous Tab", PrevTab, ("{", CMD)),
+            self.action("Next Workspace", NextWorkspace, ("]", CMD | CTRL)),
+            self.action("Previous Workspace", PrevWorkspace, ("[", CMD | CTRL)),
+            Separator,
+        ]
+    }
+
+    /// Help.
+    fn help_menu(&mut self) -> Vec<MenuEntry> {
+        vec![self.item("Keyboard Shortcuts", MenuCommand::Shortcuts, NO_KEYS), self.item("purr on GitHub", MenuCommand::Website, NO_KEYS)]
     }
 }
 
 /// `AppKit`'s own actions, sent up the responder chain.
-fn native(title: &str, selector: &'static std::ffi::CStr, key: &'static str, mods: usize) -> MenuEntry {
+fn native(title: &str, selector: &'static std::ffi::CStr, (key, mods): Keys) -> MenuEntry {
     MenuEntry::Item { title: title.to_string(), tag: None, selector: Some(selector), key, mods }
 }
 
 pub fn build() -> Built {
-    use Action::*;
-    use MenuEntry::Separator;
     let mut b = Builder { commands: Vec::new(), checks: Vec::new() };
-
-    let app = vec![
-        native("About purr", c"orderFrontStandardAboutPanel:", "", 0),
-        Separator,
-        b.item("Agent Mode", MenuCommand::Toggle(Setting::AgentMode), "a", CMD | SHIFT),
-        b.item("Agent Mode at Launch", MenuCommand::Toggle(Setting::AgentDefault), "", 0),
-        b.item("Sounds", MenuCommand::Toggle(Setting::Sound), "", 0),
-        b.item("Banners", MenuCommand::Toggle(Setting::Banner), "", 0),
-        Separator,
-        native("Hide purr", c"hide:", "h", CMD),
-        native("Hide Others", c"hideOtherApplications:", "h", CMD | crate::macos::ALT),
-        native("Show All", c"unhideAllApplications:", "", 0),
-        Separator,
-        b.action("Quit purr", Quit, "q", CMD),
-    ];
-
-    let shell = vec![
-        b.action("New Window", NewOsWindow, "n", CMD),
-        b.action("New Tab", NewTab, "t", CMD),
-        b.action("New Split", NewWindow, "\r", CMD),
-        b.item("New Workspace", MenuCommand::Palette(PaletteAction::NewWorkspace), "", 0),
-        Separator,
-        b.action("Close Split", CloseWindow, "d", CMD | SHIFT),
-        b.plain("Close Tab", CloseTab),
-        b.item("Close Workspace", MenuCommand::Palette(PaletteAction::CloseWorkspace), "", 0),
-        b.action("Close Window", CloseOsWindow, "w", CMD | SHIFT),
-    ];
-
-    let edit = vec![
-        b.action("Copy", Copy, "c", CMD),
-        b.action("Paste", Paste, "v", CMD),
-        Separator,
-        b.action("Clear Screen and Scrollback", ClearToCursor, "k", CMD | SHIFT),
-    ];
-
-    let layouts = vec![
-        b.plain("Next Layout", NextLayout),
-        Separator,
-        b.action("Horizontal", GotoLayout(Layout::Horizontal), "h", CMD | SHIFT),
-        b.plain("Fat", GotoLayout(Layout::Fat)),
-        b.plain("Grid", GotoLayout(Layout::Grid)),
-        b.action("Stack", GotoLayout(Layout::Stack), "s", CMD | SHIFT),
-    ];
-    let view = vec![
-        b.action("Command Palette", TogglePalette, "k", CMD),
-        b.item("Keyboard Shortcuts", MenuCommand::Shortcuts, "", 0),
-        Separator,
-        b.action("Focus Workspaces Panel", FocusPanel(Panel::Workspaces), "1", CMD | SHIFT),
-        b.action("Focus Sessions Panel", FocusPanel(Panel::Sessions), "2", CMD | SHIFT),
-        b.action("Focus Terminal", FocusPanel(Panel::Terminal), "0", CMD | SHIFT),
-        Separator,
-        MenuEntry::Submenu { title: "Layout".to_string(), entries: layouts },
-        Separator,
-        b.action("Bigger Font", FontBigger, "=", CMD),
-        b.action("Smaller Font", FontSmaller, "-", CMD),
-        b.action("Reset Font Size", FontReset, "0", CMD),
-        Separator,
-        b.action("Toggle Full Screen", ToggleFullscreen, "f", CMD | CTRL),
-    ];
-
-    let window = vec![
-        b.action("Minimize", Minimize, "m", CMD),
-        Separator,
-        b.action("Next Tab", NextTab, "}", CMD),
-        b.action("Previous Tab", PrevTab, "{", CMD),
-        b.action("Next Workspace", NextWorkspace, "]", CMD | CTRL),
-        b.action("Previous Workspace", PrevWorkspace, "[", CMD | CTRL),
-        Separator,
-    ];
-
-    let help = vec![b.item("Keyboard Shortcuts", MenuCommand::Shortcuts, "", 0), b.item("purr on GitHub", MenuCommand::Website, "", 0)];
-
     let menus = vec![
-        ("purr".to_string(), app, MenuRole::App),
-        ("Shell".to_string(), shell, MenuRole::Plain),
-        ("Edit".to_string(), edit, MenuRole::Plain),
-        ("View".to_string(), view, MenuRole::Plain),
-        ("Window".to_string(), window, MenuRole::Windows),
-        ("Help".to_string(), help, MenuRole::Help),
+        ("purr".to_string(), b.app_menu(), MenuRole::App),
+        ("Shell".to_string(), b.shell_menu(), MenuRole::Plain),
+        ("Edit".to_string(), b.edit_menu(), MenuRole::Plain),
+        ("View".to_string(), b.view_menu(), MenuRole::Plain),
+        ("Window".to_string(), b.window_menu(), MenuRole::Windows),
+        ("Help".to_string(), b.help_menu(), MenuRole::Help),
     ];
     Built { menus, commands: b.commands, checks: b.checks }
 }

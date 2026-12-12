@@ -1,0 +1,222 @@
+//! The event loop's callbacks: windows, keyboard and mouse, timers, and what the terminals report.
+
+use std::time::Instant;
+
+use alacritty_terminal::event::Event as TermEvent;
+use alacritty_terminal::vte::ansi::Rgb;
+use winit::application::ApplicationHandler;
+use winit::event::{Ime, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
+use winit::window::WindowId;
+
+use crate::agents::Signal;
+use crate::pane::{PaneId, UserEvent};
+use crate::window::{AppRequest, OsWindow};
+use crate::{config, macos, menu};
+
+use super::{App, PERIODIC_SAVE, TICK};
+
+impl ApplicationHandler<UserEvent> for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.menu.is_none() {
+            let built = menu::build();
+            let checkable: Vec<usize> = built.checks.iter().map(|(tag, _)| *tag).collect();
+            macos::install_menu(&built.menus, &checkable, self.spawner.proxy.clone());
+            self.menu = Some(built);
+            self.refresh_menu();
+        }
+        if !self.windows.is_empty() {
+            return;
+        }
+        if self.agent_mode {
+            let mut slots: Vec<u32> = self.state.workspaces.iter().filter_map(|w| w.window).collect();
+            slots.sort_unstable();
+            slots.dedup();
+            for slot in slots {
+                let saved: Vec<_> = self.state.workspaces.iter().filter(|w| w.window == Some(slot)).cloned().collect();
+                self.open_window(event_loop, None, Some((slot, saved.as_slice())));
+            }
+        }
+        if self.windows.is_empty() {
+            self.open_window(event_loop, None, None);
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        if self.agent_mode {
+            let mut alerts = Vec::new();
+            for w in self.windows.values_mut() {
+                w.tick(now, &mut alerts);
+            }
+            for alert in &alerts {
+                self.alert(alert);
+            }
+            self.collect_closed();
+            if now.duration_since(self.last_periodic) >= PERIODIC_SAVE {
+                self.last_periodic = now;
+                self.saver.mark(now);
+            }
+        }
+        if self.saver.due(now) {
+            self.save_now();
+        }
+        if self.agent_mode || self.saver.is_dirty() {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(now + TICK));
+        } else {
+            event_loop.set_control_flow(ControlFlow::Wait);
+        }
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if self.agent_mode {
+            self.save_now();
+        }
+        let _ = std::fs::remove_file(&self.socket);
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let Some(gpu) = self.gpu.as_ref() else { return };
+        let Some(win) = self.windows.get_mut(&id) else { return };
+        let request = match event {
+            WindowEvent::CloseRequested => Some(AppRequest::CloseOsWindow),
+            WindowEvent::RedrawRequested => {
+                win.render(gpu);
+                None
+            }
+            WindowEvent::Resized(_) => {
+                win.resized(gpu);
+                None
+            }
+            WindowEvent::ScaleFactorChanged { .. } => {
+                win.rescale(gpu);
+                None
+            }
+            WindowEvent::Focused(focused) => {
+                win.focus_changed(focused);
+                None
+            }
+            WindowEvent::ModifiersChanged(m) => {
+                win.modifiers_changed(m.state());
+                None
+            }
+            WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => win.key(event, &mut self.spawner, &mut self.clipboard),
+            WindowEvent::Ime(Ime::Preedit(text, _)) => {
+                win.ime_preedit(&text);
+                None
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                win.ime_commit(text);
+                None
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                win.cursor_moved(position);
+                None
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                win.mouse_input(state, button);
+                None
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                win.wheel(delta);
+                None
+            }
+            _ => None,
+        };
+        if let Some(request) = request {
+            self.handle_request(event_loop, id, request);
+        }
+        if self.windows.get(&id).is_some_and(OsWindow::is_empty) {
+            self.close_window(event_loop, id);
+        }
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        match event {
+            UserEvent::Term(pane_id, event) => self.term_event(event_loop, pane_id, event),
+            UserEvent::Control(command, reply) => {
+                let answer = self.control(command);
+                let _ = reply.send(answer);
+            }
+            UserEvent::Attention(pane_id) => {
+                if let Some(pane) = self.window_of(pane_id).and_then(|w| w.pane_mut(pane_id)) {
+                    pane.agent.on(Signal::Notify, Instant::now());
+                }
+            }
+            UserEvent::NotificationClicked(pane_id) => self.jump(pane_id),
+            UserEvent::Menu(tag) => self.menu_command(event_loop, tag),
+        }
+        self.collect_closed();
+        self.refresh_menu();
+    }
+}
+
+impl App {
+    fn term_event(&mut self, event_loop: &ActiveEventLoop, pane_id: PaneId, event: TermEvent) {
+        let Some(win) = self.window_of(pane_id) else { return };
+        // OSC 52: reads are refused, so a program can't quietly pull what you copied
+        // elsewhere. Writes are taken only from the pane you are typing in, so output
+        // in a background pane (a remote host, a file being printed) can't swap the
+        // clipboard for a command you are about to paste.
+        if let TermEvent::ClipboardStore(_, text) = event {
+            if win.has_keyboard(pane_id) && text.len() <= config::OSC52_MAX_BYTES {
+                self.clipboard.set(text);
+            }
+            return;
+        }
+        match event {
+            TermEvent::Wakeup => {
+                if let Some(pane) = win.pane_mut(pane_id) {
+                    pane.saw_output = true;
+                    pane.agent.on(Signal::Output, Instant::now());
+                }
+                win.window.request_redraw();
+            }
+            TermEvent::MouseCursorDirty | TermEvent::CursorBlinkingChange => win.window.request_redraw(),
+            TermEvent::Title(title) => {
+                if let Some(pane) = win.pane_mut(pane_id) {
+                    pane.title = title;
+                    pane.agent.on(Signal::Title, Instant::now());
+                }
+                win.update_title();
+                win.window.request_redraw();
+            }
+            TermEvent::ResetTitle => {
+                if let Some(pane) = win.pane_mut(pane_id) {
+                    pane.title = String::from("purr");
+                }
+                win.update_title();
+                win.window.request_redraw();
+            }
+            TermEvent::Bell => win.bell(pane_id),
+            TermEvent::PtyWrite(text) => {
+                if let Some(pane) = win.pane_mut(pane_id) {
+                    pane.write(text.into_bytes());
+                }
+            }
+            TermEvent::ColorRequest(index, reply) => {
+                let c = win.color_for(pane_id, index);
+                let answer = reply(Rgb { r: c[0], g: c[1], b: c[2] });
+                if let Some(pane) = win.pane_mut(pane_id) {
+                    pane.write(answer.into_bytes());
+                }
+            }
+            TermEvent::TextAreaSizeRequest(reply) => {
+                if let Some(size) = win.text_area_size(pane_id) {
+                    let answer = reply(size);
+                    if let Some(pane) = win.pane_mut(pane_id) {
+                        pane.write(answer.into_bytes());
+                    }
+                }
+            }
+            TermEvent::Exit | TermEvent::ChildExit(_) => {
+                win.remove_pane(pane_id);
+                if win.is_empty() {
+                    let id = win.id();
+                    self.close_window(event_loop, id);
+                }
+            }
+            _ => {}
+        }
+    }
+}

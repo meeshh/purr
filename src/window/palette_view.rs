@@ -1,39 +1,25 @@
-//! The command palette as the window shows it: its rows, keys and choices.
+//! The command palette as the window shows and draws it: its rows, keys and choices.
 
 use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
 use crate::agents::AgentState;
 use crate::bindings::{Action, Panel};
-use crate::layout::Layout;
+use crate::config::{self, theme};
+use crate::glyphs::FontStyle;
+use crate::gpu::Instance;
+use crate::layout::{Layout, Rect};
 use crate::palette::{self, Command, Entry, Mode, Palette, PaletteAction, Pick};
+use crate::pane::{Pane, PaneId};
 
-use super::{AppRequest, Clipboard, OsWindow, PaletteState, Spawner};
+use super::draw::{Painter, RowSpot, Text, push_frame};
+use super::{AppRequest, Clipboard, OsWindow, PaletteState, Spawner, Workspace, clip, rgba};
 
 impl OsWindow {
     /// One entry per pane in every workspace of this window.
     pub fn palette_entries(&self) -> Vec<Entry> {
-        let mut out = Vec::new();
-        for ws in &self.workspaces {
-            for tab in &ws.tabs {
-                for id in &tab.panes {
-                    let Some(pane) = self.panes.get(id) else { continue };
-                    let agent = pane.agent.kind.map_or("", |k| k.label);
-                    let cwd = pane.cwd().map(|p| p.display().to_string()).unwrap_or_default();
-                    let branch = ws.branch.clone().unwrap_or_default();
-                    let what = if agent.is_empty() { pane.title.as_str() } else { agent };
-                    out.push(Entry {
-                        pane: *id,
-                        label: format!("{} · {}", ws.name, what),
-                        detail: if branch.is_empty() { cwd.clone() } else { format!("{branch}  {cwd}") },
-                        haystack: format!("{} {} {} {} {}", ws.name, branch, agent, pane.title, cwd),
-                        waiting: pane.agent.state == AgentState::Waiting,
-                        last_active: pane.agent.last_active,
-                    });
-                }
-            }
-        }
-        out
+        let panes = self.workspaces.iter().flat_map(|ws| ws.tabs.iter().flat_map(move |tab| tab.panes.iter().map(move |id| (ws, *id))));
+        panes.filter_map(|(ws, id)| Some(palette_entry(ws, id, self.panes.get(&id)?))).collect()
     }
 
     /// Opens the palette with the app's `commands`; the window adds its own.
@@ -158,5 +144,128 @@ impl OsWindow {
     /// Runs a shortcut's action for the palette, as if its keys were pressed.
     pub fn run_action(&mut self, action: Action, spawner: &mut Spawner, clipboard: &mut Clipboard) -> Option<AppRequest> {
         self.perform(action, spawner, clipboard)
+    }
+}
+
+fn palette_entry(ws: &Workspace, id: PaneId, pane: &Pane) -> Entry {
+    let agent = pane.agent.kind.map_or("", |k| k.label);
+    let cwd = pane.cwd().map(|p| p.display().to_string()).unwrap_or_default();
+    let branch = ws.branch.clone().unwrap_or_default();
+    let what = if agent.is_empty() { pane.title.as_str() } else { agent };
+    Entry {
+        pane: id,
+        label: format!("{} · {}", ws.name, what),
+        detail: if branch.is_empty() { cwd.clone() } else { format!("{branch}  {cwd}") },
+        haystack: format!("{} {} {} {} {}", ws.name, branch, agent, pane.title, cwd),
+        waiting: pane.agent.state == AgentState::Waiting,
+        last_active: pane.agent.last_active,
+    }
+}
+
+/// One line of the palette: a marker (a waiting dot for panes), the label, a dimmed detail, and shortcut keys.
+struct PaletteRow {
+    marker: &'static str,
+    label: String,
+    detail: String,
+    keys: String,
+}
+
+/// The palette's box and the cells its text is laid out in.
+struct PaletteBox {
+    area: Rect,
+    /// Columns inside the border.
+    inner: usize,
+}
+
+impl OsWindow {
+    /// The command palette, on top of everything: a query line and the best matches under it.
+    /// Panes show a waiting dot and their folder; commands show their shortcut on the right.
+    pub(super) fn draw_palette(&mut self, p: &mut Painter) {
+        let Some((query, selected, rows)) = self.palette_rows() else { return };
+        let size = self.window.inner_size();
+        let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
+        let cols = config::PALETTE_WIDTH_COLS.min(((size.width as f32 / cw) as usize).saturating_sub(2)).max(8);
+        let (w, h) = (cols as f32 * cw, (config::PALETTE_ROWS as f32 + 2.5) * ch);
+        let area = Rect::new(((size.width as f32 - w) / 2.0).round(), (size.height as f32 * 0.15).round(), w, h);
+        let b = PaletteBox { area, inner: cols - 2 };
+        p.back.push(Instance::rect(area, rgba(config::PALETTE_BG, 1.0)));
+        push_frame(&mut p.back, area, 1.0, rgba(config::PALETTE_BORDER, 1.0));
+        self.draw_query(p, &b, &query);
+
+        let first = selected.saturating_sub(config::PALETTE_ROWS - 1);
+        for (n, (i, row)) in rows.into_iter().enumerate().skip(first).take(config::PALETTE_ROWS).enumerate() {
+            let y = area.y + ch * (2.0 + n as f32);
+            if i == selected {
+                let bar = Rect::new(area.x + 1.0, y, w - 2.0, ch);
+                p.back.push(Instance::rect(bar, rgba(config::PALETTE_SELECTED_BG, 1.0)));
+            }
+            self.draw_palette_row(p, &row, &RowSpot { at: [area.x, y], cols: b.inner, selected: i == selected });
+        }
+    }
+
+    /// The query, its query line's cursor and the rule under it, or a hint while the query is empty.
+    fn draw_query(&mut self, p: &mut Painter, b: &PaletteBox, query: &str) {
+        let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
+        let (x, y) = (b.area.x, b.area.y + ch * 0.5);
+        let used = clip(query, b.inner.saturating_sub(1)).chars().count();
+        p.back.push(Instance::rect(Rect::new(x + cw + used as f32 * cw, y, 2.0, ch), rgba(theme::CURSOR, 1.0)));
+        p.back.push(Instance::rect(Rect::new(x + cw * 0.5, y + ch * 1.25, b.area.w - cw, 1.0), rgba(config::PALETTE_BORDER, 0.8)));
+        let text = if query.is_empty() {
+            let hint = "Search sessions and commands    > commands    ? shortcuts";
+            Text {
+                at: [x + cw * 1.5, y],
+                text: hint,
+                color: theme::dim(theme::FOREGROUND),
+                style: FontStyle::Regular,
+                max_cols: b.inner.saturating_sub(1),
+            }
+        } else {
+            Text { at: [x + cw, y], text: query, color: theme::FOREGROUND, style: FontStyle::Regular, max_cols: b.inner.saturating_sub(1) }
+        };
+        self.draw_text(p, &text);
+    }
+
+    fn draw_palette_row(&mut self, p: &mut Painter, row: &PaletteRow, spot: &RowSpot) {
+        let cw = self.glyphs.metrics.cell_w;
+        let RowSpot { at: [x, y], cols: inner, selected } = *spot;
+        let (fg, faint) = if selected {
+            (config::PALETTE_SELECTED_FG, config::PALETTE_SELECTED_FG)
+        } else {
+            (theme::FOREGROUND, theme::dim(theme::FOREGROUND))
+        };
+        let marker_color = if row.marker == "●" { config::AGENT_WAITING } else { faint };
+        self.draw_text(p, &Text { at: [x + cw, y], text: row.marker, color: marker_color, style: FontStyle::Bold, max_cols: 1 });
+        let key_cols = row.keys.chars().count();
+        let room = inner.saturating_sub(2 + if key_cols > 0 { key_cols + 2 } else { 0 });
+        let style = if selected { FontStyle::Bold } else { FontStyle::Regular };
+        let used = self.draw_text(p, &Text { at: [x + cw * 3.0, y], text: &row.label, color: fg, style, max_cols: room });
+        if key_cols > 0 {
+            let at = [x + cw * (1.0 + (inner - key_cols) as f32), y];
+            self.draw_text(p, &Text { at, text: &row.keys, color: faint, style: FontStyle::Regular, max_cols: key_cols });
+        }
+        let room = room.saturating_sub(used + 2);
+        if !row.detail.is_empty() && room > 3 {
+            let at = [x + cw * (3.0 + (used + 2) as f32), y];
+            self.draw_text(p, &Text { at, text: &row.detail, color: faint, style: FontStyle::Regular, max_cols: room });
+        }
+    }
+
+    /// The query, the selected row and every matching row, or `None` when the palette is closed.
+    fn palette_rows(&self) -> Option<(String, usize, Vec<PaletteRow>)> {
+        let picks = self.palette_picks();
+        let st = self.palette.as_ref()?;
+        let mode = st.p.mode();
+        let rows = picks.into_iter().map(|pick| match pick {
+            Pick::Pane(i) => {
+                let e = &st.entries[i];
+                let marker = if e.waiting { "●" } else { " " };
+                PaletteRow { marker, label: e.label.clone(), detail: e.detail.clone(), keys: String::new() }
+            }
+            Pick::Command(i) => {
+                let c = if mode == Mode::Shortcuts { &st.shortcuts[i] } else { &st.commands[i] };
+                PaletteRow { marker: "›", label: c.label.clone(), detail: String::new(), keys: c.keys.clone() }
+            }
+        });
+        Some((st.p.query.clone(), st.p.selected, rows.collect()))
     }
 }

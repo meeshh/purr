@@ -1,0 +1,215 @@
+//! The window's chrome: the powerline tab bar at the bottom and agent mode's two sidebar panels.
+
+use crate::agents::AgentState;
+use crate::bindings::Panel;
+use crate::config::{self, theme, theme::Rgb};
+use crate::glyphs::FontStyle;
+use crate::gpu::{Instance, TRIANGLE_LOWER_RIGHT, TRIANGLE_UPPER_LEFT};
+use crate::layout::Rect;
+use crate::pane::PaneId;
+
+use super::draw::{Painter, RowSpot, Text};
+use super::{OsWindow, SidebarHit, rgba};
+
+/// One row of a sidebar panel: its text, a short note on the right in its own colour, and whether it is the
+/// workspace, tab or session you are in.
+struct PanelRow {
+    hit: SidebarHit,
+    text: String,
+    note: &'static str,
+    note_color: Rgb,
+    current: bool,
+}
+
+impl OsWindow {
+    /// kitty's `tab_bar_style powerline` with `tab_powerline_style slanted`, at the bottom.
+    pub(super) fn draw_tab_bar(&mut self, p: &mut Painter) {
+        self.tab_hits.clear();
+        let h = self.tab_bar_height();
+        if h == 0.0 {
+            return;
+        }
+        let size = self.window.inner_size();
+        let cw = self.glyphs.metrics.cell_w;
+        let y = size.height as f32 - h;
+        let left = self.sidebar_width();
+        p.back.push(Instance::rect(Rect::new(left, y, size.width as f32 - left, h), rgba(theme::TAB_BAR_BG, config::BACKGROUND_OPACITY)));
+
+        let mut x = left;
+        for (i, label) in self.tab_labels().into_iter().enumerate() {
+            let is_active = self.ws().is_some_and(|ws| ws.active_tab == i);
+            let (fg, bg, style) = if is_active {
+                (theme::ACTIVE_TAB_FG, theme::ACTIVE_TAB_BG, FontStyle::Bold)
+            } else {
+                (theme::INACTIVE_TAB_FG, theme::INACTIVE_TAB_BG, FontStyle::Regular)
+            };
+            let cols = label.chars().count();
+            let text_w = (cols as f32 + 2.0) * cw;
+            let start = x;
+            // Slanted left edge, body, slanted right edge.
+            p.back.push(Instance::shape(TRIANGLE_LOWER_RIGHT, Rect::new(x, y, cw, h), rgba(bg, 1.0)));
+            x += cw;
+            p.back.push(Instance::rect(Rect::new(x, y, text_w, h), rgba(bg, 1.0)));
+            self.draw_text(p, &Text { at: [x + cw, y], text: &label, color: fg, style, max_cols: cols });
+            x += text_w;
+            p.back.push(Instance::shape(TRIANGLE_UPPER_LEFT, Rect::new(x, y, cw, h), rgba(bg, 1.0)));
+            x += cw;
+            self.tab_hits.push((Rect::new(start, y, x - start, h), i));
+            // Tabs overlap at their slants, like kitty's.
+            x -= cw * 0.5;
+        }
+    }
+
+    /// "1: title" for each tab of the active workspace, with a bell on background tabs that rang.
+    fn tab_labels(&self) -> Vec<String> {
+        let Some(ws) = self.ws() else { return Vec::new() };
+        let rang = |panes: &[PaneId]| panes.iter().any(|id| self.panes.get(id).is_some_and(|p| p.bell));
+        let labels = ws.tabs.iter().enumerate().map(|(i, tab)| {
+            let title = tab.active_pane().and_then(|id| self.panes.get(&id)).map_or("purr", |p| p.title.as_str());
+            let bell = if i != ws.active_tab && rang(&tab.panes) { "🔔 " } else { "" };
+            let label = format!("{bell}{}: {title}", i + 1);
+            if label.chars().count() > config::TAB_TITLE_MAX_CHARS {
+                label.chars().take(config::TAB_TITLE_MAX_CHARS - 1).collect::<String>() + "…"
+            } else {
+                label
+            }
+        });
+        labels.collect()
+    }
+
+    /// Agent mode's two sidebar panels, framed like panes (accent-coloured only when focused): workspaces on top, sessions below.
+    pub(super) fn sidebar_boxes(&self) -> [Rect; 2] {
+        let s = self.scale();
+        let m = config::WINDOW_MARGIN * s;
+        // Same height as the panes' area, so the tops and bottoms line up with their frames,
+        // and the same gap between the two panels as between two panes.
+        let w = self.sidebar_width();
+        let h = self.window.inner_size().height as f32 - self.tab_bar_height();
+        let split = (h / 2.0).round();
+        let top = Rect::new(m, m, w - 2.0 * m, split - 2.0 * m);
+        let bottom = Rect::new(m, split + m, w - 2.0 * m, h - split - 2.0 * m);
+        [top, bottom]
+    }
+
+    /// Agent mode's left column, two lazygit-style panels: [1] the window's workspaces with the
+    /// active one's tabs under it, and [2] the active workspace's sessions with their state.
+    pub(super) fn draw_sidebar(&mut self, p: &mut Painter) {
+        self.sidebar_hits.clear();
+        if !self.agent_mode {
+            return;
+        }
+        let rows = self.workspace_panel_rows();
+        self.draw_panel(p, Panel::Workspaces, rows);
+        let rows = self.session_panel_rows();
+        self.draw_panel(p, Panel::Sessions, rows);
+    }
+
+    fn workspace_panel_rows(&self) -> Vec<PanelRow> {
+        let waiting_in = |panes: &[PaneId]| panes.iter().any(|id| self.panes.get(id).is_some_and(|p| p.agent.state == AgentState::Waiting));
+        let dot = |waiting: bool| if waiting { ("●", config::AGENT_WAITING) } else { ("", theme::FOREGROUND) };
+        let row = |hit: SidebarHit| -> Option<PanelRow> {
+            let (text, (note, note_color), current) = match hit {
+                SidebarHit::Workspace(i) => {
+                    let ws = &self.workspaces[i];
+                    let branch = ws.branch.as_ref().map_or(String::new(), |b| format!(" ({b})"));
+                    (format!("{} {}{branch}", i + 1, ws.name), dot(ws.tabs.iter().any(|t| waiting_in(&t.panes))), i == self.active_ws)
+                }
+                SidebarHit::Tab(t) => {
+                    let ws = self.ws()?;
+                    let tab = &ws.tabs[t];
+                    let title = tab.active_pane().and_then(|id| self.panes.get(&id)).map_or("purr", |p| p.title.as_str());
+                    let corner = if t + 1 == ws.tabs.len() { "└" } else { "├" };
+                    (format!(" {corner} {}: {title}", t + 1), dot(waiting_in(&tab.panes)), t == ws.active_tab)
+                }
+                SidebarHit::Pane(_) => return None,
+            };
+            Some(PanelRow { hit, text, note, note_color, current })
+        };
+        self.workspace_rows().into_iter().filter_map(row).collect()
+    }
+
+    fn session_panel_rows(&self) -> Vec<PanelRow> {
+        let Some(ws) = self.ws() else { return Vec::new() };
+        let active = self.active_pane_id();
+        let panes = ws.tabs.iter().enumerate().flat_map(|(t, tab)| tab.panes.iter().map(move |id| (t, *id)));
+        panes
+            .filter_map(|(t, id)| {
+                let p = self.panes.get(&id)?;
+                let label = p.agent.kind.map_or_else(|| p.title.clone(), |k| k.label.to_string());
+                let (note, note_color) = match p.agent.state {
+                    AgentState::Shell => ("shell", theme::dim(theme::FOREGROUND)),
+                    AgentState::Working => ("working", config::AGENT_WORKING),
+                    AgentState::Waiting => ("waiting", config::AGENT_WAITING),
+                    AgentState::Done => ("done", config::AGENT_DONE),
+                };
+                Some(PanelRow {
+                    hit: SidebarHit::Pane(id),
+                    text: format!("{} {label}", t + 1),
+                    note,
+                    note_color,
+                    current: Some(id) == active,
+                })
+            })
+            .collect()
+    }
+
+    /// Draws one framed panel with its title as a header line inside the frame, then as many rows as fit,
+    /// scrolled to keep the keyboard cursor in view. Each row drawn is recorded in `sidebar_hits`.
+    fn draw_panel(&mut self, p: &mut Painter, panel: Panel, rows: Vec<PanelRow>) {
+        let (index, title) = if panel == Panel::Workspaces { (0, "[1] Workspaces") } else { (1, "[2] Sessions") };
+        let r = self.sidebar_boxes()[index];
+        let cursor = self.cursor[index];
+        let s = self.scale();
+        let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
+        let bw = config::BORDER_WIDTH_PX;
+        let pad = (config::WINDOW_PADDING * s).round();
+        // The accent colour only for the one place the keyboard is, like the panes' frames.
+        let focused = self.panel == panel;
+        let accent = if focused { theme::ACTIVE_BORDER } else { theme::INACTIVE_BORDER };
+        p.back.push(Instance::frame(r, config::FRAME_RADIUS * s, bw, rgba(accent, 1.0)));
+
+        let inset = bw + pad.max((cw * 0.75).round());
+        let x = r.x + inset;
+        let title_y = (r.y + bw + pad * 0.5).round();
+        let title_color = if focused { theme::ACTIVE_BORDER } else { theme::dim(theme::FOREGROUND) };
+        let max_cols = title.chars().count();
+        self.draw_text(p, &Text { at: [x, title_y], text: title, color: title_color, style: FontStyle::Bold, max_cols });
+        // A hairline under the title, then the rows.
+        let rule = Rect::new(x, title_y + ch + (ch * 0.2).round(), r.w - 2.0 * inset, 1.0);
+        p.back.push(Instance::rect(rule, rgba(theme::INACTIVE_BORDER, 0.6)));
+        let y0 = title_y + ch + (ch * 0.45).round();
+        let cols = ((r.w - 2.0 * inset) / cw).floor().max(4.0) as usize;
+        let fit = (((r.y + r.h - bw - pad * 0.5 - y0) / ch).floor().max(1.0)) as usize;
+        let first = if focused { cursor.saturating_sub(fit - 1) } else { 0 };
+        for (n, row) in rows.into_iter().enumerate().skip(first).take(fit) {
+            let y = (y0 + (n - first) as f32 * ch).round();
+            let selected = focused && n == cursor;
+            if selected {
+                let bar = Rect::new(r.x + bw + 2.0, y, r.w - 2.0 * bw - 4.0, ch);
+                p.back.push(Instance::rect(bar, rgba(theme::ACTIVE_TAB_BG, 1.0)));
+            }
+            self.draw_panel_row(p, &row, &RowSpot { at: [x, y], cols, selected });
+            self.sidebar_hits.push((Rect::new(r.x, y, r.w, ch), row.hit));
+        }
+    }
+
+    /// One row's text, and its note against the right edge.
+    fn draw_panel_row(&mut self, p: &mut Painter, row: &PanelRow, spot: &RowSpot) {
+        let RowSpot { at, cols, selected } = *spot;
+        let (color, style) = if selected {
+            (theme::ACTIVE_TAB_FG, FontStyle::Bold)
+        } else if row.current {
+            (theme::ACTIVE_TAB_BG, FontStyle::Bold)
+        } else {
+            (theme::FOREGROUND, FontStyle::Regular)
+        };
+        let note_cols = row.note.chars().count();
+        let max_cols = if note_cols > 0 { cols.saturating_sub(note_cols + 1) } else { cols };
+        self.draw_text(p, &Text { at, text: &row.text, color, style, max_cols });
+        if note_cols > 0 {
+            let color = if selected { theme::ACTIVE_TAB_FG } else { row.note_color };
+            let at = [at[0] + (cols - note_cols) as f32 * self.glyphs.metrics.cell_w, at[1]];
+            self.draw_text(p, &Text { at, text: row.note, color, style: FontStyle::Regular, max_cols: note_cols });
+        }
+    }
+}

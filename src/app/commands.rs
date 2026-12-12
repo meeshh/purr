@@ -1,0 +1,247 @@
+//! What the app does for menu items, palette commands, window requests, the control socket and agent alerts.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use winit::event_loop::ActiveEventLoop;
+use winit::window::WindowId;
+
+use crate::agents::{AgentState, Signal};
+use crate::ipc::Command;
+use crate::palette::PaletteAction;
+use crate::pane::PaneId;
+use crate::window::{Alert, AppRequest, OsWindow};
+use crate::{agents, bindings, config, macos, menu, palette};
+
+use super::App;
+
+impl App {
+    /// Runs a menu bar item in the focused window (or any window, if none has focus).
+    pub(super) fn menu_command(&mut self, event_loop: &ActiveEventLoop, tag: usize) {
+        let Some(command) = self.menu.as_ref().and_then(|m| m.commands.get(tag)).cloned() else { return };
+        let target = self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id).or_else(|| self.windows.keys().next().copied());
+        match command {
+            menu::MenuCommand::Website => macos::open_url(menu::WEBSITE),
+            menu::MenuCommand::Toggle(setting) => match setting {
+                menu::Setting::AgentMode => self.set_agent_mode(!self.agent_mode),
+                menu::Setting::AgentDefault => {
+                    self.state.agent_default = !self.state.agent_default;
+                    self.settings_changed();
+                }
+                menu::Setting::Sound => {
+                    self.state.sound = !self.state.sound;
+                    self.settings_changed();
+                }
+                menu::Setting::Banner => {
+                    self.state.banner = !self.state.banner;
+                    self.settings_changed();
+                }
+            },
+            // With every window closed, only a new one makes sense.
+            menu::MenuCommand::Action(bindings::Action::NewOsWindow) if target.is_none() => self.open_window(event_loop, None, None),
+            menu::MenuCommand::Action(bindings::Action::Quit) if target.is_none() => event_loop.exit(),
+            command => {
+                let Some(id) = target else { return };
+                match command {
+                    menu::MenuCommand::Action(action) => {
+                        let request = self.windows.get_mut(&id).and_then(|w| w.run_action(action, &mut self.spawner, &mut self.clipboard));
+                        if let Some(request) = request {
+                            self.handle_request(event_loop, id, request);
+                        }
+                    }
+                    menu::MenuCommand::Palette(action) => self.apply_palette_action(event_loop, id, action),
+                    menu::MenuCommand::Shortcuts => {
+                        self.handle_request(event_loop, id, AppRequest::OpenPalette);
+                        if let Some(w) = self.windows.get_mut(&id) {
+                            w.set_palette_query("?");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    pub(super) fn palette_actions(&mut self) -> Vec<palette::Command> {
+        let parked: Vec<(u64, String)> = if self.agent_mode {
+            self.sync_state();
+            self.state.workspaces.iter().filter(|w| w.window.is_none()).map(|w| (w.id, w.name.clone())).collect()
+        } else {
+            Vec::new()
+        };
+        palette::actions(self.agent_mode, &self.state, &parked)
+    }
+
+    pub(super) fn apply_palette_action(&mut self, event_loop: &ActiveEventLoop, id: WindowId, action: PaletteAction) {
+        match action {
+            PaletteAction::Window(action) => {
+                let request = self.windows.get_mut(&id).and_then(|w| w.run_action(action, &mut self.spawner, &mut self.clipboard));
+                if let Some(request) = request {
+                    self.handle_request(event_loop, id, request);
+                }
+                return;
+            }
+            // The window shows the shortcut list itself.
+            PaletteAction::ShowShortcuts => return,
+            PaletteAction::NewWorkspace => {
+                if let Some(w) = self.windows.get_mut(&id) {
+                    let root = w.active_cwd().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("/"));
+                    let name = root.file_name().map_or_else(|| String::from("workspace"), |n| n.to_string_lossy().into_owned());
+                    w.new_workspace(&mut self.spawner, name, root);
+                }
+            }
+            PaletteAction::CloseWorkspace => {
+                if let Some(w) = self.windows.get_mut(&id) {
+                    w.close_workspace();
+                }
+            }
+            PaletteAction::ToggleAgentMode => self.set_agent_mode(!self.agent_mode),
+            PaletteAction::AgentDefault(on) => {
+                self.state.agent_default = on;
+                self.settings_changed();
+            }
+            PaletteAction::Sound(on) => {
+                self.state.sound = on;
+                self.settings_changed();
+            }
+            PaletteAction::Banner(on) => {
+                self.state.banner = on;
+                self.settings_changed();
+            }
+            PaletteAction::Reopen(ws) => {
+                if !self.agent_mode {
+                    return;
+                }
+                let Some(pos) = self.state.workspaces.iter().position(|w| w.id == ws) else { return };
+                let saved = self.state.workspaces.remove(pos);
+                if let Some(w) = self.windows.get_mut(&id)
+                    && !w.add_saved(&mut self.spawner, &saved)
+                {
+                    self.state.workspaces.push(saved);
+                }
+            }
+        }
+        if self.agent_mode {
+            self.saver.mark(Instant::now());
+        }
+    }
+
+    pub(super) fn handle_request(&mut self, event_loop: &ActiveEventLoop, id: WindowId, request: AppRequest) {
+        match request {
+            AppRequest::NewOsWindow(cwd) => self.open_window(event_loop, cwd, None),
+            AppRequest::CloseOsWindow => self.close_window(event_loop, id),
+            AppRequest::Quit => {
+                if self.agent_mode {
+                    self.save_now();
+                }
+                event_loop.exit();
+            }
+            AppRequest::OpenPalette => {
+                let entries: Vec<_> = self.windows.values().flat_map(OsWindow::palette_entries).collect();
+                let actions = self.palette_actions();
+                if let Some(w) = self.windows.get_mut(&id) {
+                    w.open_palette(entries, actions);
+                }
+            }
+            AppRequest::Jump(pane) => self.jump(pane),
+            AppRequest::Palette(action) => self.apply_palette_action(event_loop, id, action),
+            AppRequest::ToggleAgentMode => self.set_agent_mode(!self.agent_mode),
+            AppRequest::Changed => {
+                if self.agent_mode {
+                    self.saver.mark(Instant::now());
+                }
+            }
+        }
+        self.collect_closed();
+    }
+
+    /// Brings the window holding `pane` forward with the pane focused.
+    pub(super) fn jump(&mut self, pane: PaneId) {
+        if let Some(w) = self.window_of(pane) {
+            w.window.set_minimized(false);
+            w.window.focus_window();
+            w.jump_to(pane);
+            w.window.request_redraw();
+        }
+    }
+
+    /// A command from the `purr` CLI or an agent's hook; the reply goes back over the socket.
+    pub(super) fn control(&mut self, command: Command) -> String {
+        let ok = String::from("ok");
+        match command {
+            Command::Agent(on) => {
+                self.set_agent_mode(on);
+                ok
+            }
+            Command::AgentDefault(on) => {
+                self.state.agent_default = on;
+                self.settings_changed();
+                ok
+            }
+            Command::Sound(on) => {
+                self.state.sound = on;
+                self.settings_changed();
+                ok
+            }
+            Command::Banner(on) => {
+                self.state.banner = on;
+                self.settings_changed();
+                ok
+            }
+            Command::NewWorkspace { name, dir, from_pane } => {
+                if !self.agent_mode {
+                    return String::from("error\tagent mode is off: run `purr agent on`");
+                }
+                let target = from_pane.and_then(|p| self.windows.iter().find(|(_, w)| w.has_pane(p)).map(|(id, _)| *id));
+                let target = target
+                    .or_else(|| self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id))
+                    .or_else(|| self.windows.keys().next().copied());
+                let Some(w) = target.and_then(|id| self.windows.get_mut(&id)) else { return String::from("error\tno window") };
+                let name = if name.is_empty() {
+                    dir.file_name().map_or_else(|| String::from("workspace"), |n| n.to_string_lossy().into_owned())
+                } else {
+                    name
+                };
+                if w.new_workspace(&mut self.spawner, name, dir) {
+                    self.saver.mark(Instant::now());
+                    ok
+                } else {
+                    String::from("error\tcould not start a shell")
+                }
+            }
+            Command::Hook { pane, agent, event, session } => {
+                let Some(w) = self.window_of(pane) else { return String::from("error\tno such pane") };
+                if let Some(p) = w.pane_mut(pane) {
+                    if p.agent.kind.is_none() {
+                        p.agent.kind = agents::by_key(&agent);
+                    }
+                    p.agent.on(Signal::Hook(event, session), Instant::now());
+                }
+                w.window.request_redraw();
+                if self.agent_mode {
+                    self.saver.mark(Instant::now());
+                }
+                ok
+            }
+        }
+    }
+
+    /// Plays and shows what `tick` collected, unless muted. The banner's title is
+    /// purr's own (agent and workspace); the pane's title, which any program can set,
+    /// only appears in the body, so it can't pose as a system message.
+    pub(super) fn alert(&self, alert: &Alert) {
+        let (sound, status) = match alert.state {
+            AgentState::Waiting => ("Glass", "Waiting for you"),
+            AgentState::Done => ("Pop", "Finished"),
+            _ => return,
+        };
+        if self.state.sound {
+            macos::play_sound(sound);
+        }
+        if self.state.banner {
+            let title: String = alert.title.chars().filter(|c| !c.is_control()).take(config::TAB_TITLE_MAX_CHARS).collect();
+            let body = if title.trim().is_empty() { status.to_string() } else { format!("{status}: {title}") };
+            macos::notify(&alert.source, &body, alert.pane);
+        }
+    }
+}

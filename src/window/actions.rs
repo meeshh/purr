@@ -15,36 +15,54 @@ use crate::layout::Layout;
 use super::{AppRequest, Clipboard, OsWindow, Spawner};
 
 impl OsWindow {
+    /// Does what `action` asks. Returns what the app has to do in turn: open or close an OS window, quit, open
+    /// the palette, or save state after a change to the window's workspaces, tabs or panes.
     pub(super) fn perform(&mut self, action: Action, spawner: &mut Spawner, clipboard: &mut Clipboard) -> Option<AppRequest> {
         use Action::*;
-        let structural = !matches!(
-            action,
-            SendText(_)
-                | Copy
-                | Paste
-                | FontBigger
-                | FontSmaller
-                | FontReset
-                | ScrollLineUp
-                | ScrollLineDown
-                | ScrollPageUp
-                | ScrollPageDown
-                | ScrollTop
-                | ScrollBottom
-                | ClearToCursor
-                | ToggleFullscreen
-                | Minimize
-                | Hide
-                | TogglePalette
-                | FocusWorkspace(_)
-                | NextWorkspace
-                | PrevWorkspace
-                | FocusPanel(_)
-        );
+        let request = match action {
+            NewOsWindow => Some(AppRequest::NewOsWindow(self.active_cwd())),
+            CloseOsWindow => Some(AppRequest::CloseOsWindow),
+            Quit => Some(AppRequest::Quit),
+            ToggleAgentMode => Some(AppRequest::ToggleAgentMode),
+            TogglePalette => self.palette.take().is_none().then_some(AppRequest::OpenPalette),
+            Copy | Paste => {
+                self.use_clipboard(action, clipboard);
+                None
+            }
+            _ if changes_structure(action) => {
+                self.arrange(action, spawner);
+                Some(AppRequest::Changed)
+            }
+            _ => {
+                self.adjust_view(action);
+                None
+            }
+        };
+        self.window.request_redraw();
+        request
+    }
+
+    fn use_clipboard(&mut self, action: Action, clipboard: &mut Clipboard) {
+        if action == Action::Copy {
+            if let Some(text) = self.active_pane().and_then(|p| p.term.lock().selection_to_string()) {
+                clipboard.set(text);
+            }
+            return;
+        }
+        if let (Some(text), Some(pane)) = (clipboard.get(), self.active_pane()) {
+            let mode = *pane.term.lock().mode();
+            if !input::paste_runs_commands(&text, mode) || confirm_paste(&text) {
+                pane.write(input::paste_bytes(&text, mode));
+                self.scroll(Scroll::Bottom);
+            }
+        }
+    }
+
+    /// Opens, closes, moves and focuses panes and tabs, and changes layouts.
+    fn arrange(&mut self, action: Action, spawner: &mut Spawner) {
+        use Action::*;
         match action {
-            SendText(bytes) => self.write_to_active(bytes),
             NewWindow => self.new_pane(spawner, self.active_cwd()),
-            NewOsWindow => return Some(AppRequest::NewOsWindow(self.active_cwd())),
             CloseWindow => {
                 if let Some(id) = self.active_pane_id() {
                     self.remove_pane(id);
@@ -54,45 +72,41 @@ impl OsWindow {
             PrevWindow => self.cycle_pane(-1),
             MoveWindowForward => self.move_pane(1),
             MoveWindowBackward => self.move_pane(-1),
-            MoveWindowToTop => {
-                if let Some(tab) = self.tab_mut()
-                    && tab.active > 0
-                {
-                    let id = tab.panes.remove(tab.active);
-                    tab.panes.insert(0, id);
-                    tab.active = 0;
-                    self.relayout();
-                }
-            }
+            MoveWindowToTop => self.move_pane_to_top(),
             FocusWindow(i) => self.focus_pane(i),
             NewTab => self.new_tab(spawner, self.active_cwd()),
             CloseTab => self.close_tab(),
             NextTab => self.focus_tab((self.active_tab() + 1) % self.tab_count().max(1)),
             PrevTab => self.focus_tab((self.active_tab() + self.tab_count().max(1) - 1) % self.tab_count().max(1)),
+            FocusTab(i) => self.focus_tab(i),
             MoveTabForward => self.move_tab(1),
             MoveTabBackward => self.move_tab(-1),
-            CloseOsWindow => return Some(AppRequest::CloseOsWindow),
-            Quit => return Some(AppRequest::Quit),
             NextLayout | GotoLayout(_) => {
                 if let Some(tab) = self.tab_mut() {
                     tab.layout = if let GotoLayout(l) = action { l } else { tab.layout.next() };
                     self.relayout();
                 }
             }
-            Copy => {
-                if let Some(text) = self.active_pane().and_then(|p| p.term.lock().selection_to_string()) {
-                    clipboard.set(text);
-                }
-            }
-            Paste => {
-                if let (Some(text), Some(pane)) = (clipboard.get(), self.active_pane()) {
-                    let mode = *pane.term.lock().mode();
-                    if !input::paste_runs_commands(&text, mode) || confirm_paste(&text) {
-                        pane.write(input::paste_bytes(&text, mode));
-                        self.scroll(Scroll::Bottom);
-                    }
-                }
-            }
+            _ => {}
+        }
+    }
+
+    fn move_pane_to_top(&mut self) {
+        if let Some(tab) = self.tab_mut()
+            && tab.active > 0
+        {
+            let id = tab.panes.remove(tab.active);
+            tab.panes.insert(0, id);
+            tab.active = 0;
+            self.relayout();
+        }
+    }
+
+    /// Everything that changes what you see but nothing worth saving: fonts, scrolling, focus and the window.
+    fn adjust_view(&mut self, action: Action) {
+        use Action::*;
+        match action {
+            SendText(bytes) => self.write_to_active(bytes),
             FontBigger => self.set_font_size(self.font_size + config::FONT_SIZE_STEP),
             FontSmaller => self.set_font_size(self.font_size - config::FONT_SIZE_STEP),
             FontReset => self.set_font_size(config::FONT_SIZE),
@@ -115,21 +129,12 @@ impl OsWindow {
             }
             Minimize => self.window.set_minimized(true),
             Hide => crate::macos::hide_app(),
-            TogglePalette => {
-                if self.palette.take().is_none() {
-                    return Some(AppRequest::OpenPalette);
-                }
-            }
-            ToggleAgentMode => return Some(AppRequest::ToggleAgentMode),
             FocusWorkspace(i) if self.agent_mode => self.focus_workspace(i),
             NextWorkspace if self.agent_mode => self.cycle_workspace(1),
             PrevWorkspace if self.agent_mode => self.cycle_workspace(-1),
-            FocusWorkspace(_) | NextWorkspace | PrevWorkspace => {}
-            FocusTab(i) => self.focus_tab(i),
             FocusPanel(p) => self.focus_panel(p),
+            _ => {}
         }
-        self.window.request_redraw();
-        structural.then_some(AppRequest::Changed)
     }
 
     /// Debug builds only: `PURR_DEMO="new_window,new_tab,..."` replays actions at
@@ -211,4 +216,29 @@ fn confirm_paste(text: &str) -> bool {
     let message = if lines == 1 { "Paste and run 1 line?".to_string() } else { format!("Paste and run {lines} lines?") };
     let detail = format!("The program in this pane didn't ask for bracketed paste, so each line break runs a command.\n\n{preview}");
     crate::macos::ask(&message, &detail, "Paste")
+}
+
+/// Whether `action` changes the window's tabs, panes or layouts, so the saved state needs writing.
+fn changes_structure(action: Action) -> bool {
+    use Action::*;
+    matches!(
+        action,
+        NewWindow
+            | CloseWindow
+            | NextWindow
+            | PrevWindow
+            | MoveWindowForward
+            | MoveWindowBackward
+            | MoveWindowToTop
+            | FocusWindow(_)
+            | NewTab
+            | CloseTab
+            | NextTab
+            | PrevTab
+            | FocusTab(_)
+            | MoveTabForward
+            | MoveTabBackward
+            | NextLayout
+            | GotoLayout(_)
+    )
 }

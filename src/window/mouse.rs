@@ -8,11 +8,10 @@ use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::TermMode;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta};
-use winit::keyboard::ModifiersState;
 
 use crate::bindings::Panel;
 use crate::config::{self};
-use crate::input;
+use crate::input::{self, MouseReport};
 use crate::pane::{Pane, PaneId};
 
 use super::{OsWindow, PaneGeometry};
@@ -45,7 +44,8 @@ impl OsWindow {
         if let Some(held) = self.mouse.reporting {
             if mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) {
                 drop(term);
-                pane.write(mouse_report(input::MouseButton::Moved, true, col, line, self.modifiers, Some(held), mode));
+                let report = MouseReport { button: input::MouseButton::Moved, pressed: true, col, line, held: Some(held) };
+                pane.write(report.encode(self.modifiers, mode));
             }
             return;
         }
@@ -92,7 +92,7 @@ impl OsWindow {
 
         // Programs that track the mouse get the clicks; shift forces selection.
         if mode.intersects(TermMode::MOUSE_MODE) && !self.modifiers.shift_key() {
-            pane.write(mouse_report(btn, pressed, col, line, self.modifiers, None, mode));
+            pane.write(MouseReport { button: btn, pressed, col, line, held: None }.encode(self.modifiers, mode));
             self.mouse.reporting = pressed.then_some(btn);
             return;
         }
@@ -164,8 +164,9 @@ impl OsWindow {
         if mode.intersects(TermMode::MOUSE_MODE) && !self.modifiers.shift_key() {
             drop(term);
             let btn = if lines > 0 { input::MouseButton::WheelUp } else { input::MouseButton::WheelDown };
+            let report = MouseReport { button: btn, pressed: true, col, line, held: None }.encode(self.modifiers, mode);
             for _ in 0..lines.unsigned_abs() {
-                pane.write(mouse_report(btn, true, col, line, self.modifiers, None, mode));
+                pane.write(report.clone());
             }
         } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) && !self.modifiers.shift_key() {
             drop(term);
@@ -176,21 +177,5 @@ impl OsWindow {
             term.scroll_display(Scroll::Delta(lines));
             self.window.request_redraw();
         }
-    }
-}
-
-fn mouse_report(
-    btn: input::MouseButton,
-    pressed: bool,
-    col: usize,
-    line: usize,
-    mods: ModifiersState,
-    held: Option<input::MouseButton>,
-    mode: TermMode,
-) -> Vec<u8> {
-    if mode.contains(TermMode::SGR_MOUSE) {
-        input::sgr_mouse(btn, pressed, col, line, mods, held)
-    } else {
-        input::legacy_mouse(btn, pressed, col, line, held)
     }
 }

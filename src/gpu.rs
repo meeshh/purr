@@ -7,6 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use winit::window::Window;
 
 use crate::glyphs::ATLAS_SIZE;
+use crate::layout::Rect;
 
 pub const RECT: u32 = 0;
 pub const MASK: u32 = 1;
@@ -30,20 +31,24 @@ pub struct Instance {
 }
 
 impl Instance {
-    pub fn rect(x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) -> Self {
-        Self { rect: [x, y, w, h], uv: [0.0; 4], color, kind: RECT, _pad: [0; 3] }
+    /// A solid rectangle.
+    pub fn rect(r: Rect, color: [f32; 4]) -> Self {
+        Self::shape(RECT, r, color)
     }
 
-    pub fn shape(kind: u32, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) -> Self {
-        Self { rect: [x, y, w, h], uv: [0.0; 4], color, kind, _pad: [0; 3] }
+    /// One of the shapes the shader draws itself, such as a tab edge or the logo.
+    pub fn shape(kind: u32, r: Rect, color: [f32; 4]) -> Self {
+        Self { rect: [r.x, r.y, r.w, r.h], uv: [0.0; 4], color, kind, _pad: [0; 3] }
     }
 
-    pub fn frame(x: f32, y: f32, w: f32, h: f32, radius: f32, thickness: f32, color: [f32; 4]) -> Self {
-        Self { rect: [x, y, w, h], uv: [radius, thickness, 0.0, 0.0], color, kind: FRAME, _pad: [0; 3] }
+    /// A rounded rectangle's outline.
+    pub fn frame(r: Rect, radius: f32, thickness: f32, color: [f32; 4]) -> Self {
+        Self { uv: [radius, thickness, 0.0, 0.0], ..Self::shape(FRAME, r, color) }
     }
 
-    pub fn glyph(x: f32, y: f32, uv: [f32; 4], color: [f32; 4], colored: bool) -> Self {
-        Self { rect: [x, y, uv[2], uv[3]], uv, color, kind: if colored { COLOR } else { MASK }, _pad: [0; 3] }
+    /// A glyph from the atlas with its top-left corner at `at`; colour glyphs (emoji) ignore `color`.
+    pub fn glyph(at: [f32; 2], uv: [f32; 4], color: [f32; 4], colored: bool) -> Self {
+        Self { rect: [at[0], at[1], uv[2], uv[3]], uv, color, kind: if colored { COLOR } else { MASK }, _pad: [0; 3] }
     }
 }
 
@@ -93,6 +98,13 @@ impl Gpu {
         let caps = surface.get_capabilities(&adapter);
         let format = caps.formats.iter().copied().find(|f| !f.has_srgb_suffix()).unwrap_or(caps.formats[0]);
 
+        let (pipeline, bind_layout) = Self::pipeline(&device, format);
+        (Gpu { instance, adapter, device, queue, pipeline, bind_layout, format }, surface)
+    }
+
+    /// The one pipeline: instanced quads whose shape the shader picks from `Instance::kind`, blended as
+    /// premultiplied alpha, with the screen size and glyph atlas bound.
+    fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("purr shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
@@ -156,9 +168,14 @@ impl Gpu {
             multiview_mask: None,
             cache: None,
         });
-
-        (Gpu { instance, adapter, device, queue, pipeline, bind_layout, format }, surface)
+        (pipeline, bind_layout)
     }
+}
+
+/// A frame copied out of the GPU, `row` bytes per line (padded to wgpu's alignment).
+struct Readback {
+    buffer: wgpu::Buffer,
+    row: u32,
 }
 
 /// One OS window's surface, atlas and buffers.
@@ -238,7 +255,9 @@ impl Canvas {
         self.surface.configure(&gpu.device, &self.config);
     }
 
-    pub fn render(&mut self, gpu: &Gpu, clear: [f32; 4], instances: &[Instance], snapshot: Option<&std::path::Path>) {
+    /// Draws `instances` over `clear`. With `PURR_SNAPSHOT=file.bmp` set, also saves the frame there.
+    pub fn render(&mut self, gpu: &Gpu, clear: [f32; 4], instances: &[Instance]) {
+        let snapshot = std::env::var_os("PURR_SNAPSHOT").map(std::path::PathBuf::from);
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
@@ -287,16 +306,16 @@ impl Canvas {
                 pass.draw(0..6, 0..instances.len() as u32);
             }
         }
-        let readback = snapshot.map(|_| self.copy_out(gpu, &mut encoder, &frame.texture));
+        let readback = snapshot.as_ref().map(|_| self.copy_out(gpu, &mut encoder, &frame.texture));
         gpu.queue.submit([encoder.finish()]);
-        if let (Some(path), Some((buffer, row))) = (snapshot, readback) {
-            self.save_bmp(gpu, &buffer, row, path);
+        if let (Some(path), Some(readback)) = (snapshot, readback) {
+            self.save_bmp(gpu, &readback, &path);
         }
         gpu.queue.present(frame);
     }
 
     /// Debugging aid (`PURR_SNAPSHOT=file.bmp`): copies the frame out for saving.
-    fn copy_out(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture) -> (wgpu::Buffer, u32) {
+    fn copy_out(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture) -> Readback {
         let row = (self.config.width * 4).div_ceil(256) * 256;
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("snapshot"),
@@ -312,11 +331,12 @@ impl Canvas {
             },
             wgpu::Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 },
         );
-        (buffer, row)
+        Readback { buffer, row }
     }
 
-    fn save_bmp(&self, gpu: &Gpu, buffer: &wgpu::Buffer, row: u32, path: &std::path::Path) {
-        let slice = buffer.slice(..);
+    fn save_bmp(&self, gpu: &Gpu, readback: &Readback, path: &std::path::Path) {
+        let row = readback.row;
+        let slice = readback.buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         let Ok(data) = slice.get_mapped_range() else { return };

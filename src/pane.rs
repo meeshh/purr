@@ -34,10 +34,17 @@ pub enum UserEvent {
     Menu(usize),
 }
 
+/// Sends one pane's terminal events to the app's event loop.
 #[derive(Clone)]
 pub struct EventProxy {
     proxy: EventLoopProxy<UserEvent>,
     pane: PaneId,
+}
+
+impl EventProxy {
+    pub fn new(proxy: EventLoopProxy<UserEvent>, pane: PaneId) -> Self {
+        Self { proxy, pane }
+    }
 }
 
 impl EventListener for EventProxy {
@@ -80,56 +87,67 @@ enum ScanState {
     Osc,
 }
 
+/// What the start of an OSC body says about it.
+#[derive(PartialEq)]
+enum OscKind {
+    Notification,
+    Undecided,
+    Other,
+}
+
+impl OscKind {
+    /// OSC 9 is a notification unless it is OSC 9;4, a progress report; OSC 777 must say `notify`.
+    fn of(body: &[u8]) -> Self {
+        const PROGRESS: &[u8] = b"9;4;";
+        const NOTIFY: &[u8] = b"777;notify";
+        if body.starts_with(PROGRESS) {
+            Self::Other
+        } else if body.starts_with(b"9;") {
+            if PROGRESS.starts_with(body) { Self::Undecided } else { Self::Notification }
+        } else if body == NOTIFY {
+            Self::Notification
+        } else if NOTIFY.starts_with(body) || b"9;".starts_with(body) {
+            Self::Undecided
+        } else {
+            Self::Other
+        }
+    }
+}
+
 impl OscScanner {
     /// Number of notification sequences that started in `bytes`.
     fn feed(&mut self, bytes: &[u8]) -> usize {
-        const PROGRESS: &[u8] = b"9;4;";
-        const NOTIFY: &[u8] = b"777;notify";
-        let mut found = 0;
-        for &b in bytes {
-            match self.state {
-                ScanState::Ground => {
-                    if b == 0x1b {
-                        self.state = ScanState::Esc;
-                    }
-                }
-                ScanState::Esc => match b {
-                    b']' => {
-                        self.state = ScanState::Osc;
-                        self.len = 0;
-                    }
-                    0x1b => {}
-                    _ => self.state = ScanState::Ground,
-                },
-                ScanState::Osc => {
-                    if b == 0x1b {
-                        self.state = ScanState::Esc;
-                        continue;
-                    }
-                    if b == 0x07 || self.len == self.buf.len() {
-                        self.state = ScanState::Ground;
-                        continue;
-                    }
-                    self.buf[self.len] = b;
-                    self.len += 1;
-                    let p = &self.buf[..self.len];
-                    if p.starts_with(PROGRESS) {
-                        self.state = ScanState::Ground;
-                    } else if p.starts_with(b"9;") {
-                        if !PROGRESS.starts_with(p) {
-                            found += 1;
-                            self.state = ScanState::Ground;
-                        }
-                    } else if p == NOTIFY {
-                        found += 1;
-                        self.state = ScanState::Ground;
-                    } else if !NOTIFY.starts_with(p) && !b"9;".starts_with(p) {
-                        self.state = ScanState::Ground;
-                    }
-                }
+        bytes.iter().filter(|&&b| self.step(b)).count()
+    }
+
+    /// Advances by one byte. Returns true when that byte shows a notification has started.
+    fn step(&mut self, b: u8) -> bool {
+        match (self.state, b) {
+            (_, 0x1b) => self.state = ScanState::Esc,
+            (ScanState::Esc, b']') => {
+                self.state = ScanState::Osc;
+                self.len = 0;
+            }
+            (ScanState::Ground | ScanState::Esc, _) => self.state = ScanState::Ground,
+            (ScanState::Osc, _) => return self.osc_byte(b),
+        }
+        false
+    }
+
+    fn osc_byte(&mut self, b: u8) -> bool {
+        if b == 0x07 || self.len == self.buf.len() {
+            self.state = ScanState::Ground;
+            return false;
+        }
+        self.buf[self.len] = b;
+        self.len += 1;
+        match OscKind::of(&self.buf[..self.len]) {
+            OscKind::Undecided => false,
+            kind => {
+                self.state = ScanState::Ground;
+                kind == OscKind::Notification
             }
         }
-        found
     }
 }
 
@@ -210,14 +228,9 @@ pub struct Pane {
 }
 
 impl Pane {
-    pub fn spawn(
-        id: PaneId,
-        proxy: EventLoopProxy<UserEvent>,
-        size: WindowSize,
-        cwd: Option<PathBuf>,
-        env: HashMap<String, String>,
-    ) -> std::io::Result<Pane> {
-        let listener = EventProxy { proxy: proxy.clone(), pane: id };
+    /// Starts the user's shell for the pane that `listener` reports for.
+    pub fn spawn(listener: EventProxy, size: WindowSize, cwd: Option<PathBuf>, env: HashMap<String, String>) -> std::io::Result<Pane> {
+        let id = listener.pane;
         let config = Config { scrolling_history: SCROLLBACK_LINES, ..Config::default() };
         let grid = GridSize { cols: size.num_cols as usize, lines: size.num_lines as usize };
         let term = Arc::new(FairMutex::new(Term::new(config, &grid, listener.clone())));
@@ -228,7 +241,7 @@ impl Pane {
         let pty = tty::new(&options, size, id)?;
         let master_fd = pty.file().as_raw_fd();
         let shell_pid = pty.child().id();
-        let reader = TapReader { file: pty.file().try_clone()?, scanner: OscScanner::default(), proxy, pane: id };
+        let reader = TapReader { file: pty.file().try_clone()?, scanner: OscScanner::default(), proxy: listener.proxy.clone(), pane: id };
         let pty = TapPty { inner: pty, reader };
 
         let event_loop = EventLoop::new(term.clone(), listener, pty, false, false)?;

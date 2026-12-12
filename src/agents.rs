@@ -295,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn heuristic_transitions() {
+    fn quiet_output_means_done() {
         let t0 = Instant::now();
         let mut t = Tracker::new(t0);
         assert!(t.on(Signal::Foreground(Foreground::Agent(claude())), t0));
@@ -306,6 +306,13 @@ mod tests {
         assert_eq!(t.state, AgentState::Done);
         assert!(t.on(Signal::Output, t0 + Duration::from_secs(4)));
         assert_eq!(t.state, AgentState::Working);
+    }
+
+    #[test]
+    fn bell_waits_and_input_resumes() {
+        let t0 = Instant::now();
+        let mut t = Tracker::new(t0);
+        t.on(Signal::Foreground(Foreground::Agent(claude())), t0);
         assert!(t.on(Signal::Bell, t0 + Duration::from_secs(5)));
         assert_eq!(t.state, AgentState::Waiting);
         assert!(t.on(Signal::Input, t0 + Duration::from_secs(6)));

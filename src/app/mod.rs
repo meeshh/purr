@@ -1,0 +1,201 @@
+//! The application: its OS windows, saved state, settings and menu bar.
+
+mod commands;
+mod events;
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
+use winit::window::WindowId;
+
+use crate::gpu::Gpu;
+use crate::pane::{PaneId, UserEvent};
+use crate::state::{Saver, State};
+use crate::window::{Clipboard, OsWindow, Spawner};
+use crate::{macos, menu, state, window};
+
+/// How often agent mode wakes up to look at the panes.
+const TICK: Duration = Duration::from_millis(500);
+/// Even if nothing else changed, agent mode saves its workspaces this often (cwds drift).
+const PERIODIC_SAVE: Duration = Duration::from_secs(30);
+
+pub struct App {
+    gpu: Option<Gpu>,
+    windows: HashMap<WindowId, OsWindow>,
+    spawner: Spawner,
+    clipboard: Clipboard,
+    state: State,
+    saver: Saver,
+    agent_mode: bool,
+    socket: PathBuf,
+    next_slot: u32,
+    last_periodic: Instant,
+    /// The menu bar's commands by tag, and which tags show a setting's checkmark.
+    menu: Option<menu::Built>,
+}
+
+impl App {
+    pub fn new(proxy: EventLoopProxy<UserEvent>, socket: PathBuf) -> Self {
+        let state = state::load();
+        let spawner = Spawner { proxy, next_id: 0, socket: socket.clone(), next_workspace: state.next_workspace_id.max(1) };
+        App {
+            gpu: None,
+            windows: HashMap::new(),
+            spawner,
+            clipboard: Clipboard::new(),
+            agent_mode: state.agent_default,
+            state,
+            saver: Saver::default(),
+            socket,
+            next_slot: 0,
+            last_periodic: Instant::now(),
+            menu: None,
+        }
+    }
+
+    /// Opens a window: with `saved` workspaces restored into it, or a fresh one.
+    fn open_window(&mut self, event_loop: &ActiveEventLoop, cwd: Option<PathBuf>, saved: Option<(u32, &[state::SavedWorkspace])>) {
+        let Some(window) = window::create(event_loop) else { return };
+        let surface = if let Some(gpu) = &self.gpu {
+            gpu.instance.create_surface(window.clone()).expect("create surface")
+        } else {
+            let (gpu, surface) = Gpu::new(window.clone());
+            self.gpu = Some(gpu);
+            surface
+        };
+        let gpu = self.gpu.as_ref().expect("gpu");
+        let blank = OsWindow::new(window, gpu, surface);
+        let made = match saved {
+            Some((_, list)) => blank.with_saved(&mut self.spawner, list),
+            None => blank.with_shell(&mut self.spawner, cwd),
+        };
+        match made {
+            Some(mut w) => {
+                w.slot = match saved {
+                    Some((slot, _)) => slot,
+                    None => self.next_slot,
+                };
+                self.next_slot = self.next_slot.max(w.slot + 1);
+                w.set_agent_mode(self.agent_mode);
+                #[cfg(debug_assertions)]
+                if saved.is_none() {
+                    w.demo(&mut self.spawner, &mut self.clipboard);
+                }
+                w.relayout();
+                self.windows.insert(w.id(), w);
+                if self.agent_mode {
+                    self.saver.mark(Instant::now());
+                }
+            }
+            None if self.windows.is_empty() && saved.is_none() => event_loop.exit(),
+            None => {}
+        }
+    }
+
+    fn close_window(&mut self, event_loop: &ActiveEventLoop, id: WindowId) {
+        // Park the window's workspaces in the state before it goes.
+        if self.agent_mode {
+            self.sync_state();
+        }
+        self.windows.remove(&id);
+        if self.agent_mode {
+            self.sync_state();
+            self.saver.mark(Instant::now());
+        }
+        if self.windows.is_empty() {
+            event_loop.exit();
+        }
+    }
+
+    fn window_of(&mut self, pane: PaneId) -> Option<&mut OsWindow> {
+        self.windows.values_mut().find(|w| w.has_pane(pane))
+    }
+
+    // ---- state ----------------------------------------------------------
+
+    /// Brings the saved workspaces up to date with the windows. Workspaces no window shows are parked.
+    fn sync_state(&mut self) {
+        let mut closed = HashSet::new();
+        let mut live = Vec::new();
+        for w in self.windows.values_mut() {
+            closed.extend(w.closed_workspaces.drain(..));
+            live.extend(w.snapshot());
+        }
+        let live_ids: HashSet<u64> = live.iter().map(|w| w.id).collect();
+        self.state.workspaces.retain(|w| !closed.contains(&w.id) && !live_ids.contains(&w.id));
+        for w in &mut self.state.workspaces {
+            w.window = None;
+        }
+        live.sort_by_key(|w| (w.window, w.id));
+        self.state.workspaces.extend(live);
+        self.state.next_workspace_id = self.state.next_workspace_id.max(self.spawner.next_workspace);
+    }
+
+    /// Forgets workspaces that closed. Only agent mode keeps workspaces in the state.
+    fn collect_closed(&mut self) {
+        let mut any = false;
+        for w in self.windows.values_mut() {
+            for id in w.closed_workspaces.drain(..) {
+                self.state.workspaces.retain(|s| s.id != id);
+                any = true;
+            }
+        }
+        if any && self.agent_mode {
+            self.saver.mark(Instant::now());
+        }
+    }
+
+    /// Writes state.toml now. Normal mode leaves the saved workspaces as they were.
+    fn save_now(&mut self) {
+        if self.agent_mode {
+            self.sync_state();
+        }
+        if let Err(e) = state::save(&self.state) {
+            eprintln!("[purr] could not save state: {e}");
+        }
+        self.saver.clear();
+    }
+
+    fn set_agent_mode(&mut self, on: bool) {
+        if self.agent_mode == on {
+            return;
+        }
+        if !on {
+            self.save_now();
+        }
+        self.agent_mode = on;
+        for w in self.windows.values_mut() {
+            w.set_agent_mode(on);
+        }
+        if on {
+            // Workspaces saved by an earlier run that weren't restored become parked.
+            self.sync_state();
+            self.saver.mark(Instant::now());
+        }
+        self.refresh_menu();
+    }
+
+    /// Saves a change to the settings straight away.
+    fn settings_changed(&mut self) {
+        self.save_now();
+        self.refresh_menu();
+    }
+
+    /// Puts the menu bar's checkmarks in line with the settings.
+    fn refresh_menu(&self) {
+        let Some(built) = &self.menu else { return };
+        for (tag, setting) in &built.checks {
+            let on = match setting {
+                menu::Setting::AgentMode => self.agent_mode,
+                menu::Setting::AgentDefault => self.state.agent_default,
+                menu::Setting::Sound => self.state.sound,
+                menu::Setting::Banner => self.state.banner,
+            };
+            macos::set_menu_checked(*tag, on);
+        }
+    }
+
+    // ---- requests -----------------------------------------------------
+}

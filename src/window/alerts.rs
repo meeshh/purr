@@ -1,0 +1,117 @@
+//! Watching panes for coding agents: what runs in each, whether it needs you, the bell, and the git branch
+//! each workspace is on.
+
+use std::time::{Duration, Instant};
+
+use winit::window::UserAttentionType;
+
+use crate::agents::{self, Foreground, Signal};
+use crate::pane::{self, Pane, PaneId};
+
+use super::{Alert, OsWindow, Tab};
+
+/// How long a restored pane's shell must stay quiet before its resume command is typed in.
+const PREFILL_QUIET: Duration = Duration::from_millis(300);
+/// How often workspaces look up their git branch again.
+const BRANCH_INTERVAL: Duration = Duration::from_secs(5);
+/// Process lookups kept between ticks before the cache is dropped.
+const PROC_CACHE_MAX: usize = 64;
+
+impl OsWindow {
+    /// Detection and alerts, once per timer wake-up. Only does anything in agent mode.
+    pub fn tick(&mut self, now: Instant, alerts: &mut Vec<Alert>) {
+        if !self.agent_mode {
+            return;
+        }
+        if self.proc_cache.len() > PROC_CACHE_MAX {
+            self.proc_cache.clear();
+        }
+        let mut changed = false;
+        let ids: Vec<PaneId> = self.panes.keys().copied().collect();
+        for id in ids {
+            changed |= self.watch_pane(id, now);
+            if let Some(alert) = self.alert_for(id, now) {
+                alerts.push(alert);
+            }
+        }
+        if now.duration_since(self.last_branch) >= BRANCH_INTERVAL {
+            self.last_branch = now;
+            changed |= self.refresh_branches();
+        }
+        if changed {
+            self.window.request_redraw();
+        }
+    }
+
+    /// Updates what runs in a pane and types a restored session's resume command once the shell is ready.
+    /// Returns whether the pane's agent state changed.
+    fn watch_pane(&mut self, id: PaneId, now: Instant) -> bool {
+        let Some(pane) = self.panes.get_mut(&id) else { return false };
+        let mut changed = false;
+        if let Some((pid, is_shell)) = pane.foreground() {
+            let fg = if is_shell {
+                Foreground::Shell
+            } else {
+                let info = self.proc_cache.entry(pid).or_insert_with(|| pane::process_info(pid));
+                info.as_ref().and_then(|(name, argv)| agents::identify(name, argv)).map_or(Foreground::Program, Foreground::Agent)
+            };
+            changed |= pane.agent.on(Signal::Foreground(fg), now);
+        }
+        changed |= pane.agent.on(Signal::Tick, now);
+        let quiet = now.duration_since(pane.agent.last_output) >= PREFILL_QUIET;
+        if pane.saw_output
+            && quiet
+            && let Some(text) = pane.prefill.take()
+        {
+            pane.write(text.into_bytes());
+        }
+        changed
+    }
+
+    /// The alert a pane's agent has due, unless you are looking right at it.
+    fn alert_for(&mut self, id: PaneId, now: Instant) -> Option<Alert> {
+        let seen = self.active_pane_id() == Some(id) && self.focused && crate::macos::app_is_active();
+        let pane = self.panes.get_mut(&id)?;
+        let state = pane.agent.take_alert(now)?;
+        if seen {
+            return None;
+        }
+        let agent = pane.agent.kind.map_or("purr", |k| k.label);
+        let workspace = self.workspaces.iter().find(|ws| ws.tabs.iter().any(|t| t.panes.contains(&id)));
+        let source = match workspace {
+            Some(ws) if self.workspaces.len() > 1 => format!("{agent} · {}", ws.name),
+            _ => agent.to_string(),
+        };
+        Some(Alert { pane: id, state, source, title: pane.title.clone() })
+    }
+
+    /// Looks up each workspace's git branch from its active pane's folder. Returns whether any changed.
+    fn refresh_branches(&mut self) -> bool {
+        let mut changed = false;
+        for wi in 0..self.workspaces.len() {
+            let ws = &self.workspaces[wi];
+            let active = ws.tabs.get(ws.active_tab).and_then(Tab::active_pane).and_then(|id| self.panes.get(&id));
+            let dir = active.and_then(Pane::cwd).unwrap_or_else(|| ws.root.clone());
+            let branch = agents::git_branch(&dir);
+            if branch != ws.branch {
+                self.workspaces[wi].branch = branch;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn bell(&mut self, id: PaneId) {
+        let unseen = Some(id) != self.active_pane_id() || !self.focused;
+        if let Some(pane) = self.panes.get_mut(&id) {
+            if unseen {
+                pane.bell = true;
+            }
+            pane.agent.on(Signal::Bell, Instant::now());
+        }
+        if !self.focused {
+            self.window.request_user_attention(Some(UserAttentionType::Informational));
+        }
+        self.window.request_redraw();
+    }
+}

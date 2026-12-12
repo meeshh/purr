@@ -1,0 +1,183 @@
+//! A window's workspaces: making, restoring, saving, closing and switching between them.
+
+use std::path::PathBuf;
+
+use crate::agents;
+use crate::bindings::Panel;
+use crate::layout::Layout;
+use crate::pane::PaneId;
+use crate::state::{SavedPane, SavedTab, SavedWorkspace};
+
+use super::{OsWindow, Spawner, Tab, Workspace, dir_name};
+
+impl OsWindow {
+    /// The window with one shell, in `cwd` or the home folder.
+    pub fn with_shell(self, spawner: &mut Spawner, cwd: Option<PathBuf>) -> Option<OsWindow> {
+        let mut w = self;
+        // The hidden workspace every window has; agent mode shows it in the sidebar.
+        let root = cwd.clone().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("/"));
+        w.push_workspace(spawner, dir_name(&root), root);
+        w.new_tab(spawner, cwd);
+        w.workspaces.last().is_some_and(|ws| !ws.tabs.is_empty()).then_some(w)
+    }
+
+    /// A window with the saved workspaces, each with fresh shells in the saved folders.
+    /// Agents that were running get their resume command typed but not run.
+    pub fn with_saved(self, spawner: &mut Spawner, saved: &[SavedWorkspace]) -> Option<OsWindow> {
+        let mut w = self;
+        w.agent_mode = true;
+        for s in saved {
+            w.add_saved(spawner, s);
+        }
+        (!w.workspaces.is_empty()).then_some(w)
+    }
+
+    /// Adds a saved workspace and shows it. False if none of its panes could start.
+    pub fn add_saved(&mut self, spawner: &mut Spawner, saved: &SavedWorkspace) -> bool {
+        spawner.next_workspace = spawner.next_workspace.max(saved.id + 1);
+        let mut tabs = Vec::new();
+        for st in &saved.tabs {
+            let mut panes = Vec::new();
+            for sp in &st.panes {
+                let cwd = sp.cwd.clone().filter(|p| p.is_dir()).or_else(|| Some(saved.root.clone()).filter(|p| p.is_dir()));
+                let Some(mut pane) = spawner.spawn(self.provisional_size(), cwd) else { continue };
+                if let Some(key) = sp.agent.as_deref() {
+                    pane.agent.kind = agents::by_key(key);
+                    pane.agent.session_id = sp.session_id.clone();
+                    pane.prefill = agents::resume_command(key, sp.session_id.as_deref());
+                }
+                panes.push(pane.id);
+                self.panes.insert(pane.id, pane);
+            }
+            if !panes.is_empty() {
+                let layout = Layout::from_name(&st.layout).unwrap_or(Layout::Horizontal);
+                tabs.push(Tab { active: st.active.min(panes.len() - 1), panes, layout });
+            }
+        }
+        if tabs.is_empty() {
+            return false;
+        }
+        let active_tab = saved.active_tab.min(tabs.len() - 1);
+        self.workspaces.push(Workspace {
+            id: saved.id,
+            name: saved.name.clone(),
+            root: saved.root.clone(),
+            tabs,
+            active_tab,
+            branch: None,
+        });
+        self.focus_workspace(self.workspaces.len() - 1);
+        true
+    }
+
+    /// The saved form of every workspace, for state.toml.
+    pub fn snapshot(&self) -> Vec<SavedWorkspace> {
+        self.workspaces
+            .iter()
+            .map(|ws| SavedWorkspace {
+                id: ws.id,
+                name: ws.name.clone(),
+                root: ws.root.clone(),
+                window: Some(self.slot),
+                active_tab: ws.active_tab,
+                tabs: ws
+                    .tabs
+                    .iter()
+                    .map(|t| SavedTab {
+                        layout: t.layout.name().to_string(),
+                        active: t.active,
+                        panes: t
+                            .panes
+                            .iter()
+                            .filter_map(|id| self.panes.get(id))
+                            .map(|p| SavedPane {
+                                cwd: p.cwd(),
+                                agent: p.agent.kind.map(|k| k.key.to_string()),
+                                session_id: p.agent.session_id.clone(),
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+
+    fn push_workspace(&mut self, spawner: &mut Spawner, name: String, root: PathBuf) {
+        let id = spawner.new_workspace_id();
+        self.workspaces.push(Workspace { id, name, root, tabs: Vec::new(), active_tab: 0, branch: None });
+        self.active_ws = self.workspaces.len() - 1;
+    }
+
+    /// A new workspace with one shell in `root`, shown at once. Agent mode only.
+    pub fn new_workspace(&mut self, spawner: &mut Spawner, name: String, root: PathBuf) -> bool {
+        if !self.agent_mode {
+            return false;
+        }
+        self.send_focus(false);
+        let previous = self.active_ws;
+        self.push_workspace(spawner, name, root.clone());
+        self.new_tab(spawner, Some(root));
+        if self.ws().is_some_and(|ws| ws.tabs.is_empty()) {
+            // The shell wouldn't start: undo.
+            self.workspaces.pop();
+            self.active_ws = previous;
+            return false;
+        }
+        true
+    }
+
+    pub fn close_workspace(&mut self) {
+        if !self.agent_mode || self.active_ws >= self.workspaces.len() {
+            return;
+        }
+        let ws = self.workspaces.remove(self.active_ws);
+        self.closed_workspaces.push(ws.id);
+        for tab in ws.tabs {
+            for id in tab.panes {
+                self.panes.remove(&id);
+            }
+        }
+        self.active_ws = self.active_ws.min(self.workspaces.len().saturating_sub(1));
+        self.after_focus_change();
+        self.relayout();
+    }
+
+    pub(super) fn focus_workspace(&mut self, i: usize) {
+        if i < self.workspaces.len() && i != self.active_ws {
+            self.send_focus(false);
+            self.active_ws = i;
+            self.after_focus_change();
+            self.relayout();
+        }
+    }
+
+    pub(super) fn cycle_workspace(&mut self, delta: isize) {
+        let n = self.workspaces.len() as isize;
+        if n > 1 {
+            self.focus_workspace((self.active_ws as isize + delta).rem_euclid(n) as usize);
+        }
+    }
+
+    pub fn set_agent_mode(&mut self, on: bool) {
+        self.agent_mode = on;
+        self.panel = Panel::Terminal;
+        self.palette = None;
+        self.sidebar_hits.clear();
+        self.relayout();
+    }
+
+    /// Switches to the workspace, tab and pane that hold `pane`.
+    pub fn jump_to(&mut self, pane: PaneId) {
+        let Some((wi, ti, pi)) = self.workspaces.iter().enumerate().find_map(|(wi, ws)| {
+            ws.tabs.iter().enumerate().find_map(|(ti, t)| t.panes.iter().position(|p| *p == pane).map(|pi| (wi, ti, pi)))
+        }) else {
+            return;
+        };
+        self.send_focus(false);
+        self.active_ws = wi;
+        self.workspaces[wi].active_tab = ti;
+        self.workspaces[wi].tabs[ti].active = pi;
+        self.after_focus_change();
+        self.relayout();
+    }
+}

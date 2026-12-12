@@ -6,6 +6,7 @@ use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::time::Instant;
 
 use crate::bindings::{Action, SHORTCUTS, keys_for};
+use crate::state::State;
 
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -76,7 +77,8 @@ impl Command {
 
 /// The app's own commands. Workspace actions only make sense in agent mode.
 /// `parked` is (workspace id, name) of workspaces whose window closed.
-pub fn actions(agent_mode: bool, default: bool, sound: bool, banner: bool, parked: &[(u64, String)]) -> Vec<Command> {
+pub fn actions(agent_mode: bool, settings: &State, parked: &[(u64, String)]) -> Vec<Command> {
+    let State { agent_default: default, sound, banner, .. } = *settings;
     use PaletteAction::*;
     let mut out = Vec::new();
     if agent_mode {
@@ -246,7 +248,7 @@ mod tests {
     #[test]
     fn actions_and_ranking() {
         let parked = vec![(4, "api".to_string())];
-        let list = actions(true, false, true, true, &parked);
+        let list = actions(true, &State::default(), &parked);
         let labels: Vec<&str> = list.iter().map(|c| c.label.as_str()).collect();
         assert!(labels.contains(&"Turn agent mode off"));
         assert!(labels.contains(&"Make agent mode the default"));
@@ -258,7 +260,7 @@ mod tests {
         assert_eq!(rank_commands(&list, "").len(), list.len());
         let toggle = list.iter().find(|c| c.action == PaletteAction::ToggleAgentMode).unwrap();
         assert_eq!(toggle.keys, "cmd+shift+a");
-        let off = actions(false, true, false, false, &parked);
+        let off = actions(false, &State { agent_default: true, sound: false, banner: false, ..State::default() }, &parked);
         assert!(off.iter().any(|c| c.action == PaletteAction::Sound(true)));
         assert!(!off.iter().any(|c| matches!(c.action, PaletteAction::Reopen(_) | PaletteAction::NewWorkspace)));
     }
