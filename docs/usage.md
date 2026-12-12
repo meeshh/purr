@@ -79,7 +79,7 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   Start the query with `>` for commands only, or `?` (or "Show keyboard shortcuts") for every shortcut; enter runs it.
 - **Hooks.** `purr hooks install claude` and `purr hooks install codex` add purr's hook to `~/.claude/settings.json`
   and `~/.codex/config.toml` (backups: `<file>.purr-bak-<time>`) for exact states and session ids. Gemini isn't supported yet.
-- **CLI.** Every pane gets `PURR_SOCKET` and `PURR_PANE`, so the `purr` command works inside purr. `./macos/bundle.sh install` links it into
+- **CLI.** Every pane gets `PURR_SOCKET` and `PURR_PANE`, so the `purr` command works inside purr. `./install.sh` links it into
   `~/.local/bin`; outside purr everything but `purr agent on|off` and `purr ws new` works.
 - **State file.** `~/Library/Application Support/purr/state.toml` holds the settings and, in agent mode, the workspaces.
   On quit (`cmd+q`) it is saved with each workspace's window slot; on the next launch with agent mode as the default,

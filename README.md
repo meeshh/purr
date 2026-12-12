@@ -12,27 +12,52 @@
 
 ---
 
+## Why purr
+
+purr started as my own terminal setup turned into an app. For years I ran [kitty](https://sw.kovidgoyal.net/kitty/)
+with a carefully tuned config, [lazygit](https://github.com/jesseduffield/lazygit) for git, and tools like herdr
+to keep an eye on the coding agents running in my panes. purr puts that setup into one native macOS app that
+works straight away, with no config file to copy around:
+
+- **From my kitty config:** the layouts, the shortcuts, the slanted powerline tab bar, the translucent blurred
+  window and Catppuccin Mocha.
+- **From lazygit:** framed, numbered side panels you can drive from the keyboard.
+- **From herdr and other agent dashboards:** seeing at a glance which agent is working, which one needs you,
+  and getting a nudge when one does.
+
 ## Features
 
-- **Fast.** wgpu on Metal, CoreText glyphs, and alacritty's terminal core.
+- **Fast.** wgpu on Metal, CoreText glyphs, and [alacritty](https://github.com/alacritty/alacritty)'s terminal core.
 - **Good-looking out of the box.** Catppuccin Mocha, FiraCode Nerd Font, a translucent blurred window with no
   title bar, and a slanted powerline tab bar. No config file.
 - **kitty-style windows, tabs and layouts:** `horizontal`, `fat`, `grid` and `stack`.
 - **Agent mode.** Named workspaces with their own tabs, lazygit-style sidebar panels showing which coding agents
   are working, waiting or done, alerts when one needs you, and a palette (`cmd+k`) for every session and command.
 - **At home on macOS.** A full menu bar, with agent mode and its settings a click away.
+- **Careful with what programs print.** Clipboard reads are refused, pastes can't break out of bracketed paste,
+  and links only open web and mail addresses.
 
-## Install
+## Installation
 
-purr runs on macOS 11 or later and builds from source with [Rust](https://rustup.rs):
+purr runs on macOS 11 or later. It isn't on Homebrew yet, so you build it from source. You need
+[Rust](https://rustup.rs) 1.88 or newer and the Xcode command line tools (`xcode-select --install`).
 
 ```sh
 git clone https://github.com/meeshh/purr.git
 cd purr
-./macos/bundle.sh install
+./install.sh
 ```
 
-This installs `/Applications/purr.app` and links the `purr` command into `~/.local/bin`.
+`install.sh` checks what it needs, builds a release, and installs:
+
+- `/Applications/purr.app`, which you can open from Launchpad or Spotlight
+- the `purr` command at `~/.local/bin/purr` (add `~/.local/bin` to your `PATH` if it isn't there yet)
+
+Run `./install.sh` again to update after a `git pull`. `./install.sh --uninstall` removes the app and the command.
+It leaves your settings in `~/Library/Application Support/purr` and any agent hooks in place.
+
+purr expects [FiraCode Nerd Font Mono](https://www.nerdfonts.com/font-downloads), for example from
+`brew install --cask font-fira-code-nerd-font`.
 
 ## Getting around
 
@@ -55,12 +80,27 @@ purr ws new api ~/code/api # a workspace for a project
 purr hooks install claude  # exact agent states from Claude Code
 ```
 
-## Development
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. For anything bigger than a fix, please open an issue first so
+we can agree on the shape of it.
 
 ```sh
-cargo run      # dev build
-cargo test     # tests
+cargo run                                   # a debug build
+cargo fmt --check                           # formatting
+cargo clippy --all-targets -- -D warnings   # lints
+cargo test                                  # tests
 ```
+
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the checks CI runs, commit messages and a map of the code.
+Please report security issues privately, as described in [SECURITY.md](SECURITY.md).
+
+## Credits
+
+purr stands on [alacritty_terminal](https://github.com/alacritty/alacritty) for terminal emulation,
+[wgpu](https://wgpu.rs) and [winit](https://github.com/rust-windowing/winit) for drawing and windows, and
+[Catppuccin](https://catppuccin.com) for its colours. Its look and feel owe everything to
+[kitty](https://sw.kovidgoyal.net/kitty/), [lazygit](https://github.com/jesseduffield/lazygit) and herdr.
 
 ## License
 
