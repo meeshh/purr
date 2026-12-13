@@ -101,19 +101,12 @@ feat(palette): search sessions by git branch
 
 ## Releasing
 
-From Lisa (the project's pipeline): press **Ship** on the board. Its Ship lane bumps the patch version in
-`Cargo.toml` and `Cargo.lock` through a `chore(release)` pull request when the current version is already tagged,
-creates the GitHub release (which creates the tag), then waits for the Release workflow below to add the build
-and update the cask.
-
-By hand:
-
 1. Bump `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and merge that as
    `chore(release): 0.2.0`.
 2. Tag the merge on `main` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
 
 The [Release workflow](.github/workflows/release.yml) checks that the tag matches `Cargo.toml`, builds a universal
-`purr.app` with `macos/release.sh`, publishes a GitHub release with generated notes (or adds the build to the release when one was made first), and writes the cask in
+`purr.app` with `macos/release.sh`, publishes a GitHub release with generated notes, and writes the cask in
 [meeshh/homebrew-tap](https://github.com/meeshh/homebrew-tap) with `macos/cask.sh`. Signing, notarization and the tap
 update each run only when their secrets are set; the workflow file lists them. `macos/release.sh` also runs locally
 and leaves the zip in `dist/`.

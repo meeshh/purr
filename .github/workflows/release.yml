@@ -1,8 +1,7 @@
 name: Release
 
 # Push a tag that matches Cargo.toml's version (v0.2.0 for version = "0.2.0") to build a universal
-# purr.app, publish it as a GitHub release and update the cask in meeshh/homebrew-tap. A release made
-# first (Lisa's Ship creates the release, and with it the tag) gets the build added to it instead.
+# purr.app, publish it as a GitHub release and update the cask in meeshh/homebrew-tap.
 #
 # Optional secrets; each part is skipped without them:
 #   Signing:       MACOS_CERTIFICATE (base64 .p12 of a "Developer ID Application" certificate),
@@ -97,13 +96,8 @@ jobs:
           ZIP: ${{ steps.release.outputs.zip }}
         run: |
           shasum -a 256 "$ZIP" | sed 's| .*/| |' > "$ZIP.sha256"
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$ZIP" "$ZIP.sha256" --clobber
-            gh release edit "$GITHUB_REF_NAME" --title "purr $GITHUB_REF_NAME"
-          else
-            gh release create "$GITHUB_REF_NAME" "$ZIP" "$ZIP.sha256" \
-              --title "purr $GITHUB_REF_NAME" --generate-notes --verify-tag
-          fi
+          gh release create "$GITHUB_REF_NAME" "$ZIP" "$ZIP.sha256" \
+            --title "purr $GITHUB_REF_NAME" --generate-notes --verify-tag
 
       - name: Remove the signing keychain
         if: always()
