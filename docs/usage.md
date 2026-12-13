@@ -37,6 +37,7 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+w` | sends `ESC[87;5u` (from keymaps.conf) |
 | `cmd+backspace` / `cmd+delete` | `^U` / `^K` |
 | `cmd+left/right`, `opt+left/right` | line start/end, word back/forward |
+| `shift+enter`, `opt+enter` | a new line in line editors such as Claude Code's (`CSI 13;2u` with the kitty keyboard protocol, otherwise `ESC CR`) |
 
 Mouse: click to focus a window or tab, drag to select (double-click word, triple-click line,
 shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a web or mail link.
