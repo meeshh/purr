@@ -1,0 +1,44 @@
+name: Feature request
+description: An idea for purr, or something it should do differently.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        purr keeps one look on purpose and has no config file, so the most useful requests describe the problem
+        you hit rather than a setting to add. For open-ended ideas, [Discussions](https://github.com/meeshh/purr/discussions) is a good place to start.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you were trying to do, and what got in the way.
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+      description: How you'd want purr to handle it. How kitty, Ghostty, WezTerm, herdr or lazygit do it is helpful context.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Terminal (drawing, input, fonts)
+        - Windows, tabs and layouts
+        - Agent mode
+        - Git view
+        - Install and packaging
+        - Something else
+
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to work on this myself.
