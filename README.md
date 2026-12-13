@@ -19,15 +19,15 @@
 ## Why purr
 
 purr started as my own terminal setup turned into an app. For years I ran [kitty](https://sw.kovidgoyal.net/kitty/)
-with a carefully tuned config, [lazygit](https://github.com/jesseduffield/lazygit) for git, and tools like [herdr](https://github.com/ogulcancelik/herdr)
-to keep an eye on the coding agents running in my panes. purr puts that setup into one native macOS app that
-works straight away, with no config file to copy around:
+with a carefully tuned config and [lazygit](https://github.com/jesseduffield/lazygit) for git. More recently I took up
+[herdr](https://github.com/herdrdev/herdr) on its own, for the way it keeps coding agents in workspaces and sessions.
+purr puts all of that into one native macOS app that works straight away, with no config file to copy around:
 
 - **From my kitty config:** the layouts, the shortcuts, the slanted powerline tab bar, the translucent blurred
   window and Catppuccin Mocha.
 - **From lazygit:** framed, numbered side panels you can drive from the keyboard.
-- **From herdr and other agent dashboards:** seeing at a glance which agent is working, which one needs you,
-  and getting a nudge when one does.
+- **From herdr:** workspaces and sessions for coding agents, seeing at a glance which agent is working, which one
+  needs you, and getting a nudge when one does.
 
 ## Features
 
@@ -113,7 +113,7 @@ purr stands on [alacritty_terminal](https://github.com/alacritty/alacritty) for 
 [wgpu](https://wgpu.rs) and [winit](https://github.com/rust-windowing/winit) for drawing and windows, and
 [Catppuccin](https://catppuccin.com) for its colours. Its look and feel owe everything to
 [kitty](https://sw.kovidgoyal.net/kitty/), [lazygit](https://github.com/jesseduffield/lazygit) and
-[herdr](https://github.com/ogulcancelik/herdr).
+[herdr](https://github.com/herdrdev/herdr).
 
 ## License
 
