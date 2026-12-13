@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/meeshh/purr/discussions
+    about: Ask how something works, share a setup or float an idea before opening an issue.
+  - name: Security problem
+    url: https://github.com/meeshh/purr/security/advisories/new
+    about: Report a vulnerability privately; please don't open a public issue.

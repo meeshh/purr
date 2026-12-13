@@ -1,0 +1,77 @@
+name: Bug report
+description: Something in purr doesn't work, draws wrong or crashes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please search the [open issues](https://github.com/meeshh/purr/issues) first.
+        For a security problem, report it privately instead; see [SECURITY.md](https://github.com/meeshh/purr/blob/main/SECURITY.md).
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead. A screenshot or recording helps a lot for drawing problems.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest way to make it happen. Include the program you were running, if it matters (vim, Claude Code, lazygit…).
+      placeholder: |
+        1. Open purr
+        2. Press cmd+enter
+        3. ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: purr version
+      description: The output of `purr --version`.
+      placeholder: purr 0.1.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - Homebrew (meeshh/tap)
+        - Release download
+        - install.sh / built from source
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      description: From the Apple menu → About This Mac.
+      placeholder: macOS 15.2, MacBook Pro M3
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: context
+    attributes:
+      label: When it happens
+      options:
+        - label: in agent mode
+        - label: in the git view (cmd+g)
+        - label: with an external display or a non-default font size
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Errors purr printed
+      description: |
+        purr writes errors to stderr, which is lost when it is opened from the Dock. To see them, quit purr and start it
+        from another terminal with `/Applications/purr.app/Contents/MacOS/purr`, then reproduce the problem. For a crash,
+        the report under Console → Crash Reports → purr is useful too.
+      render: text
