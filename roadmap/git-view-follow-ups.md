@@ -1,13 +1,13 @@
 ---
 title: Git view follow-ups (mouse, file tree, commit bodies, conflicts)
-status: planned
+status: done
 priority: medium
 area: window
 origin: idea
 summary: What the cmd+g git view still lacks after its first version: mouse selection and wheel scrolling, a file tree with `/` search in lists, multi-line commit messages through $EDITOR, and per-hunk ours / theirs conflict helpers.
 tags: [git, window]
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Git view follow-ups (mouse, file tree, commit bodies, conflicts)
