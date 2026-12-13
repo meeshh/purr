@@ -1,0 +1,20 @@
+name: PR title
+
+# Squash merges take the PR's title, so it has to be a Conventional Commit too. Lisa reads this
+# workflow and titles the pull requests it opens (cards, version bumps) to match.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
