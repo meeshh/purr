@@ -51,6 +51,7 @@ purr runs on macOS 11 or later, on Apple silicon and Intel.
 ### Homebrew
 
 ```sh
+brew trust --cask meeshh/tap/purr   # Homebrew 7 loads casks from other taps only once trusted
 brew install --cask meeshh/tap/purr
 ```
 
