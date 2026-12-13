@@ -139,6 +139,7 @@ impl Builder {
             self.item("Keyboard Shortcuts", MenuCommand::Shortcuts, NO_KEYS),
             self.action("Git", GitView, ("g", CMD)),
             self.plain("Open in lazygit", Lazygit),
+            self.action("Find…", Search, ("f", CMD)),
             Separator,
             self.action("Focus Workspaces Panel", FocusPanel(Panel::Workspaces), ("1", CMD | SHIFT)),
             self.action("Focus Sessions Panel", FocusPanel(Panel::Sessions), ("2", CMD | SHIFT)),

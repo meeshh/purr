@@ -32,6 +32,7 @@ pub enum Action {
     FontBigger,
     FontSmaller,
     FontReset,
+    Search,
     ScrollLineUp,
     ScrollLineDown,
     ScrollPageUp,
@@ -104,6 +105,7 @@ pub const SHORTCUTS: &[(&str, &str, Action)] = {
         ("cmd+minus", "Smaller font", FontSmaller),
         ("cmd+0", "Reset font size", FontReset),
         ("cmd+shift+k", "Clear the screen and scrollback", ClearToCursor),
+        ("cmd+f", "Search the scrollback", Search),
         ("cmd+up / down", "Scroll a line", ScrollLineUp),
         ("cmd+page up / down", "Scroll a page", ScrollPageUp),
         ("cmd+home / end", "Scroll to the top / bottom", ScrollTop),
@@ -213,6 +215,7 @@ const BINDINGS: &[(Chord, &[Key], Action)] = &[
     (Cmd, &[Char('v')], Action::Paste),
     (Cmd, &[Char('k')], Action::TogglePalette),
     (Cmd, &[Char('g')], Action::GitView),
+    (Cmd, &[Char('f')], Action::Search),
     (Cmd, &[Char('m')], Action::Minimize),
     (Cmd, &[Char('h')], Action::Hide),
     (Cmd, &[Char('+'), Char('='), Code(KeyCode::Equal)], Action::FontBigger),
@@ -332,6 +335,12 @@ mod tests {
         assert_eq!(lookup(&ch('g'), CMD), Some(Action::GitView));
         assert_eq!(keys_for(Action::GitView), "cmd+g");
         assert_eq!(keys_for(Action::Lazygit), "");
+    }
+
+    #[test]
+    fn cmd_f_searches_the_scrollback() {
+        assert_eq!(lookup(&ch('f'), CMD), Some(Action::Search));
+        assert_eq!(keys_for(Action::Search), "cmd+f");
     }
 
     #[test]

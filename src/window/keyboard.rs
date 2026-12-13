@@ -10,6 +10,23 @@ use crate::input;
 
 use super::{AppRequest, Clipboard, OsWindow, Spawner};
 
+fn key_id(event: &KeyEvent) -> KeyId {
+    KeyId {
+        ch: match &event.key_without_modifiers() {
+            Key::Character(s) => s.chars().next().map(|c| c.to_ascii_lowercase()),
+            _ => None,
+        },
+        named: match &event.logical_key {
+            Key::Named(n) => Some(*n),
+            _ => None,
+        },
+        code: match event.physical_key {
+            PhysicalKey::Code(c) => Some(c),
+            PhysicalKey::Unidentified(_) => None,
+        },
+    }
+}
+
 impl OsWindow {
     pub fn modifiers_changed(&mut self, m: ModifiersState) {
         self.modifiers = m;
@@ -19,27 +36,23 @@ impl OsWindow {
         if event.state != ElementState::Pressed {
             return None;
         }
-        let unmodified = event.key_without_modifiers();
-        let id = KeyId {
-            ch: match &unmodified {
-                Key::Character(s) => s.chars().next().map(|c| c.to_ascii_lowercase()),
-                _ => None,
-            },
-            named: match &event.logical_key {
-                Key::Named(n) => Some(*n),
-                _ => None,
-            },
-            code: match event.physical_key {
-                PhysicalKey::Code(c) => Some(c),
-                PhysicalKey::Unidentified(_) => None,
-            },
-        };
+        let id = key_id(&event);
         let mods = self.modifiers;
         let action = bindings::lookup(&id, mods);
         if self.palette.is_some() {
             return match action {
                 Some(a @ (Action::TogglePalette | Action::Quit)) => self.perform(a, spawner, clipboard),
                 _ => self.palette_key(&event),
+            };
+        }
+        if self.search.is_some() && !self.search_active() {
+            self.close_search();
+        }
+        if self.search_active() {
+            return match action {
+                Some(Action::Search) => None,
+                Some(a) => self.perform(a, spawner, clipboard),
+                None => self.search_key(&event),
             };
         }
         if let Some(action) = action {
@@ -84,6 +97,10 @@ impl OsWindow {
         if let Some(st) = self.palette.as_mut() {
             st.p.insert(&text);
             self.window.request_redraw();
+            return;
+        }
+        if self.search_active() {
+            self.search_text(&text);
             return;
         }
         if let Some(view) = self.git_view() {

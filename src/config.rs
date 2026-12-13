@@ -43,6 +43,10 @@ pub const PALETTE_BG: theme::Rgb = theme::INACTIVE_TAB_BG;
 pub const PALETTE_BORDER: theme::Rgb = theme::INACTIVE_BORDER;
 pub const PALETTE_SELECTED_BG: theme::Rgb = theme::ACTIVE_TAB_BG;
 pub const PALETTE_SELECTED_FG: theme::Rgb = theme::ACTIVE_TAB_FG;
+/// Background of the matches of a search other than the current one; their text keeps its colour.
+pub const SEARCH_MATCH_BG: theme::Rgb = [0x58, 0x5B, 0x70];
+/// Background of the current match of a search; its text is `theme::CURSOR_TEXT`.
+pub const SEARCH_CURRENT_BG: theme::Rgb = theme::ANSI[3];
 /// Agent states in the sidebar.
 pub const AGENT_WORKING: theme::Rgb = theme::ANSI[4];
 pub const AGENT_WAITING: theme::Rgb = theme::ANSI[3];

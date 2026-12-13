@@ -9,6 +9,7 @@ mod keyboard;
 mod mouse;
 mod palette_view;
 mod panes;
+mod search_view;
 mod sidebar;
 mod spawner;
 mod workspaces;
@@ -133,6 +134,8 @@ pub struct OsWindow {
     pub slot: u32,
     agent_mode: bool,
     palette: Option<PaletteState>,
+    /// The scrollback search, open on one pane.
+    search: Option<search_view::PaneSearch>,
     sidebar_hits: Vec<(Rect, SidebarHit)>,
     /// Where the keyboard goes, and the highlighted row of each sidebar panel.
     panel: Panel,
@@ -208,6 +211,7 @@ impl OsWindow {
             slot: 0,
             agent_mode: false,
             palette: None,
+            search: None,
             sidebar_hits: Vec::new(),
             panel: Panel::Terminal,
             cursor: [0; 2],

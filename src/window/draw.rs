@@ -89,6 +89,8 @@ impl OsWindow {
         self.draw_tab_bar(&mut p);
         self.draw_sidebar(&mut p);
         p.raise();
+        self.draw_search_bar(&mut p);
+        p.raise();
         self.draw_palette(&mut p);
         p.raise();
         self.canvas.render(gpu, rgba(theme::BACKGROUND, clear_alpha), &p.back);
@@ -153,6 +155,7 @@ impl OsWindow {
         let cursor = content.cursor;
         let cursor_at = (cursor.point.line.0 + offset, cursor.point.column.0);
         let block_cursor = look.focused && cursor.shape == CursorShape::Block;
+        let tints = self.search_tints(id, &term);
 
         for cell in content.display_iter {
             if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
@@ -161,14 +164,12 @@ impl OsWindow {
             let (line, col) = (cell.point.line.0 + offset, cell.point.column.0);
             let at = [(look.area.x + col as f32 * cw).round(), (look.area.y + line as f32 * ch).round()];
             let width = if cell.flags.contains(Flags::WIDE_CHAR) { 2.0 * cw } else { cw };
-            let highlight = if block_cursor && (line, col) == cursor_at {
-                Some((theme::CURSOR_TEXT, theme::CURSOR))
-            } else if content.selection.is_some_and(|s| s.contains(cell.point)) {
-                Some((theme::SELECTION_FG, theme::SELECTION_BG))
-            } else {
-                None
+            let marks = Marks {
+                cursor: block_cursor && (line, col) == cursor_at,
+                selected: content.selection.is_some_and(|s| s.contains(cell.point)),
+                tint: tints.as_ref().and_then(|t| t.at(cell.point)),
             };
-            let (fg, bg) = cell_colors(cell.cell, content.colors, highlight);
+            let (fg, bg) = cell_colors(cell.cell, content.colors, marks);
             if let Some(bg) = bg {
                 p.back.push(Instance::rect(Rect::new(at[0], at[1], width, ch), rgba(bg, 1.0)));
             }
@@ -265,12 +266,31 @@ impl OsWindow {
     }
 }
 
+/// Why a cell is highlighted, if it is: it has the block cursor, it is selected, or it is in a search match
+/// (a text colour, `None` for the cell's own, and a background).
+struct Marks {
+    cursor: bool,
+    selected: bool,
+    tint: Option<(Option<Rgb>, Rgb)>,
+}
+
 /// A cell's text colour and, unless it is the terminal's own background, its background colour, after dim and
-/// inverse. `highlight` (selection or a block cursor) replaces both.
-fn cell_colors(cell: &Cell, colors: &Colors, highlight: Option<(Rgb, Rgb)>) -> (Rgb, Option<Rgb>) {
-    if let Some((fg, bg)) = highlight {
-        return (fg, Some(bg));
+/// inverse. The block cursor, then the selection, then a search match replace them.
+fn cell_colors(cell: &Cell, colors: &Colors, marks: Marks) -> (Rgb, Option<Rgb>) {
+    if marks.cursor {
+        return (theme::CURSOR_TEXT, Some(theme::CURSOR));
     }
+    if marks.selected {
+        return (theme::SELECTION_FG, Some(theme::SELECTION_BG));
+    }
+    let (fg, bg) = plain_colors(cell, colors);
+    match marks.tint {
+        Some((tint_fg, tint_bg)) => (tint_fg.unwrap_or(fg), Some(tint_bg)),
+        None => (fg, bg),
+    }
+}
+
+fn plain_colors(cell: &Cell, colors: &Colors) -> (Rgb, Option<Rgb>) {
     let mut fg = resolve(cell.fg, colors);
     let mut bg = resolve(cell.bg, colors);
     let mut own_bg = cell.bg != Color::Named(NamedColor::Background);

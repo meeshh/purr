@@ -58,6 +58,7 @@ impl OsWindow {
         for (label, action) in [
             ("Git", GitView),
             ("Open in lazygit", Lazygit),
+            ("Search the scrollback", Search),
             ("New tab", NewTab),
             ("Close tab", CloseTab),
             ("New split", NewWindow),

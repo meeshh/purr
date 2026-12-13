@@ -20,6 +20,7 @@ mod menu;
 mod palette;
 mod pane;
 mod process;
+mod search;
 mod state;
 mod window;
 
