@@ -46,8 +46,26 @@ purr puts all of that into one native macOS app that works straight away, with n
 
 ## Installation
 
-purr runs on macOS 11 or later. It isn't on Homebrew yet, so you build it from source. You need
-[Rust](https://rustup.rs) 1.88 or newer and the Xcode command line tools (`xcode-select --install`).
+purr runs on macOS 11 or later, on Apple silicon and Intel.
+
+### Homebrew
+
+```sh
+brew install --cask meeshh/tap/purr
+```
+
+This installs `purr.app` and the `purr` command. `brew upgrade --cask purr` updates it.
+
+### Download
+
+Each [release](https://github.com/meeshh/purr/releases) has a universal `purr-<version>-macos-universal.zip`. Unzip it
+and move `purr.app` to `/Applications`. Until releases are notarized, macOS will refuse to open a downloaded copy the
+first time; allow it under System Settings → Privacy & Security, or run
+`xattr -dr com.apple.quarantine /Applications/purr.app`.
+
+### From source
+
+You need [Rust](https://rustup.rs) 1.88 or newer and the Xcode command line tools (`xcode-select --install`).
 
 ```sh
 git clone https://github.com/meeshh/purr.git
@@ -63,7 +81,9 @@ cd purr
 Then it offers a few addons, each optional and each still its own tool afterwards: FiraCode Nerd Font (the font
 purr draws with), [zoxide](https://github.com/ajeetdsouza/zoxide) (set up for your shell if you say yes),
 [lazygit](https://github.com/jesseduffield/lazygit) (for anything the git view doesn't do) and agent hooks for Claude Code and Codex.
-`./install.sh --yes` takes them all, `--no-addons` none, and `scripts/addons.sh` adds them later.
+`./install.sh --yes` takes them all, `--no-addons` none, and `scripts/addons.sh` adds them later. With Homebrew or a
+download, `purr hooks install claude` (or `codex`) sets up the hooks, and `scripts/addons.sh` from a checkout offers
+the rest.
 
 Run `./install.sh` again to update after a `git pull`. `./install.sh --uninstall` removes the app and the command.
 It leaves your settings in `~/Library/Application Support/purr`, any agent hooks and the addons in place.

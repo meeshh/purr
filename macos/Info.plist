@@ -21,5 +21,6 @@
   <key>NSCalendarsUsageDescription</key><string>Programs you run in purr want to read and change your calendars.</string>
   <key>NSRemindersFullAccessUsageDescription</key><string>Programs you run in purr want to read and change your reminders.</string>
   <key>NSRemindersUsageDescription</key><string>Programs you run in purr want to read and change your reminders.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Programs you run in purr want to control other apps.</string>
 </dict>
 </plist>

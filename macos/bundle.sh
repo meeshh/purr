@@ -1,21 +1,41 @@
 #!/bin/sh
 # Builds purr.app in target/release. `./macos/bundle.sh install` also puts it in /Applications
 # and drops the build copy, so Spotlight and Launchpad don't list purr twice.
+#
+# For releases (macos/release.sh):
+#   PURR_BIN=path      bundle this binary instead of building one (e.g. a universal one)
+#   PURR_VERSION=x.y.z write this version into Info.plist
+#   PURR_SIGN_IDENTITY a "Developer ID Application: …" identity also gets the hardened runtime,
+#                      a secure timestamp and macos/purr.entitlements, as notarization requires
 set -eu
 cd "$(dirname "$0")/.."
-cargo build --release
+bin="${PURR_BIN:-}"
+if [ -z "$bin" ]; then
+  cargo build --release
+  bin=target/release/purr
+fi
 app=target/release/purr.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/purr "$app/Contents/MacOS/purr"
+cp "$bin" "$app/Contents/MacOS/purr"
 strip -x "$app/Contents/MacOS/purr"
 cp macos/Info.plist "$app/Contents/Info.plist"
+if [ -n "${PURR_VERSION:-}" ]; then
+  for key in CFBundleVersion CFBundleShortVersionString; do
+    /usr/libexec/PlistBuddy -c "Set :$key $PURR_VERSION" "$app/Contents/Info.plist"
+  done
+fi
 [ -f macos/purr.icns ] && cp macos/purr.icns "$app/Contents/Resources/purr.icns"
 # A fixed identity keeps the designated requirement stable, so macOS privacy grants (Calendars…)
 # survive rebuilds; ad hoc signing changes it every build. Falls back to ad hoc without the cert.
 identity="${PURR_SIGN_IDENTITY:-purr Code Signing}"
 if security find-identity -p codesigning | grep -q "\"$identity\""; then
-  codesign --force --sign "$identity" "$app"
+  case "$identity" in
+    "Developer ID Application"*)
+      codesign --force --sign "$identity" --options runtime --timestamp \
+        --entitlements macos/purr.entitlements "$app" ;;
+    *) codesign --force --sign "$identity" "$app" ;;
+  esac
 else
   echo "no \"$identity\" certificate, signing ad hoc (privacy grants reset on every build)"
   codesign --force --sign - "$app" >/dev/null 2>&1 || true
