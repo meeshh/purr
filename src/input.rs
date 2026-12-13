@@ -26,17 +26,25 @@ fn ss3_key(final_: char, m: u8) -> Vec<u8> {
     if m > 1 { format!("\x1b[1;{m}{final_}").into_bytes() } else { format!("\x1bO{final_}").into_bytes() }
 }
 
+/// Enter, telling shift+enter apart from enter so line editors such as Claude Code's can add a line instead of
+/// submitting. With the kitty keyboard protocol on, a modified enter is `CSI 13;<mods> u`; without it there is no
+/// standard encoding, so shift+enter sends `ESC CR` like option+enter, which line editors read as a new line.
+fn enter_key(mods: ModifiersState, mode: TermMode) -> Vec<u8> {
+    let m = modifier_param(mods);
+    if m > 1 && mode.contains(TermMode::DISAMBIGUATE_ESC_CODES) {
+        format!("\x1b[13;{m}u").into_bytes()
+    } else if mods.alt_key() || mods.shift_key() {
+        b"\x1b\r".to_vec()
+    } else {
+        b"\r".to_vec()
+    }
+}
+
 pub fn named_key(key: NamedKey, mods: ModifiersState, mode: TermMode) -> Option<Vec<u8>> {
     let m = modifier_param(mods);
     let alt = mods.alt_key();
     let bytes = match key {
-        NamedKey::Enter => {
-            if alt {
-                b"\x1b\r".to_vec()
-            } else {
-                b"\r".to_vec()
-            }
-        }
+        NamedKey::Enter => enter_key(mods, mode),
         NamedKey::Tab => {
             if mods.shift_key() {
                 b"\x1b[Z".to_vec()
@@ -246,6 +254,18 @@ mod tests {
         let line = "see https://example.com/a?b=1, ok";
         assert_eq!(url_at(line, 10).as_deref(), Some("https://example.com/a?b=1"));
         assert_eq!(url_at(line, 1), None);
+    }
+
+    #[test]
+    fn shift_enter_is_not_plain_enter() {
+        let enter = |mods, mode| named_key(NamedKey::Enter, mods, mode).unwrap();
+        assert_eq!(enter(ModifiersState::empty(), TermMode::empty()), b"\r");
+        assert_eq!(enter(ModifiersState::SHIFT, TermMode::empty()), b"\x1b\r");
+        assert_eq!(enter(ModifiersState::ALT, TermMode::empty()), b"\x1b\r");
+        let kitty = TermMode::DISAMBIGUATE_ESC_CODES;
+        assert_eq!(enter(ModifiersState::empty(), kitty), b"\r");
+        assert_eq!(enter(ModifiersState::SHIFT, kitty), b"\x1b[13;2u");
+        assert_eq!(enter(ModifiersState::ALT, kitty), b"\x1b[13;3u");
     }
 
     #[test]
