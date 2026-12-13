@@ -10,6 +10,10 @@
   and an agent mode for Claude Code, Codex and friends.
 </p>
 
+<p align="center">
+  <img src="assets/agent-mode.png" alt="purr in agent mode: workspaces and their branches on the left, every agent session with its state below, and a Claude Code session next to a shell" width="900">
+</p>
+
 ---
 
 ## Why purr
