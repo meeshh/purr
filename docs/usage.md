@@ -25,6 +25,7 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+c` / `cmd+v` | copy / paste (bracketed when the program asks; otherwise a paste with line breaks asks first) |
 | `cmd+plus` / `cmd+minus` / `cmd+0` | font size |
 | `cmd+up/down`, `cmd+page up/down`, `cmd+home/end` | scrollback |
+| `cmd+f` | search the scrollback: type to highlight, `enter` / `shift+enter` previous / next match, `esc` closes and goes back to the bottom |
 | `cmd+k` | command palette (was: clear) |
 | `cmd+shift+k` | clear the scrollback and screen |
 | `cmd+shift+a` | toggle agent mode |
@@ -38,6 +39,8 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+backspace` / `cmd+delete` | `^U` / `^K` |
 | `cmd+left/right`, `opt+left/right` | line start/end, word back/forward |
 | `shift+enter`, `opt+enter` | a new line in line editors such as Claude Code's (`CSI 13;2u` with the kitty keyboard protocol, otherwise `ESC CR`) |
+
+The search is plain text (no regular expressions), and case-insensitive unless the query has a capital letter.
 
 Mouse: click to focus a window or tab, drag to select (double-click word, triple-click line,
 shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a web or mail link.

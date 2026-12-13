@@ -28,7 +28,12 @@ impl OsWindow {
                 self.use_clipboard(action, clipboard);
                 None
             }
+            Search => {
+                self.open_search();
+                None
+            }
             _ if changes_structure(action) => {
+                self.close_search();
                 self.arrange(action, spawner);
                 Some(AppRequest::Changed)
             }
