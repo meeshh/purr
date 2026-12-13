@@ -1,0 +1,136 @@
+name: Release
+
+# Push a tag that matches Cargo.toml's version (v0.2.0 for version = "0.2.0") to build a universal
+# purr.app, publish it as a GitHub release and update the cask in meeshh/homebrew-tap.
+#
+# Optional secrets; each part is skipped without them:
+#   Signing:       MACOS_CERTIFICATE (base64 .p12 of a "Developer ID Application" certificate),
+#                  MACOS_CERTIFICATE_PASSWORD
+#   Notarization:  APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (an app-specific password)
+#   Homebrew tap:  HOMEBREW_TAP_TOKEN (a fine-grained token with contents: write on meeshh/homebrew-tap)
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build and publish
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha256: ${{ steps.release.outputs.sha256 }}
+      notarized: ${{ steps.release.outputs.notarized }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag matches Cargo.toml
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Import the signing certificate
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERTIFICATE" ]; then
+            echo "no MACOS_CERTIFICATE secret, the app will be signed ad hoc"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -hex 16)
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
+          # Put the new keychain first in the search list, keeping the others after it.
+          security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
+          rm "$RUNNER_TEMP/cert.p12"
+          identity=$(security find-identity -v -p codesigning "$keychain" \
+            | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -n 1)
+          [ -n "$identity" ] || { echo "::error::no Developer ID Application identity in the certificate"; exit 1; }
+          echo "PURR_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Build, sign and notarize
+        id: release
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          zip=$(macos/release.sh | tail -n 1)
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(shasum -a 256 "$zip" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          if [ -n "${PURR_SIGN_IDENTITY:-}" ] && [ -n "$APPLE_ID" ]; then
+            echo "notarized=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "notarized=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP: ${{ steps.release.outputs.zip }}
+        run: |
+          shasum -a 256 "$ZIP" | sed 's| .*/| |' > "$ZIP.sha256"
+          gh release create "$GITHUB_REF_NAME" "$ZIP" "$ZIP.sha256" \
+            --title "purr $GITHUB_REF_NAME" --generate-notes --verify-tag
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+
+  homebrew:
+    name: update the Homebrew tap
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Write Casks/purr.rb and push it
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          NOTARIZED: ${{ needs.build.outputs.notarized }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "no HOMEBREW_TAP_TOKEN secret, leaving the tap as it is"
+            exit 0
+          fi
+          tap="$RUNNER_TEMP/tap"
+          git clone --depth 1 "https://x-access-token:$TAP_TOKEN@github.com/meeshh/homebrew-tap.git" "$tap"
+          mkdir -p "$tap/Casks"
+          macos/cask.sh "$VERSION" "$SHA256" "$NOTARIZED" > "$tap/Casks/purr.rb"
+          cd "$tap"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/purr.rb
+          if git diff --cached --quiet; then
+            echo "the cask is already up to date"
+            exit 0
+          fi
+          git commit -m "feat(purr): update to $VERSION"
+          git push

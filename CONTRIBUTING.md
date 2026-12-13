@@ -97,6 +97,19 @@ feat(palette): search sessions by git branch
 | `src/gitview/` | the git view: sections, keys, dialogs and a worker thread, rendered as a frame of cells (`window/git_tab.rs` draws it) |
 | `src/lazygit.rs` | lazygit in a tab, for what the git view doesn't do: its purr theme and how its pane is started |
 | `install.sh`, `scripts/addons.sh`, `scripts/addons/` | building and installing, and the optional addons (one file each) |
+| `macos/` | the app bundle: `Info.plist`, entitlements, the icon, and the bundle, release and cask scripts |
+
+## Releasing
+
+1. Bump `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and merge that as
+   `chore(release): 0.2.0`.
+2. Tag the merge on `main` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+
+The [Release workflow](.github/workflows/release.yml) checks that the tag matches `Cargo.toml`, builds a universal
+`purr.app` with `macos/release.sh`, publishes a GitHub release with generated notes, and writes the cask in
+[meeshh/homebrew-tap](https://github.com/meeshh/homebrew-tap) with `macos/cask.sh`. Signing, notarization and the tap
+update each run only when their secrets are set; the workflow file lists them. `macos/release.sh` also runs locally
+and leaves the zip in `dist/`.
 
 ## Security
 
