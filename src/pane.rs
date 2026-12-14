@@ -2,24 +2,24 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::Read;
 use std::os::fd::{AsRawFd, RawFd};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
-use alacritty_terminal::event::{Event, EventListener, OnResize, WindowSize};
+use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::sync::FairMutex;
-use alacritty_terminal::term::{Config, Term};
-use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite};
-use polling::{Event as PollEvent, PollMode, Poller};
+use alacritty_terminal::term::{Config, Term, TermMode};
+use alacritty_terminal::tty;
 use winit::event_loop::EventLoopProxy;
 
 use crate::agents::Tracker;
-use crate::config::SCROLLBACK_LINES;
+use crate::config::{MARK_SLACK, SCROLLBACK_LINES};
+use crate::marks::{Marks, SharedMarks};
+use crate::tap::{TapPty, TapReader};
 
 pub type PaneId = u64;
 
@@ -56,18 +56,24 @@ pub enum UserEvent {
 /// Sends one pane's terminal events to the app's event loop.
 #[derive(Clone)]
 pub struct EventProxy {
-    proxy: EventLoopProxy<UserEvent>,
-    pane: PaneId,
+    pub(crate) proxy: EventLoopProxy<UserEvent>,
+    pub(crate) pane: PaneId,
+    /// Set when the terminal reports it has parsed what it was given (`Wakeup`); the PTY tap
+    /// waits for it before recording a prompt mark.
+    pub(crate) parsed: Arc<AtomicBool>,
 }
 
 impl EventProxy {
     pub fn new(proxy: EventLoopProxy<UserEvent>, pane: PaneId) -> Self {
-        Self { proxy, pane }
+        Self { proxy, pane, parsed: Arc::new(AtomicBool::new(false)) }
     }
 }
 
 impl EventListener for EventProxy {
     fn send_event(&self, event: Event) {
+        if matches!(event, Event::Wakeup) {
+            self.parsed.store(true, Ordering::Release);
+        }
         let _ = self.proxy.send_event(UserEvent::Term(self.pane, event));
     }
 }
@@ -89,148 +95,6 @@ impl Dimensions for GridSize {
     }
 }
 
-/// Spots OSC 9 and OSC 777;notify sequences in the raw PTY output. The state
-/// survives reads that split a sequence in two.
-#[derive(Default)]
-struct OscScanner {
-    state: ScanState,
-    buf: [u8; 10],
-    len: usize,
-}
-
-#[derive(Default, Clone, Copy, PartialEq)]
-enum ScanState {
-    #[default]
-    Ground,
-    Esc,
-    Osc,
-}
-
-/// What the start of an OSC body says about it.
-#[derive(PartialEq)]
-enum OscKind {
-    Notification,
-    Undecided,
-    Other,
-}
-
-impl OscKind {
-    /// OSC 9 is a notification unless it is OSC 9;4, a progress report; OSC 777 must say `notify`.
-    fn of(body: &[u8]) -> Self {
-        const PROGRESS: &[u8] = b"9;4;";
-        const NOTIFY: &[u8] = b"777;notify";
-        if body.starts_with(PROGRESS) {
-            Self::Other
-        } else if body.starts_with(b"9;") {
-            if PROGRESS.starts_with(body) { Self::Undecided } else { Self::Notification }
-        } else if body == NOTIFY {
-            Self::Notification
-        } else if NOTIFY.starts_with(body) || b"9;".starts_with(body) {
-            Self::Undecided
-        } else {
-            Self::Other
-        }
-    }
-}
-
-impl OscScanner {
-    /// Number of notification sequences that started in `bytes`.
-    fn feed(&mut self, bytes: &[u8]) -> usize {
-        bytes.iter().filter(|&&b| self.step(b)).count()
-    }
-
-    /// Advances by one byte. Returns true when that byte shows a notification has started.
-    fn step(&mut self, b: u8) -> bool {
-        match (self.state, b) {
-            (_, 0x1b) => self.state = ScanState::Esc,
-            (ScanState::Esc, b']') => {
-                self.state = ScanState::Osc;
-                self.len = 0;
-            }
-            (ScanState::Ground | ScanState::Esc, _) => self.state = ScanState::Ground,
-            (ScanState::Osc, _) => return self.osc_byte(b),
-        }
-        false
-    }
-
-    fn osc_byte(&mut self, b: u8) -> bool {
-        if b == 0x07 || self.len == self.buf.len() {
-            self.state = ScanState::Ground;
-            return false;
-        }
-        self.buf[self.len] = b;
-        self.len += 1;
-        match OscKind::of(&self.buf[..self.len]) {
-            OscKind::Undecided => false,
-            kind => {
-                self.state = ScanState::Ground;
-                kind == OscKind::Notification
-            }
-        }
-    }
-}
-
-struct TapReader {
-    file: File,
-    scanner: OscScanner,
-    proxy: EventLoopProxy<UserEvent>,
-    pane: PaneId,
-}
-
-impl Read for TapReader {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.file.read(buf)?;
-        if self.scanner.feed(&buf[..n]) > 0 {
-            let _ = self.proxy.send_event(UserEvent::Attention(self.pane));
-        }
-        Ok(n)
-    }
-}
-
-/// The PTY, with a tap on what the shell prints.
-struct TapPty {
-    inner: tty::Pty,
-    reader: TapReader,
-}
-
-impl EventedReadWrite for TapPty {
-    type Reader = TapReader;
-    type Writer = File;
-
-    unsafe fn register(&mut self, poll: &Arc<Poller>, interest: PollEvent, mode: PollMode) -> std::io::Result<()> {
-        // SAFETY: forwarded unchanged; our caller upholds `register`'s contract for the inner PTY.
-        unsafe { self.inner.register(poll, interest, mode) }
-    }
-
-    fn reregister(&mut self, poll: &Arc<Poller>, interest: PollEvent, mode: PollMode) -> std::io::Result<()> {
-        self.inner.reregister(poll, interest, mode)
-    }
-
-    fn deregister(&mut self, poll: &Arc<Poller>) -> std::io::Result<()> {
-        self.inner.deregister(poll)
-    }
-
-    fn reader(&mut self) -> &mut TapReader {
-        &mut self.reader
-    }
-
-    fn writer(&mut self) -> &mut File {
-        self.inner.writer()
-    }
-}
-
-impl EventedPty for TapPty {
-    fn next_child_event(&mut self) -> Option<ChildEvent> {
-        self.inner.next_child_event()
-    }
-}
-
-impl OnResize for TapPty {
-    fn on_resize(&mut self, size: WindowSize) {
-        self.inner.on_resize(size);
-    }
-}
-
 pub struct Pane {
     pub id: PaneId,
     pub term: Arc<FairMutex<Term<EventProxy>>>,
@@ -244,6 +108,8 @@ pub struct Pane {
     pub prefill: Option<String>,
     pub saw_output: bool,
     pub program: Program,
+    /// OSC 133 prompt marks. Lock order: `term`, then this.
+    pub marks: SharedMarks,
     size: WindowSize,
 }
 
@@ -252,7 +118,7 @@ impl Pane {
     pub fn spawn(listener: EventProxy, size: WindowSize, launch: Launch) -> std::io::Result<Pane> {
         let Launch { cwd, mut env, program } = launch;
         let id = listener.pane;
-        let config = Config { scrolling_history: SCROLLBACK_LINES, ..Config::default() };
+        let config = Config { scrolling_history: SCROLLBACK_LINES + MARK_SLACK, ..Config::default() };
         let grid = GridSize { cols: size.num_cols as usize, lines: size.num_lines as usize };
         let term = Arc::new(FairMutex::new(Term::new(config, &grid, listener.clone())));
 
@@ -272,7 +138,8 @@ impl Pane {
         let pty = tty::new(&options, size, id)?;
         let master_fd = pty.file().as_raw_fd();
         let shell_pid = pty.child().id();
-        let reader = TapReader { file: pty.file().try_clone()?, scanner: OscScanner::default(), proxy: listener.proxy.clone(), pane: id };
+        let marks = Marks::shared();
+        let reader = TapReader::new(pty.file().try_clone()?, &listener, term.clone(), marks.clone())?;
         let pty = TapPty { inner: pty, reader };
 
         let event_loop = EventLoop::new(term.clone(), listener, pty, false, false)?;
@@ -291,6 +158,7 @@ impl Pane {
             prefill: None,
             saw_output: false,
             program,
+            marks,
             size,
         })
     }
@@ -308,9 +176,21 @@ impl Pane {
         {
             return;
         }
+        let cols_changed = size.num_cols != self.size.num_cols;
         self.size = size;
         let grid = GridSize { cols: size.num_cols as usize, lines: size.num_lines as usize };
-        self.term.lock().resize(grid);
+        let mut term = self.term.lock();
+        term.resize(grid);
+        let mut marks = self.marks.lock().unwrap_or_else(PoisonError::into_inner);
+        if cols_changed {
+            // Reflow moves lines, and with them the marks' places.
+            marks.clear();
+        }
+        if !term.mode().contains(TermMode::ALT_SCREEN) {
+            // Growing the height pulls lines back out of the history; that is not a lost line.
+            marks.rebase(term.grid().history_size());
+        }
+        drop((marks, term));
         let _ = self.sender.send(Msg::Resize(size));
     }
 
@@ -344,34 +224,5 @@ impl Pane {
 impl Drop for Pane {
     fn drop(&mut self) {
         let _ = self.sender.send(Msg::Shutdown);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scanner_finds_osc_9_and_777() {
-        let mut s = OscScanner::default();
-        assert_eq!(s.feed(b"hi \x1b]9;done\x07"), 1);
-        assert_eq!(s.feed(b"\x1b]777;notify;title;body\x1b\\"), 1);
-        assert_eq!(s.feed(b"\x1b]9;4;1;50\x07"), 0);
-        assert_eq!(s.feed(b"\x1b]0;title\x07\x1b[31mred"), 0);
-        assert_eq!(s.feed(b"\x1b]777;other;x\x07"), 0);
-    }
-
-    #[test]
-    fn scanner_survives_split_reads() {
-        let mut s = OscScanner::default();
-        let seq = b"x\x1b]777;notify;t;b\x07";
-        let hits: usize = seq.chunks(1).map(|c| s.feed(c)).sum();
-        assert_eq!(hits, 1);
-        let mut s = OscScanner::default();
-        assert_eq!(s.feed(b"\x1b"), 0);
-        assert_eq!(s.feed(b"]9;4"), 0);
-        assert_eq!(s.feed(b";1\x07"), 0);
-        assert_eq!(s.feed(b"\x1b]9"), 0);
-        assert_eq!(s.feed(b";hello"), 1);
     }
 }

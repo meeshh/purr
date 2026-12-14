@@ -16,6 +16,7 @@ use crate::gpu::{Gpu, Instance, LOGO, WORDMARK};
 use crate::layout::Rect;
 use crate::pane::PaneId;
 
+use super::prompts::{Margin, failed_rects};
 use super::{OsWindow, clip, rgba};
 
 /// The frame being built. Shapes go in `back` and text in `front`, so a highlight never covers a glyph.
@@ -148,6 +149,7 @@ impl OsWindow {
     fn draw_cells(&mut self, p: &mut Painter, id: PaneId, look: PaneLook) {
         let Some(pane) = self.panes.get(&id) else { return };
         let term = pane.term.clone();
+        let shared_marks = pane.marks.clone();
         let term = term.lock();
         let content = term.renderable_content();
         let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
@@ -175,6 +177,15 @@ impl OsWindow {
             }
             self.draw_cell_text(p, cell.cell, CellSpot { at, width, fg: rgba(fg, look.alpha) });
         }
+
+        // A red mark in the padding beside each prompt whose command failed.
+        let width = (2.0 * self.scale()).round().max(1.0);
+        let margin = Margin { x: look.area.x - width - 1.0, y: look.area.y, cell_h: ch, width };
+        let marks = shared_marks.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for rect in failed_rects(&term, &marks, margin) {
+            p.back.push(Instance::rect(rect, rgba(theme::FAILED_MARK, look.alpha)));
+        }
+        drop(marks);
 
         // The cursor, unless it's a focused block (drawn with its cell above).
         let (line, col) = cursor_at;

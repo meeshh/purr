@@ -29,7 +29,7 @@ uninstall() {
   if [ -L "$link" ]; then rm -f "$link"; fi
   say "done. Your settings stay in ~/Library/Application Support/purr;"
   say "agent hooks stay in ~/.claude/settings.json and ~/.codex/config.toml until you remove them."
-  say "addons (zoxide, lazygit, the font) are yours to keep; only the shell line purr added can go:"
+  say "addons (zoxide, lazygit, the font) are yours to keep; only the shell lines purr added can go:"
   addons=$(cd "$(dirname "$0")" && pwd)/scripts/addons.sh
   if [ -x "$addons" ]; then "$addons" --uninstall; fi
 }

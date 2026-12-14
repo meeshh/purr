@@ -40,6 +40,8 @@ purr puts all of that into one native macOS app that works straight away, with n
 - **A git view of its own.** `cmd+g` opens lazygit-style sections (files, branches, commits, stash and a diff) drawn
   like the rest of purr, with hairlines between them. Stage hunks or single lines, commit, push and pull, and reword,
   squash, fix up, drop or move commits, all from the keyboard.
+- **Prompt marks.** With shell integration (built into fish 4, an addon for zsh and bash), jump between prompts, select a
+  command's output, and see failed commands marked in the margin.
 - **At home on macOS.** A full menu bar, with agent mode and its settings a click away.
 - **Careful with what programs print.** Clipboard reads are refused, pastes can't break out of bracketed paste,
   and links only open web and mail addresses.

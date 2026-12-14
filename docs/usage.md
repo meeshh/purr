@@ -26,6 +26,8 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+plus` / `cmd+minus` / `cmd+0` | font size |
 | `cmd+up/down`, `cmd+page up/down`, `cmd+home/end` | scrollback |
 | `cmd+f` | search the scrollback: type to highlight, `enter` / `shift+enter` previous / next match, `esc` closes and goes back to the bottom |
+| `cmd+shift+up` / `cmd+shift+down` | jump to the previous / next prompt (needs shell integration; down past the last one goes to the bottom) |
+| `cmd+shift+o` | select the output of the last command; `cmd+c` copies it |
 | `cmd+k` | command palette (was: clear) |
 | `cmd+shift+k` | clear the scrollback and screen |
 | `cmd+shift+a` | toggle agent mode |
@@ -176,6 +178,7 @@ installs it (with Homebrew, or cargo or Go without it) and never manages it afte
 | `font` | installs FiraCode Nerd Font, the font purr draws with |
 | `zoxide` | installs zoxide and, if you say yes, adds its one `zoxide init` line to your login shell's startup file (fish, zsh or bash), under a `# added by purr installer` comment |
 | `lazygit` | installs lazygit, for what the git view doesn't do (`L` there) |
+| `shell-integration` | for zsh and bash, copies the OSC 133 snippet to `~/.config/purr` and adds a line to your startup file that sources it (fish 4 needs nothing) |
 | `hooks` | runs `purr hooks install` for Claude Code and Codex, if they're installed |
 
 Addons already set up are skipped: zoxide counts as set up when your startup file already has a `zoxide init` line,
@@ -184,7 +187,19 @@ line to add instead. The shell is your account's login shell, the one purr runs,
 
 Run `scripts/addons.sh` any time to add what you skipped; `--list` shows the state of each, `--yes` sets up
 everything, and `--addons zoxide,lazygit` just those. Without a terminal it changes nothing unless given `--yes` or
-`--addons`. `./install.sh --uninstall` leaves the addons installed and only offers to remove the line purr added.
+`--addons`. `./install.sh --uninstall` leaves the addons installed and only offers to remove the lines purr added (and deletes the copied shell-integration snippets).
+
+## Shell integration
+
+purr understands the OSC 133 prompt marks a shell can print. With them, `cmd+shift+up` / `down` jump between prompts,
+`cmd+shift+o` selects one command's output, and a red mark in the left margin shows a prompt whose command failed.
+
+fish 4 prints the marks out of the box. For zsh and bash, the `shell-integration` addon (`scripts/addons.sh --addons
+shell-integration`) copies a small snippet to `~/.config/purr/shell-integration.zsh` (or `.bash`; bash 4.4 or newer)
+and adds one line to your startup file that sources it.
+
+Marks are kept for the scrollback and cleared by `cmd+shift+k`, by `clear` and when the window's width in columns
+changes. Programs on the alternate screen (vim, less) don't get marks, and the jump and select shortcuts do nothing there.
 
 ## Debugging
 

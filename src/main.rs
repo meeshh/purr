@@ -16,12 +16,15 @@ mod ipc;
 mod layout;
 mod lazygit;
 mod macos;
+mod marks;
 mod menu;
+mod osc;
 mod palette;
 mod pane;
 mod process;
 mod search;
 mod state;
+mod tap;
 mod window;
 
 use winit::event_loop::{ControlFlow, EventLoop};

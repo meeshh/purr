@@ -40,6 +40,10 @@ pub enum Action {
     ScrollTop,
     ScrollBottom,
     ClearToCursor,
+    /// Jump to the previous / next prompt (OSC 133 marks), or select the last command's output.
+    PrevPrompt,
+    NextPrompt,
+    SelectOutput,
     ToggleFullscreen,
     Minimize,
     Hide,
@@ -106,6 +110,8 @@ pub const SHORTCUTS: &[(&str, &str, Action)] = {
         ("cmd+0", "Reset font size", FontReset),
         ("cmd+shift+k", "Clear the screen and scrollback", ClearToCursor),
         ("cmd+f", "Search the scrollback", Search),
+        ("cmd+shift+up / down", "Jump to the previous / next prompt", PrevPrompt),
+        ("cmd+shift+o", "Select the last command's output", SelectOutput),
         ("cmd+up / down", "Scroll a line", ScrollLineUp),
         ("cmd+page up / down", "Scroll a page", ScrollPageUp),
         ("cmd+home / end", "Scroll to the top / bottom", ScrollTop),
@@ -203,6 +209,9 @@ const BINDINGS: &[(Chord, &[Key], Action)] = &[
     (CmdShift, &[Char('s')], Action::GotoLayout(Layout::Stack)),
     (CmdShift, &[Char('a')], Action::ToggleAgentMode),
     (CmdShift, &[Char('k')], Action::ClearToCursor),
+    (CmdShift, &[Named(NamedKey::ArrowUp)], Action::PrevPrompt),
+    (CmdShift, &[Named(NamedKey::ArrowDown)], Action::NextPrompt),
+    (CmdShift, &[Char('o')], Action::SelectOutput),
     (CmdShift, &[Code(KeyCode::Digit1)], Action::FocusPanel(Panel::Workspaces)),
     (CmdShift, &[Code(KeyCode::Digit2)], Action::FocusPanel(Panel::Sessions)),
     (CmdShift, &[Code(KeyCode::Digit0)], Action::FocusPanel(Panel::Terminal)),
@@ -341,6 +350,16 @@ mod tests {
     fn cmd_f_searches_the_scrollback() {
         assert_eq!(lookup(&ch('f'), CMD), Some(Action::Search));
         assert_eq!(keys_for(Action::Search), "cmd+f");
+    }
+
+    #[test]
+    fn cmd_shift_arrows_and_o_work_with_prompt_marks() {
+        let m = CMD | ModifiersState::SHIFT;
+        let named = |n| KeyId { ch: None, named: Some(n), code: None };
+        assert_eq!(lookup(&named(NamedKey::ArrowUp), m), Some(Action::PrevPrompt));
+        assert_eq!(lookup(&named(NamedKey::ArrowDown), m), Some(Action::NextPrompt));
+        assert_eq!(lookup(&ch('o'), m), Some(Action::SelectOutput));
+        assert_eq!(keys_for(Action::SelectOutput), "cmd+shift+o");
     }
 
     #[test]
