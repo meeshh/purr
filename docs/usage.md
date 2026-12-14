@@ -2,7 +2,7 @@
 
 ## Layouts
 
-`horizontal`, `fat` and `grid` (what `ctrl+shift+l` cycles), plus `stack`. One window gets no border;
+`horizontal`, `fat` and `grid` (what `ctrl+shift+l` cycles), plus `stack`. Zoom (`cmd+shift+enter`) is temporary: a zoomed tab is saved with its real layout. One window gets no border;
 with several, the active one has a pale green border, the others grey (yellow after a bell), and their text is dimmed.
 
 ## Shortcuts
@@ -21,6 +21,7 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `ctrl+shift+.` / `ctrl+shift+,` | move tab forward / back |
 | `ctrl+shift+l` | next layout |
 | `cmd+shift+h` / `cmd+shift+s` | horizontal / stack layout |
+| `cmd+shift+enter` | zoom the window to fill the tab; again restores the layout (the tab shows 🔍; a new or closed window unzooms) |
 | `cmd+n` / `cmd+shift+w` / `cmd+q` | new OS window / close OS window / quit |
 | `cmd+c` / `cmd+v` | copy / paste (bracketed when the program asks; otherwise a paste with line breaks asks first) |
 | `cmd+plus` / `cmd+minus` / `cmd+0` | font size |
@@ -54,7 +55,7 @@ and up to 4 MiB. They can never read the clipboard.
 
 purr has a full macOS menu bar. **purr** holds About, the agent mode, agent-mode-at-launch, sound and banner
 switches (with checkmarks), Hide and Quit. **Shell** makes and closes windows, tabs, splits and workspaces.
-**Edit** has copy, paste and clear. **View** has the palette, the shortcut list, the git view and lazygit, the panels, layouts, font size and
+**Edit** has copy, paste and clear. **View** has the palette, the shortcut list, the git view and lazygit, the panels, layouts, Zoom Split, font size and
 full screen. **Window** steps through tabs and workspaces and lists the open windows. **Help** has the shortcut list
 and the project page. Items show their shortcut only where the shortcut does exactly the same thing.
 

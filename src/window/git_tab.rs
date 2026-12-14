@@ -42,8 +42,10 @@ impl OsWindow {
         let dir = cwd.unwrap_or_else(|| std::path::PathBuf::from("/"));
         let view = GitView::open(&dir, wake);
         let insert_at = ws.active_tab + 1;
-        ws.tabs
-            .insert(insert_at.min(ws.tabs.len()), Tab { panes: Vec::new(), active: 0, layout: Layout::Stack, git: Some(Box::new(view)) });
+        ws.tabs.insert(
+            insert_at.min(ws.tabs.len()),
+            Tab { panes: Vec::new(), active: 0, layout: Layout::Stack, git: Some(Box::new(view)), zoomed_from: None },
+        );
         self.focus_tab(insert_at.min(self.tab_count() - 1));
     }
 

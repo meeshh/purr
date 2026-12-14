@@ -11,6 +11,8 @@ pub enum Action {
     NewWindow,
     NewOsWindow,
     CloseWindow,
+    /// The focused split fills the tab, or the tab's layout comes back.
+    ToggleZoom,
     NextWindow,
     PrevWindow,
     MoveWindowForward,
@@ -91,6 +93,7 @@ pub const SHORTCUTS: &[(&str, &str, Action)] = {
         ("ctrl+shift+,", "Move tab back", MoveTabBackward),
         ("cmd+enter", "New split", NewWindow),
         ("cmd+shift+d", "Close split", CloseWindow),
+        ("cmd+shift+enter", "Zoom the split (again to restore)", ToggleZoom),
         ("ctrl+shift+]", "Next split or panel", NextWindow),
         ("ctrl+shift+[", "Previous split or panel", PrevWindow),
         ("cmd+1..9", "Go to split n", FocusWindow(0)),
@@ -238,6 +241,7 @@ const BINDINGS: &[(Chord, &[Key], Action)] = &[
     (Cmd, &[Named(NamedKey::End)], Action::ScrollBottom),
     // cmd+shift
     (CmdShift, &[Char('d')], Action::CloseWindow),
+    (CmdShift, &[Named(NamedKey::Enter)], Action::ToggleZoom),
     (CmdShift, &[Char('w')], Action::CloseOsWindow),
     (CmdShift, &[Char(']'), Code(KeyCode::BracketRight), Char('}')], Action::NextTab),
     (CmdShift, &[Char('['), Code(KeyCode::BracketLeft), Char('{')], Action::PrevTab),
@@ -316,6 +320,14 @@ mod tests {
                 assert!(earlier.is_none(), "{action:?} is unreachable: an earlier binding takes the same key");
             }
         }
+    }
+
+    #[test]
+    fn cmd_shift_enter_zooms_and_cmd_enter_opens_a_split() {
+        let enter = KeyId { ch: None, named: Some(NamedKey::Enter), code: None };
+        assert_eq!(lookup(&enter, CMD | ModifiersState::SHIFT), Some(Action::ToggleZoom));
+        assert_eq!(lookup(&enter, CMD), Some(Action::NewWindow));
+        assert_eq!(keys_for(Action::ToggleZoom), "cmd+shift+enter");
     }
 
     #[test]

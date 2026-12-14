@@ -51,7 +51,7 @@ impl OsWindow {
             }
             if !panes.is_empty() {
                 let layout = Layout::from_name(&st.layout).unwrap_or(Layout::Horizontal);
-                tabs.push(Tab { active: st.active.min(panes.len() - 1), panes, layout, git: None });
+                tabs.push(Tab { active: st.active.min(panes.len() - 1), panes, layout, git: None, zoomed_from: None });
             }
         }
         if tabs.is_empty() {
@@ -90,7 +90,7 @@ impl OsWindow {
                     // The git tab is opened on demand, not brought back.
                     .filter(|t| t.git.is_none())
                     .map(|t| SavedTab {
-                        layout: t.layout.name().to_string(),
+                        layout: t.saved_layout().name().to_string(),
                         active: t.active,
                         panes: t
                             .panes

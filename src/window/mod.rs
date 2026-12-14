@@ -14,6 +14,7 @@ mod search_view;
 mod sidebar;
 mod spawner;
 mod workspaces;
+mod zoom;
 
 pub use spawner::Spawner;
 
@@ -57,6 +58,8 @@ pub struct Tab {
     panes: Vec<PaneId>,
     active: usize,
     layout: Layout,
+    /// The layout to go back to while zoomed (shown as Stack).
+    zoomed_from: Option<Layout>,
     /// The git view, for the tab cmd+g opens; such a tab has no panes.
     git: Option<Box<crate::gitview::GitView>>,
 }
