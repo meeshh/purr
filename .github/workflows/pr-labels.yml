@@ -1,0 +1,41 @@
+name: PR labels
+
+# Labels each pull request from its Conventional Commit title, so the notes GitHub generates for a release
+# (Lisa's Ship and release.yml both use --generate-notes) group it by .github/release.yml.
+# pull_request_target gives the token write access on forks too; nothing from the pull request is checked out
+# or run, and the title only reaches the script through an environment variable.
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Label from the title's type
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          type=$(printf '%s' "$TITLE" | sed -nE 's/^([a-z]+)(\([^)]*\))?(!?):.*/\1\3/p')
+          case "$type" in
+            *!) want="breaking change" ;;
+            feat) want="enhancement" ;;
+            fix) want="bug" ;;
+            perf) want="performance" ;;
+            *) want="internal" ;;
+          esac
+          gh api "repos/$GH_REPO/issues/$PR/labels" -f "labels[]=$want" > /dev/null
+          for label in "breaking change" enhancement bug performance internal; do
+            if [ "$label" != "$want" ]; then
+              # 404 when the label isn't on the pull request.
+              gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/${label// /%20}" > /dev/null 2>&1 || true
+            fi
+          done

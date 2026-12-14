@@ -1,0 +1,23 @@
+# Sections of the notes GitHub generates for a release. Pull requests get these labels from their
+# Conventional Commit title (.github/workflows/pr-labels.yml); `internal` ones (chore, ci, docs, test,
+# build, refactor, style) are left out, and only the Full Changelog link covers them.
+changelog:
+  exclude:
+    labels:
+      - internal
+  categories:
+    - title: Breaking changes
+      labels:
+        - breaking change
+    - title: New features
+      labels:
+        - enhancement
+    - title: Fixes
+      labels:
+        - bug
+    - title: Performance
+      labels:
+        - performance
+    - title: Other changes
+      labels:
+        - "*"

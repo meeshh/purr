@@ -118,6 +118,11 @@ The [Release workflow](.github/workflows/release.yml) checks that the tag matche
 update each run only when their secrets are set; the workflow file lists them. `macos/release.sh` also runs locally
 and leaves the zip in `dist/`.
 
+Release notes need no hand work. [PR labels](.github/workflows/pr-labels.yml) labels each pull request from its
+title's type (`feat` → `enhancement`, `fix` → `bug`, `perf` → `performance`, `!` → `breaking change`, anything else
+→ `internal`), and [`.github/release.yml`](.github/release.yml) groups the generated notes by those labels and leaves
+`internal` pull requests out. Releases can be followed at <https://github.com/meeshh/purr/releases.atom>.
+
 ## Security
 
 Please don't report security problems in a public issue. Use GitHub's
