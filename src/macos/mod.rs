@@ -12,7 +12,7 @@ mod notifications;
 pub use menu_bar::{ALT, CMD, CTRL, MenuEntry, MenuRole, SHIFT, install_menu, set_menu_checked};
 pub use notifications::{init_notifications, notify};
 
-use std::ffi::{CStr, CString, c_void};
+use std::ffi::{CStr, CString, OsStr, c_void};
 use std::sync::Mutex;
 
 use objc2::msg_send;
@@ -104,7 +104,27 @@ pub fn open_url(url: &str) {
     if !crate::input::URL_SCHEMES.iter().any(|s| url.starts_with(s)) {
         return;
     }
-    if let Ok(mut child) = std::process::Command::new("/usr/bin/open").arg(url).spawn() {
+    spawn_open(&[OsStr::new(url)]);
+}
+
+/// Opens an allowed link: web and mail links with the default app, a local file with its
+/// default app or, for `reveal`, selected in Finder.
+pub fn open_link(target: &crate::links::Target) {
+    match target {
+        crate::links::Target::Web(url) => open_url(url),
+        crate::links::Target::File { path, reveal } => {
+            assert!(path.is_absolute(), "file links are opened by absolute path only");
+            if *reveal {
+                spawn_open(&[OsStr::new("-R"), path.as_os_str()]);
+            } else {
+                spawn_open(&[path.as_os_str()]);
+            }
+        }
+    }
+}
+
+fn spawn_open(args: &[&OsStr]) {
+    if let Ok(mut child) = std::process::Command::new("/usr/bin/open").args(args).spawn() {
         // Reap it so it doesn't linger as a zombie.
         std::thread::spawn(move || child.wait());
     }
