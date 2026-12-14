@@ -3,6 +3,7 @@
 
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::Point;
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
@@ -66,6 +67,8 @@ struct CellSpot {
     at: [f32; 2],
     width: f32,
     fg: [f32; 4],
+    /// Underlined as the link under the mouse.
+    underline: bool,
 }
 
 impl OsWindow {
@@ -158,6 +161,7 @@ impl OsWindow {
         let cursor_at = (cursor.point.line.0 + offset, cursor.point.column.0);
         let block_cursor = look.focused && cursor.shape == CursorShape::Block;
         let tints = self.search_tints(id, &term);
+        let hover = self.hovered_span(id);
 
         for cell in content.display_iter {
             if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
@@ -175,7 +179,8 @@ impl OsWindow {
             if let Some(bg) = bg {
                 p.back.push(Instance::rect(Rect::new(at[0], at[1], width, ch), rgba(bg, 1.0)));
             }
-            self.draw_cell_text(p, cell.cell, CellSpot { at, width, fg: rgba(fg, look.alpha) });
+            let underline = is_hovered(hover.as_ref(), cell.cell, cell.point);
+            self.draw_cell_text(p, cell.cell, CellSpot { at, width, fg: rgba(fg, look.alpha), underline });
         }
 
         // A red mark in the padding beside each prompt whose command failed.
@@ -211,7 +216,7 @@ impl OsWindow {
         }
         let m = &self.glyphs.metrics;
         let [x, y] = spot.at;
-        if flags.intersects(Flags::ALL_UNDERLINES) {
+        if flags.intersects(Flags::ALL_UNDERLINES) || spot.underline {
             p.front.push(Instance::rect(Rect::new(x, y + m.underline_pos, spot.width, m.underline_thickness), spot.fg));
         }
         if flags.contains(Flags::STRIKEOUT) {
@@ -283,6 +288,11 @@ struct Marks {
     cursor: bool,
     selected: bool,
     tint: Option<(Option<Rgb>, Rgb)>,
+}
+
+/// Whether `cell` is part of the link under the mouse.
+fn is_hovered(hover: Option<&crate::links::Span>, cell: &Cell, point: Point) -> bool {
+    hover.is_some_and(|s| s.contains(cell, point))
 }
 
 /// A cell's text colour and, unless it is the terminal's own background, its background colour, after dim and

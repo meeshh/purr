@@ -46,7 +46,7 @@ with several, the active one has a pale green border, the others grey (yellow af
 The search is plain text (no regular expressions), and case-insensitive unless the query has a capital letter.
 
 Mouse: click to focus a window or tab, drag to select (double-click word, triple-click line,
-shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a web or mail link.
+shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a web or mail link, including OSC 8 links such as `ls --hyperlink`. A local `file://` link opens in its default app, except that folders, executables and scripts or app files are revealed in Finder. Holding `cmd` underlines the link under the mouse.
 
 Clipboard: programs can copy with OSC 52 (vim, tmux, ssh sessions), but only from the pane you are typing in,
 and up to 4 MiB. They can never read the clipboard.

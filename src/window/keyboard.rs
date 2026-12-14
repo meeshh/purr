@@ -30,6 +30,7 @@ fn key_id(event: &KeyEvent) -> KeyId {
 impl OsWindow {
     pub fn modifiers_changed(&mut self, m: ModifiersState) {
         self.modifiers = m;
+        self.update_link_hover();
     }
 
     pub fn key(&mut self, event: KeyEvent, spawner: &mut Spawner, clipboard: &mut Clipboard) -> Option<AppRequest> {

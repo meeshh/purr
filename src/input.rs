@@ -200,12 +200,18 @@ pub fn paste_runs_commands(text: &str, mode: TermMode) -> bool {
     !mode.contains(TermMode::BRACKETED_PASTE) && text.contains(['\n', '\r'])
 }
 
-/// The link schemes cmd+click opens. Only web and mail links: `open` would
-/// run a `file://` link to a script or an app.
+/// The link schemes found in plain text, and the ones `open_url` accepts. Plain-text
+/// detection covers only web and mail; `file://` links come only from OSC 8, through `links`.
 pub const URL_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
 
 /// The URL under `col` in a line of text, if any.
+#[cfg(test)]
 pub fn url_at(line: &str, col: usize) -> Option<String> {
+    url_span(line, col).map(|(_, url)| url)
+}
+
+/// The URL under `col` in a line of text and its `start..end` in char columns, if any.
+pub fn url_span(line: &str, col: usize) -> Option<(std::ops::Range<usize>, String)> {
     let chars: Vec<char> = line.chars().collect();
     let text: String = chars.iter().collect();
     for scheme in URL_SCHEMES {
@@ -222,7 +228,7 @@ pub fn url_at(line: &str, col: usize) -> Option<String> {
                 end -= 1;
             }
             if col >= start && col < end {
-                return Some(chars[start..end].iter().collect());
+                return Some((start..end, chars[start..end].iter().collect()));
             }
             search = byte_start + scheme.len();
         }

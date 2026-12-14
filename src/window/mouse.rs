@@ -2,16 +2,18 @@
 
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::TermMode;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta};
+use winit::window::CursorIcon;
 
 use crate::bindings::Panel;
 use crate::config::{self};
 use crate::input::{self, MouseReport};
+use crate::links;
 use crate::pane::{Pane, PaneId};
 
 use super::{OsWindow, PaneGeometry};
@@ -35,6 +37,12 @@ impl OsWindow {
 
     pub fn cursor_moved(&mut self, pos: PhysicalPosition<f64>) {
         self.mouse.pos = pos;
+        self.drag_or_report();
+        self.update_link_hover();
+    }
+
+    /// Passes a move on to a mouse-aware program, or extends the selection.
+    fn drag_or_report(&mut self) {
         let Some(id) = self.active_pane_id() else { return };
         let Some(g) = self.geometry.get(&id).copied() else { return };
         let Some(pane) = self.panes.get(&id) else { return };
@@ -123,9 +131,9 @@ impl OsWindow {
         }
 
         if self.modifiers.super_key()
-            && let Some(url) = self.url_at(pane, line, col)
+            && let Some(target) = self.link_at(pane, point).and_then(|l| links::parse(&l.uri)).and_then(links::resolve)
         {
-            crate::macos::open_url(&url);
+            crate::macos::open_link(&target);
             return;
         }
 
@@ -145,12 +153,41 @@ impl OsWindow {
         self.window.request_redraw();
     }
 
-    fn url_at(&self, pane: &Pane, line: usize, col: usize) -> Option<String> {
-        let term = pane.term.lock();
-        let offset = term.grid().display_offset() as i32;
-        let row = &term.grid()[Line(line as i32 - offset)];
-        let text: String = (0..term.columns()).map(|c| row[Column(c)].c).collect();
-        input::url_at(&text, col)
+    fn link_at(&self, pane: &Pane, point: Point) -> Option<links::Link> {
+        links::link_at(&pane.term.lock(), point)
+    }
+
+    /// The link under the mouse that cmd+click would follow, if cmd is held and the mouse is free.
+    fn hovered_link(&self) -> Option<(PaneId, links::Span)> {
+        if !self.modifiers.super_key() || self.in_git_tab() || self.mouse.selecting || self.mouse.reporting.is_some() {
+            return None;
+        }
+        let (id, g) = self.pane_at(self.mouse.pos.x as f32, self.mouse.pos.y as f32)?;
+        let pane = self.panes.get(&id)?;
+        if pane.term.lock().mode().intersects(TermMode::MOUSE_MODE) && !self.modifiers.shift_key() {
+            return None;
+        }
+        let (point, ..) = self.cell_at(pane, &g);
+        let link = self.link_at(pane, point)?;
+        links::parse(&link.uri)?;
+        Some((id, link.span))
+    }
+
+    /// The hovered link's span, if it is in pane `id`.
+    pub(super) fn hovered_span(&self, id: PaneId) -> Option<links::Span> {
+        let (pane, span) = self.mouse.link.as_ref()?;
+        (*pane == id).then(|| span.clone())
+    }
+
+    /// Underlines the link under the mouse while cmd is held, with a pointing hand.
+    pub(super) fn update_link_hover(&mut self) {
+        let link = self.hovered_link();
+        if link == self.mouse.link {
+            return;
+        }
+        self.window.set_cursor(if link.is_some() { CursorIcon::Pointer } else { CursorIcon::Text });
+        self.mouse.link = link;
+        self.window.request_redraw();
     }
 
     /// A wheel or trackpad step as whole lines, positive up; trackpad pixels add up until they make a line.
