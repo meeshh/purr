@@ -1,5 +1,6 @@
 //! The event loop's callbacks: windows, keyboard and mouse, timers, and what the terminals report.
 
+use std::sync::PoisonError;
 use std::time::Instant;
 
 use alacritty_terminal::event::Event as TermEvent;
@@ -12,7 +13,7 @@ use winit::window::WindowId;
 use crate::agents::Signal;
 use crate::pane::{PaneId, UserEvent};
 use crate::window::{AppRequest, OsWindow};
-use crate::{config, macos, menu};
+use crate::{config, macos, marks, menu};
 
 use super::{App, PERIODIC_SAVE, TICK};
 
@@ -175,6 +176,9 @@ impl App {
             TermEvent::Wakeup => {
                 if let Some(pane) = win.pane_mut(pane_id) {
                     pane.saw_output = true;
+                    let mut term = pane.term.lock();
+                    marks::sync(&mut pane.marks.lock().unwrap_or_else(PoisonError::into_inner), &mut term);
+                    drop(term);
                     pane.agent.on(Signal::Output, Instant::now());
                 }
                 win.window.request_redraw();

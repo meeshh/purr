@@ -9,25 +9,27 @@
 #   scripts/addons.sh --list                show what's set up and change nothing
 #   scripts/addons.sh --uninstall           offer to remove the lines purr added to shell startup files
 #
-# Addons: font, zoxide, lazygit, hooks.
+# Addons: font, zoxide, lazygit, hooks, shell-integration.
 set -eu
 
 dir=$(cd "$(dirname "$0")/addons" && pwd)
 . "$dir/lib.sh"
-ADDONS="font zoxide lazygit hooks"
+ADDONS="font zoxide lazygit hooks shell-integration"
 for a in $ADDONS; do . "$dir/$a.sh"; done
 
 # Prompts go to the terminal even when this script's stdin isn't one (curl … | sh).
 if [ -t 1 ] && { : </dev/tty; } 2>/dev/null; then ADDONS_INTERACTIVE=1; else ADDONS_INTERACTIVE=0; fi
 
-title() { eval "printf '%s' \"\$${1}_title\""; }
-about() { eval "printf '%s' \"\$${1}_about\""; }
+# An addon's functions and variables are named after it, with _ for any - (shell-integration: shell_integration_).
+fn() { printf '%s' "$1" | tr - _; }
+title() { eval "printf '%s' \"\$$(fn "$1")_title\""; }
+about() { eval "printf '%s' \"\$$(fn "$1")_about\""; }
 
 # One line per addon: a tick when it's set up, its state, and what it is.
 list() {
   say "addons"
   for a in $ADDONS; do
-    if state=$("${a}_status"); then mark='\033[32m✓\033[0m'; else mark='\033[2m·\033[0m'; fi
+    if state=$("$(fn "$a")_status"); then mark='\033[32m✓\033[0m'; else mark='\033[2m·\033[0m'; fi
     printf "  $mark %-20s %s\n" "$(title "$a")" "$state"
     printf '    \033[2m%s\033[0m\n' "$(about "$a")"
   done
@@ -36,9 +38,9 @@ list() {
 # Runs `apply` for each addon in $1 that isn't set up yet.
 apply() {
   for a in $1; do
-    "${a}_status" >/dev/null && continue
+    "$(fn "$a")_status" >/dev/null && continue
     printf '\n\033[1m%s\033[0m: %s\n' "$(title "$a")" "$(about "$a")"
-    "${a}_apply" || warn "$(title "$a") didn't finish; run scripts/addons.sh --addons $a to try again"
+    "$(fn "$a")_apply" || warn "$(title "$a") didn't finish; run scripts/addons.sh --addons $a to try again"
   done
 }
 
@@ -69,7 +71,7 @@ case "${1:-}" in
     apply "$names"
     ;;
   --list) list ;;
-  --uninstall) zoxide_unapply ;;
+  --uninstall) zoxide_unapply; shell_integration_unapply ;;
   -h | --help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
 esac

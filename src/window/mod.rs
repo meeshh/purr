@@ -9,6 +9,7 @@ mod keyboard;
 mod mouse;
 mod palette_view;
 mod panes;
+mod prompts;
 mod search_view;
 mod sidebar;
 mod spawner;

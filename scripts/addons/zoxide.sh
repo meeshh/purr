@@ -74,12 +74,13 @@ zoxide_bash_profile_hint() {
   note '[ -f ~/.bashrc ] && . ~/.bashrc'
 }
 
-# On uninstall: zoxide stays (it's yours now); only the line purr added can go.
+# On uninstall: zoxide stays (it's yours now); only the lines purr added can go. remove_from_rc drops every purr
+# line in a file, zoxide's and shell integration's alike, so this asks once for all of them.
 zoxide_unapply() {
   for shell in fish zsh bash; do
     rc=$(rc_file "$shell")
     grep -qsF "$PURR_MARK" "$rc" || continue
-    if ask "Remove the zoxide line purr added to $rc?" n; then
+    if ask "Remove the lines purr added to $rc?" n; then
       remove_from_rc "$rc"
       note "removed from $rc"
     fi

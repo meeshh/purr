@@ -31,6 +31,10 @@ pub const LOGO_ALPHA: f32 = 0.14;
 pub const WORDMARK_ALPHA: f32 = 0.10;
 
 pub const SCROLLBACK_LINES: usize = 10_000;
+/// History lines the terminal may hold beyond `SCROLLBACK_LINES`. The marks trim the history
+/// back to the limit themselves, to count the lines they drop; this much room is what keeps the
+/// terminal from dropping lines uncounted between two of those trims.
+pub const MARK_SLACK: usize = 5_000;
 /// The largest clipboard write (OSC 52) a program may make, in bytes of text.
 pub const OSC52_MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const TAB_TITLE_MAX_CHARS: usize = 28;
@@ -68,6 +72,8 @@ pub mod theme {
     pub const ACTIVE_BORDER: Rgb = ACCENT;
     pub const INACTIVE_BORDER: Rgb = [0x6C, 0x70, 0x86];
     pub const BELL_BORDER: Rgb = [0xF9, 0xE2, 0xAF];
+    /// The margin mark beside a prompt whose command failed.
+    pub const FAILED_MARK: Rgb = [0xF3, 0x8B, 0xA8];
 
     pub const ACTIVE_TAB_FG: Rgb = [0x11, 0x11, 0x1B];
     pub const ACTIVE_TAB_BG: Rgb = ACCENT;

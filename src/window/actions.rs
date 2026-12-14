@@ -122,6 +122,7 @@ impl OsWindow {
             ScrollPageDown => self.scroll(Scroll::PageDown),
             ScrollTop => self.scroll(Scroll::Top),
             ScrollBottom => self.scroll(Scroll::Bottom),
+            PrevPrompt | NextPrompt | SelectOutput => self.prompt_action(action),
             ClearToCursor => {
                 if let Some(pane) = self.active_pane() {
                     pane.term.lock().clear_screen(ClearMode::Saved);
