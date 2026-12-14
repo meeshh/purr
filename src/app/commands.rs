@@ -7,6 +7,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::WindowId;
 
 use crate::agents::{AgentState, Signal};
+use crate::finished::CommandAlert;
 use crate::ipc::Command;
 use crate::palette::PaletteAction;
 use crate::pane::PaneId;
@@ -218,6 +219,17 @@ impl App {
                 }
                 ok
             }
+        }
+    }
+
+    /// Plays and shows a long command's end, unless muted. The banner's text is purr's own plus the
+    /// command's name (control characters stripped, length capped).
+    pub(super) fn command_alert(&self, a: &CommandAlert) {
+        if self.state.sound {
+            macos::play_sound(a.sound());
+        }
+        if self.state.banner {
+            macos::notify(&a.title(), &a.body(), a.pane);
         }
     }
 

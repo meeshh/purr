@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use winit::window::UserAttentionType;
 
 use crate::agents::{self, Foreground, Signal};
+use crate::finished::{CommandAlert, Ended, Verdict, command_label, should_alert};
 use crate::pane::{Pane, PaneId};
 
 use super::{Alert, OsWindow, Tab};
@@ -70,7 +71,7 @@ impl OsWindow {
 
     /// The alert a pane's agent has due, unless you are looking right at it.
     fn alert_for(&mut self, id: PaneId, now: Instant) -> Option<Alert> {
-        let seen = self.active_pane_id() == Some(id) && self.focused && crate::macos::app_is_active();
+        let seen = self.seen(id);
         let pane = self.panes.get_mut(&id)?;
         let state = pane.agent.take_alert(now)?;
         if seen {
@@ -83,6 +84,29 @@ impl OsWindow {
             _ => agent.to_string(),
         };
         Some(Alert { pane: id, state, source, title: pane.title.clone() })
+    }
+
+    /// Whether you are looking right at a pane: it is the active one in a focused window of the active app.
+    fn seen(&self, id: PaneId) -> bool {
+        self.active_pane_id() == Some(id) && self.focused && crate::macos::app_is_active()
+    }
+
+    /// The alert for a command that just ended in a pane, if it ran long and you weren't looking.
+    /// Works with agent mode off, so it asks git for the branch rather than trusting `Workspace::branch`.
+    pub fn command_finished(&self, id: PaneId, ended: &Ended) -> Option<CommandAlert> {
+        let pane = self.panes.get(&id)?;
+        let words: Vec<String> = ended.line.split_whitespace().map(String::from).collect();
+        let by_name = words.first().is_some_and(|w| agents::identify(w, &words).is_some());
+        let verdict =
+            Verdict { ran: ended.ran, seen: self.seen(id), agent: pane.agent.kind.is_some() || by_name, alt_screen: ended.alt_screen };
+        if !should_alert(&verdict) {
+            return None;
+        }
+        let label = command_label(&ended.line)?;
+        let ws = self.workspaces.iter().find(|ws| ws.tabs.iter().any(|t| t.panes.contains(&id)))?;
+        let branch = agents::git_branch(&pane.cwd().unwrap_or_else(|| ws.root.clone()));
+        let place = branch.map_or_else(|| ws.name.clone(), |b| format!("{} / {b}", ws.name));
+        Some(CommandAlert { pane: id, label, exit: ended.exit, place })
     }
 
     /// Looks up each workspace's git branch, and its project for a workspace the user didn't name,

@@ -8,6 +8,8 @@ _purr_shell_integration=1
 _purr_precmd() {
   local last=$?
   printf '\e]133;D;%s\a\e]133;A\a' "$last"
+  # B ends the prompt, so purr can read the command line typed after it.
+  [[ $PS1 == *'133;B'* ]] || PS1+=$'%{\e]133;B\a%}'
 }
 
 _purr_preexec() {

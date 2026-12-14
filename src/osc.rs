@@ -1,11 +1,12 @@
 //! A tap on the shell's raw output for the OSC sequences purr acts on itself: OSC 9 / OSC 777
 //! notifications, and the OSC 133 prompt marks of shell integration.
 
-/// A prompt mark: `133;A` (prompt starts), `133;C` (command output starts) or `133;D[;exit]`
-/// (command finished). `133;B` and anything else is ignored.
+/// A prompt mark: `133;A` (prompt starts), `133;B` (the prompt ends and the command line starts),
+/// `133;C` (command output starts) or `133;D[;exit]` (command finished). Anything else is ignored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Prompt,
+    Input,
     Output,
     End(Option<i32>),
 }
@@ -174,7 +175,7 @@ impl OscScanner {
     }
 }
 
-/// The mark in the head of an OSC 133 body (what follows `133;`): `A`, `C` or `D[;exit]`, then
+/// The mark in the head of an OSC 133 body (what follows `133;`): `A`, `B`, `C` or `D[;exit]`, then
 /// perhaps `;key=value` parameters, which are skipped.
 fn parse_mark(head: &[u8]) -> Option<Mark> {
     let (&kind, rest) = head.split_first()?;
@@ -183,6 +184,7 @@ fn parse_mark(head: &[u8]) -> Option<Mark> {
     }
     match kind {
         b'A' => Some(Mark::Prompt),
+        b'B' => Some(Mark::Input),
         b'C' => Some(Mark::Output),
         b'D' => Some(Mark::End(exit_code(rest))),
         _ => None,
@@ -232,7 +234,7 @@ mod tests {
         assert_eq!(mark(b"\x1b]133;A\x07"), Some(Mark::Prompt));
         assert_eq!(mark(b"\x1b]133;C\x07"), Some(Mark::Output));
         assert_eq!(mark(b"\x1b]133;D\x07"), Some(Mark::End(None)));
-        assert_eq!(mark(b"\x1b]133;B\x07"), None);
+        assert_eq!(mark(b"\x1b]133;B\x07"), Some(Mark::Input));
         assert_eq!(mark(b"\x1b]133;Z\x07"), None);
         assert_eq!(mark(b"\x1b]133;\x07"), None);
         assert_eq!(mark(b"\x1b]133;AB\x07"), None);

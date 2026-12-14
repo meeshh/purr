@@ -3,12 +3,14 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::{Term, TermMode};
 
 use crate::config::{MARK_SLACK, SCROLLBACK_LINES};
+use crate::finished::{Ended, Run};
 use crate::osc::Mark;
 
 /// The commands kept per pane; the oldest go first.
@@ -40,6 +42,10 @@ pub struct Marks {
     /// Lines trimmed off the top of the history so far.
     trimmed: u64,
     last_history: usize,
+    /// Where the command line started (`133;B`), until the command runs.
+    input: Option<AbsPoint>,
+    /// The command now running. Kept apart from `commands`, which a resize clears.
+    run: Option<Run>,
 }
 
 impl Marks {
@@ -47,8 +53,31 @@ impl Marks {
         Arc::new(Mutex::new(Self::default()))
     }
 
+    /// Where the command line started, taken: it belongs to the command about to run.
+    pub fn take_input(&mut self) -> Option<AbsPoint> {
+        self.input.take()
+    }
+
+    pub fn start_run(&mut self, run: Run) {
+        self.run = Some(run);
+    }
+
+    /// Ends the running command, if one was seen to start.
+    pub fn end_run(&mut self, now: Instant, exit: Option<i32>) -> Option<Ended> {
+        let run = self.run.take()?;
+        Some(Ended { ran: now.saturating_duration_since(run.since), line: run.line, exit, alt_screen: run.alt_screen })
+    }
+
+    /// Notes that a full-screen program has the screen.
+    pub fn note_alt_screen(&mut self) {
+        if let Some(run) = &mut self.run {
+            run.alt_screen = true;
+        }
+    }
+
     pub fn record(&mut self, mark: Mark, at: AbsPoint) {
         match mark {
+            Mark::Input => self.input = Some(at),
             Mark::Prompt => {
                 while self.commands.back().is_some_and(|c| c.prompt >= at.line) {
                     self.commands.pop_back();
@@ -140,6 +169,7 @@ impl Marks {
 /// marks can follow, and lets the grid hold `MARK_SLACK` lines more than it shows.
 pub fn sync<T: EventListener>(marks: &mut Marks, term: &mut Term<T>) {
     if term.mode().contains(TermMode::ALT_SCREEN) {
+        marks.note_alt_screen();
         return;
     }
     let excess = marks.observe(term.grid().history_size(), SCROLLBACK_LINES);

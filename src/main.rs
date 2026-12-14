@@ -7,6 +7,7 @@ mod cli;
 mod config;
 mod editor_commit;
 mod files;
+mod finished;
 mod git;
 mod gitview;
 mod glyphs;
