@@ -18,12 +18,15 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{OnResize, WindowSize};
 use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::sync::FairMutex;
+use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite};
 use polling::{Event as PollEvent, PollMode, Poller};
 
-use crate::marks::{self, AbsPoint, SharedMarks};
+use crate::finished::Run;
+use crate::marks::{self, AbsPoint, Marks, SharedMarks};
 use crate::osc::{Mark, OscScanner};
 use crate::pane::{EventProxy, PaneId, UserEvent};
 
@@ -73,7 +76,7 @@ impl TapReader {
         let Some((mark, since)) = self.pending else { return true };
         if self.parsed.load(Ordering::Acquire) {
             self.pending = None;
-            self.capture(mark);
+            self.capture(mark, since);
             true
         } else if since.elapsed() < PARSE_WAIT {
             false
@@ -83,8 +86,9 @@ impl TapReader {
         }
     }
 
-    /// Records `mark` at the cursor. Called with no terminal lock held by this thread's loop.
-    fn capture(&self, mark: Mark) {
+    /// Records `mark`, cut out of the stream at `now`, at the cursor. Called with no terminal lock
+    /// held by this thread's loop.
+    fn capture(&self, mark: Mark, now: Instant) {
         // `lock_unfair`, not `lock`: the event loop holds a lease that `lock` would wait for.
         let mut term = self.term.lock_unfair();
         if term.mode().contains(TermMode::ALT_SCREEN) {
@@ -96,6 +100,18 @@ impl TapReader {
         let cursor = term.grid().cursor.point;
         let at = AbsPoint { line: marks.abs(history, cursor.line.0), col: cursor.column.0 };
         marks.record(mark, at);
+        match mark {
+            Mark::Output => {
+                let line = marks.take_input().map(|from| command_line(&term, &marks, from)).unwrap_or_default();
+                marks.start_run(Run { since: now, line, alt_screen: false });
+            }
+            Mark::End(exit) => {
+                if let Some(ended) = marks.end_run(now, exit) {
+                    let _ = self.proxy.send_event(UserEvent::CommandEnd(self.pane, ended));
+                }
+            }
+            Mark::Prompt | Mark::Input => {}
+        }
     }
 
     /// Hands out leftover bytes first, then reads the PTY.
@@ -140,6 +156,19 @@ impl Read for TapReader {
         self.update_wake();
         result
     }
+}
+
+/// The text on the line of `from`, from its column to the end: the command line as typed.
+fn command_line<T>(term: &Term<T>, marks: &Marks, from: AbsPoint) -> String {
+    let history = term.grid().history_size();
+    let in_grid = |line: &i32| *line >= -(history as i32) && *line < term.screen_lines() as i32;
+    let Some(line) = marks.grid_line(history, from.line).filter(in_grid) else { return String::new() };
+    let row = &term.grid()[Line(line)];
+    (from.col..term.columns())
+        .map(|col| &row[Column(col)])
+        .filter(|cell| !cell.flags.contains(Flags::WIDE_CHAR_SPACER))
+        .map(|cell| cell.c)
+        .collect()
 }
 
 /// Moves as many leftover bytes as fit into `buf` and returns how many.

@@ -49,6 +49,8 @@ pub enum UserEvent {
     NotificationClicked(PaneId),
     /// A menu bar item was chosen; the tag indexes `menu::Built::commands`.
     Menu(usize),
+    /// A command ended (`133;D`) in a pane whose shell was seen to start it (`133;C`).
+    CommandEnd(PaneId, crate::finished::Ended),
     /// A git view's worker has news.
     GitWake,
 }

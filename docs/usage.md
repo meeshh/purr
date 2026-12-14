@@ -80,6 +80,10 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
 - **Alerts.** When a pane starts waiting or finishes and you aren't looking at it, purr plays a sound (Glass / Pop)
   and shows a banner titled with the agent (and workspace), with the pane's title below; clicking it jumps to the pane. `purr sound on|off` and `purr banner on|off` mute them.
   macOS asks for notification permission on the first banner (banners need the installed `purr.app`).
+  Any command that runs 10 s or more and ends in a pane you aren't looking at plays Pop (Basso if it failed) and
+  shows "<command> finished" or "<command> failed" with the exit code, workspace and branch. This needs shell
+  integration (re-source it after updating: it now also marks where the command line starts) and works without agent
+  mode. Agents and full-screen programs are skipped; `purr sound` and `purr banner` apply.
 - **Palette.** `cmd+k` searches sessions and commands together: every pane across windows (waiting ones first,
   fuzzy-matched on workspace, branch, agent, title and folder), then commands with their shortcut: go to a workspace
   or tab, new workspace or tab, splits, layouts, panels, font size, agent mode settings, reopening a workspace, ….

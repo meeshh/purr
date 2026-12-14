@@ -144,6 +144,12 @@ impl ApplicationHandler<UserEvent> for App {
                     pane.agent.on(Signal::Notify, Instant::now());
                 }
             }
+            UserEvent::CommandEnd(pane_id, ended) => {
+                let alert = self.window_of(pane_id).and_then(|w| w.command_finished(pane_id, &ended));
+                if let Some(alert) = alert {
+                    self.command_alert(&alert);
+                }
+            }
             UserEvent::NotificationClicked(pane_id) => self.jump(pane_id),
             UserEvent::Menu(tag) => self.menu_command(event_loop, tag),
             UserEvent::GitWake => {
