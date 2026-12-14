@@ -19,7 +19,7 @@ impl OsWindow {
         let Some(pane) = spawner.spawn_program(self.provisional_size(), cwd, program) else { return };
         let Some(ws) = self.workspaces.get_mut(self.active_ws) else { return };
         let insert_at = if ws.tabs.is_empty() { 0 } else { ws.active_tab + 1 };
-        ws.tabs.insert(insert_at, Tab { panes: vec![pane.id], active: 0, layout: Layout::Horizontal, git: None });
+        ws.tabs.insert(insert_at, Tab { panes: vec![pane.id], active: 0, layout: Layout::Horizontal, git: None, zoomed_from: None });
         self.panes.insert(pane.id, pane);
         self.focus_tab(insert_at);
     }
@@ -34,6 +34,7 @@ impl OsWindow {
         let id = pane.id;
         self.panes.insert(id, pane);
         if let Some(tab) = self.tab_mut() {
+            tab.unzoom();
             let at = (tab.active + 1).min(tab.panes.len());
             tab.panes.insert(at, id);
             self.focus_pane(at);
@@ -83,6 +84,7 @@ impl OsWindow {
         let ws = &mut self.workspaces[wi];
         let ti = ws.tabs.iter().position(|t| t.panes.contains(&id)).unwrap_or(0);
         let tab = &mut ws.tabs[ti];
+        tab.unzoom();
         let pi = tab.panes.iter().position(|p| *p == id).unwrap_or(0);
         tab.panes.remove(pi);
         if pi < tab.active || tab.active >= tab.panes.len() {

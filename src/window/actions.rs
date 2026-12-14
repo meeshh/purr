@@ -87,12 +87,8 @@ impl OsWindow {
             FocusTab(i) => self.focus_tab(i),
             MoveTabForward => self.move_tab(1),
             MoveTabBackward => self.move_tab(-1),
-            NextLayout | GotoLayout(_) => {
-                if let Some(tab) = self.tab_mut() {
-                    tab.layout = if let GotoLayout(l) = action { l } else { tab.layout.next() };
-                    self.relayout();
-                }
-            }
+            NextLayout | GotoLayout(_) => self.change_layout(action),
+            ToggleZoom => self.toggle_zoom(),
             _ => {}
         }
     }
@@ -160,6 +156,7 @@ impl OsWindow {
                 "lazygit" => Action::Lazygit,
                 "git" => Action::GitView,
                 "next_layout" => Action::NextLayout,
+                "zoom" => Action::ToggleZoom,
                 "stack" => Action::GotoLayout(Layout::Stack),
                 "prev_tab" => Action::PrevTab,
                 "next_window" => Action::NextWindow,
@@ -236,6 +233,7 @@ fn changes_structure(action: Action) -> bool {
         action,
         NewWindow
             | CloseWindow
+            | ToggleZoom
             | NextWindow
             | PrevWindow
             | MoveWindowForward

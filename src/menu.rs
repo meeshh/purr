@@ -127,6 +127,8 @@ impl Builder {
             self.plain("Fat", GotoLayout(Layout::Fat)),
             self.plain("Grid", GotoLayout(Layout::Grid)),
             self.action("Stack", GotoLayout(Layout::Stack), ("s", CMD | SHIFT)),
+            Separator,
+            self.action("Zoom Split", ToggleZoom, ("\r", CMD | SHIFT)),
         ]
     }
 

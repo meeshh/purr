@@ -68,14 +68,15 @@ impl OsWindow {
         tab.active_pane().and_then(|id| self.panes.get(&id)).map_or("purr", |p| p.title.as_str())
     }
 
-    /// "1: title" for each tab of the active workspace, with a bell on background tabs that rang.
+    /// "1: title" for each tab of the active workspace, with a bell on background tabs that rang and a magnifier on a zoomed tab.
     fn tab_labels(&self) -> Vec<String> {
         let Some(ws) = self.ws() else { return Vec::new() };
         let rang = |panes: &[PaneId]| panes.iter().any(|id| self.panes.get(id).is_some_and(|p| p.bell));
         let labels = ws.tabs.iter().enumerate().map(|(i, tab)| {
             let title = self.tab_title(tab);
             let bell = if i != ws.active_tab && rang(&tab.panes) { "🔔 " } else { "" };
-            let label = format!("{bell}{}: {title}", i + 1);
+            let zoom = if tab.is_zoomed() { "🔍 " } else { "" };
+            let label = format!("{bell}{zoom}{}: {title}", i + 1);
             if label.chars().count() > config::TAB_TITLE_MAX_CHARS {
                 label.chars().take(config::TAB_TITLE_MAX_CHARS - 1).collect::<String>() + "…"
             } else {
