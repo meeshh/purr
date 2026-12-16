@@ -114,21 +114,33 @@ impl OsWindow {
     }
 
     fn workspace_panel_rows(&self) -> Vec<PanelRow> {
-        let waiting_in = |panes: &[PaneId]| panes.iter().any(|id| self.panes.get(id).is_some_and(|p| p.agent.state == AgentState::Waiting));
-        let dot = |waiting: bool| if waiting { ("●", config::AGENT_WAITING) } else { ("", theme::FOREGROUND) };
+        let any = |panes: &[PaneId], f: fn(&crate::agents::Tracker) -> bool| {
+            panes.iter().any(|id| self.panes.get(id).is_some_and(|p| f(&p.agent)))
+        };
+        // Yellow when an agent waits for you, green when one finished and you haven't looked yet.
+        let note = |panes: &[&[PaneId]]| {
+            if panes.iter().any(|p| any(p, |a| a.state == AgentState::Waiting)) {
+                ("●", config::AGENT_WAITING)
+            } else if panes.iter().any(|p| any(p, |a| a.unseen)) {
+                ("●", config::AGENT_DONE)
+            } else {
+                ("", theme::FOREGROUND)
+            }
+        };
         let row = |hit: SidebarHit| -> Option<PanelRow> {
             let (text, (note, note_color), current) = match hit {
                 SidebarHit::Workspace(i) => {
                     let ws = &self.workspaces[i];
                     let branch = ws.branch.as_ref().map_or(String::new(), |b| format!(" ({b})"));
-                    (format!("{} {}{branch}", i + 1, ws.name), dot(ws.tabs.iter().any(|t| waiting_in(&t.panes))), i == self.active_ws)
+                    let panes: Vec<&[PaneId]> = ws.tabs.iter().map(|t| t.panes.as_slice()).collect();
+                    (format!("{} {}{branch}", i + 1, ws.name), note(&panes), i == self.active_ws)
                 }
                 SidebarHit::Tab(t) => {
                     let ws = self.ws()?;
                     let tab = &ws.tabs[t];
                     let title = self.tab_title(tab);
                     let corner = if t + 1 == ws.tabs.len() { "└" } else { "├" };
-                    (format!(" {corner} {}: {title}", t + 1), dot(waiting_in(&tab.panes)), t == ws.active_tab)
+                    (format!(" {corner} {}: {title}", t + 1), note(&[&tab.panes]), t == ws.active_tab)
                 }
                 SidebarHit::Pane(_) => return None,
             };
@@ -151,6 +163,7 @@ impl OsWindow {
                     AgentState::Shell => ("shell", theme::dim(theme::FOREGROUND)),
                     AgentState::Working => ("working", config::AGENT_WORKING),
                     AgentState::Waiting => ("waiting", config::AGENT_WAITING),
+                    AgentState::Done if p.agent.unseen => ("done ●", config::AGENT_DONE),
                     AgentState::Done => ("done", config::AGENT_DONE),
                 };
                 Some(PanelRow {
