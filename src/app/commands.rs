@@ -70,7 +70,9 @@ impl App {
         } else {
             Vec::new()
         };
-        palette::actions(self.agent_mode, &self.state, &parked)
+        let mut out = palette::snippet_commands(&crate::snippets::load());
+        out.extend(palette::actions(self.agent_mode, &self.state, &parked));
+        out
     }
 
     pub(super) fn apply_palette_action(&mut self, event_loop: &ActiveEventLoop, id: WindowId, action: PaletteAction) {
@@ -84,6 +86,12 @@ impl App {
             }
             // The window shows the shortcut list itself.
             PaletteAction::ShowShortcuts => return,
+            PaletteAction::Snippet { text, run } => {
+                if let Some(w) = self.windows.get_mut(&id) {
+                    w.type_text(&text, run);
+                }
+                return;
+            }
             PaletteAction::NewWorkspace => {
                 if let Some(w) = self.windows.get_mut(&id) {
                     let root = w.active_cwd().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("/"));

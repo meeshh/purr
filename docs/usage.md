@@ -127,6 +127,23 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   purr reopens those windows with fresh shells in the saved folders and types `claude --resume <id>` (or the
   Codex / Gemini equivalent) without running it. With agent mode off, saved workspaces are ignored and left in the file.
 
+## Snippets
+
+Saved commands and prompts, typed into the active pane from the palette (`cmd+k`, then the snippet's name). Each is
+typed as a paste, and a snippet saved with `--run` also presses Return.
+
+```sh
+purr snippet add test --run cargo test --locked
+purr snippet add review "Review the staged diff and list anything risky"
+pbpaste | purr snippet add pr-template -     # the text from stdin
+purr snippet list                            # name, runs or types, text
+purr snippet rm test
+```
+
+They live in `~/Library/Application Support/purr/snippets.toml`; adding one with an existing name replaces it. The
+palette reads the file each time it opens, so a new snippet shows up straight away, and these commands work with or
+without purr running.
+
 ## Git view
 
 `cmd+g` (or "Git" in the palette or the View menu) opens purr's git view in a tab of its own, for the repository
