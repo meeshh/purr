@@ -2,6 +2,7 @@
 
 mod commands;
 mod events;
+mod panes;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

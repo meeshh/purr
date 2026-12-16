@@ -8,6 +8,7 @@ mod git_tab;
 mod keyboard;
 mod mouse;
 mod palette_view;
+mod pane_info;
 mod panes;
 mod prompts;
 mod search_view;
@@ -16,6 +17,7 @@ mod spawner;
 mod workspaces;
 mod zoom;
 
+pub use pane_info::PaneInfo;
 pub use spawner::Spawner;
 
 use std::collections::HashMap;

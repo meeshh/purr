@@ -17,10 +17,36 @@ use crate::pane::UserEvent;
 pub enum Command {
     Agent(bool),
     AgentDefault(bool),
-    NewWorkspace { name: String, dir: PathBuf, from_pane: Option<u64> },
+    NewWorkspace {
+        name: String,
+        dir: PathBuf,
+        from_pane: Option<u64>,
+    },
     Sound(bool),
     Banner(bool),
-    Hook { pane: u64, agent: String, event: HookEvent, session: Option<String> },
+    Hook {
+        pane: u64,
+        agent: String,
+        event: HookEvent,
+        session: Option<String>,
+    },
+    /// Every pane, one per line of the reply.
+    PaneList,
+    /// The last `lines` lines of a pane's text (its screen when `None`).
+    PaneRead {
+        pane: u64,
+        lines: Option<usize>,
+    },
+    /// Types `text` into a pane as a paste, then Return when `enter`.
+    PaneSend {
+        pane: u64,
+        text: String,
+        enter: bool,
+    },
+    /// A pane's agent state and how many turns it has started.
+    PaneState {
+        pane: u64,
+    },
 }
 
 fn flag(on: bool) -> &'static str {
@@ -59,7 +85,77 @@ fn clean(s: &str) -> String {
     s.replace(['\t', '\n', '\r'], " ")
 }
 
+/// Text that has to keep its tabs and line breaks (what's sent to a pane, what's read from it), as one field:
+/// backslash escapes for `\`, tab, newline and carriage return.
+pub fn escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Undoes `escape`. An unknown escape keeps its character.
+pub fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('t') => out.push('\t'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some(other) => out.push(other),
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+fn parse_pane(f: Option<&str>) -> Result<u64, String> {
+    f.and_then(|p| p.parse().ok()).ok_or_else(|| "bad pane id".to_string())
+}
+
+fn format_pane(cmd: &Command) -> Option<String> {
+    Some(match cmd {
+        Command::PaneList => "pane-list".to_string(),
+        Command::PaneRead { pane, lines } => format!("pane-read\t{pane}\t{}", lines.map(|n| n.to_string()).unwrap_or_default()),
+        Command::PaneSend { pane, text, enter } => format!("pane-send\t{pane}\t{}\t{}", flag(*enter), escape(text)),
+        Command::PaneState { pane } => format!("pane-state\t{pane}"),
+        _ => return None,
+    })
+}
+
+fn parse_pane_command<'a>(name: &str, mut f: impl Iterator<Item = &'a str>) -> Option<Result<Command, String>> {
+    let cmd = match name {
+        "pane-list" => Ok(Command::PaneList),
+        "pane-read" => parse_pane(f.next()).and_then(|pane| {
+            let lines = f.next().filter(|n| !n.is_empty()).map(|n| n.parse().map_err(|_| "bad line count".to_string())).transpose()?;
+            Ok(Command::PaneRead { pane, lines })
+        }),
+        "pane-send" => parse_pane(f.next()).and_then(|pane| {
+            let enter = parse_flag(f.next())?;
+            Ok(Command::PaneSend { pane, text: unescape(f.next().unwrap_or("")), enter })
+        }),
+        "pane-state" => parse_pane(f.next()).map(|pane| Command::PaneState { pane }),
+        _ => return None,
+    };
+    Some(cmd)
+}
+
 pub fn format(cmd: &Command) -> String {
+    if let Some(line) = format_pane(cmd) {
+        return line;
+    }
     match cmd {
         Command::Agent(on) => format!("agent\t{}", flag(*on)),
         Command::AgentDefault(on) => format!("agent-default\t{}", flag(*on)),
@@ -72,13 +168,18 @@ pub fn format(cmd: &Command) -> String {
         Command::Hook { pane, agent, event, session } => {
             format!("hook\t{pane}\t{}\t{}\t{}", clean(agent), event_name(event), session.as_deref().map(clean).unwrap_or_default())
         }
+        _ => unreachable!("pane commands are formatted by format_pane"),
     }
 }
 
 pub fn parse(line: &str) -> Result<Command, String> {
     let line = line.trim_end_matches(['\n', '\r']);
     let mut f = line.split('\t');
-    match f.next().unwrap_or("") {
+    let name = f.next().unwrap_or("");
+    if let Some(cmd) = parse_pane_command(name, &mut f) {
+        return cmd;
+    }
+    match name {
         "agent" => Ok(Command::Agent(parse_flag(f.next())?)),
         "agent-default" => Ok(Command::AgentDefault(parse_flag(f.next())?)),
         "sound" => Ok(Command::Sound(parse_flag(f.next())?)),
@@ -103,8 +204,8 @@ pub fn parse(line: &str) -> Result<Command, String> {
     }
 }
 
-/// The longest request line accepted; real ones are well under 1 KiB.
-const MAX_REQUEST: u64 = 16 * 1024;
+/// The longest request line accepted. Most are well under 1 KiB; `purr pane send` carries a prompt.
+pub const MAX_REQUEST: u64 = 256 * 1024;
 
 /// `$TMPDIR/purr-<pid>.sock`. On macOS `$TMPDIR` is private to the user.
 pub fn socket_path() -> PathBuf {
@@ -201,6 +302,12 @@ mod tests {
             Command::NewWorkspace { name: "api".into(), dir: "/tmp".into(), from_pane: None },
             Command::Hook { pane: 3, agent: "claude".into(), event: HookEvent::Waiting, session: Some("abc".into()) },
             Command::Hook { pane: 3, agent: "codex".into(), event: HookEvent::Done, session: None },
+            Command::PaneList,
+            Command::PaneRead { pane: 2, lines: Some(40) },
+            Command::PaneRead { pane: 2, lines: None },
+            Command::PaneSend { pane: 5, text: "fix it\n\tthen \\n test".into(), enter: true },
+            Command::PaneSend { pane: 5, text: String::new(), enter: false },
+            Command::PaneState { pane: 9 },
         ];
         for cmd in cmds {
             assert_eq!(parse(&format(&cmd)), Ok(cmd));
@@ -208,7 +315,18 @@ mod tests {
     }
 
     #[test]
+    fn escapes_round_trip() {
+        for s in ["", "plain", "a\tb\nc\r\n", "back\\slash \\n literal", "trailing\\"] {
+            let e = escape(s);
+            assert!(!e.contains(['\t', '\n', '\r']));
+            assert_eq!(unescape(&e), s);
+        }
+    }
+
+    #[test]
     fn rejects_garbage() {
+        assert!(parse("pane-read\tx").is_err());
+        assert!(parse("pane-send\t1\tmaybe\thi").is_err());
         assert!(parse("nope").is_err());
         assert!(parse("agent\tmaybe").is_err());
         assert!(parse("hook\tx\tclaude\tdone").is_err());

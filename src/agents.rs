@@ -22,6 +22,18 @@ pub enum AgentState {
     Done,
 }
 
+impl AgentState {
+    /// The state as the sidebar and the `purr pane` command show it.
+    pub fn name(self) -> &'static str {
+        match self {
+            AgentState::Shell => "shell",
+            AgentState::Working => "working",
+            AgentState::Waiting => "waiting",
+            AgentState::Done => "done",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct AgentKind {
     pub key: &'static str,
@@ -129,6 +141,9 @@ pub struct Tracker {
     pub hooked: bool,
     /// Done, and you haven't looked at the pane since.
     pub unseen: bool,
+    /// How many times the agent started working, so `purr pane send --wait` can tell its prompt's turn from an
+    /// earlier one.
+    pub turns: u64,
     pub last_output: Instant,
     pub last_active: Instant,
     /// Waiting/Done state entered at this time and not yet alerted.
@@ -144,6 +159,7 @@ impl Tracker {
             session_id: None,
             hooked: false,
             unseen: false,
+            turns: 0,
             last_output: now,
             last_active: now,
             pending: None,
@@ -157,6 +173,9 @@ impl Tracker {
         }
         self.state = state;
         self.unseen = state == AgentState::Done;
+        if state == AgentState::Working {
+            self.turns += 1;
+        }
         self.last_active = now;
         self.pending = matches!(state, AgentState::Waiting | AgentState::Done).then_some(now);
         true
@@ -410,6 +429,20 @@ mod tests {
         // Leaving Done drops it, seen or not.
         t.on(Signal::Foreground(Foreground::Shell), t0);
         assert!(!t.unseen);
+    }
+
+    #[test]
+    fn turns_count_each_start() {
+        let t0 = Instant::now();
+        let mut t = Tracker::new(t0);
+        assert_eq!(t.turns, 0);
+        t.on(Signal::Hook(HookEvent::Working, None), t0);
+        t.on(Signal::Hook(HookEvent::Working, None), t0);
+        assert_eq!(t.turns, 1);
+        t.on(Signal::Hook(HookEvent::Done, None), t0);
+        t.on(Signal::Hook(HookEvent::Working, None), t0);
+        assert_eq!(t.turns, 2);
+        assert_eq!(t.state.name(), "working");
     }
 
     #[test]

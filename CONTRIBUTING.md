@@ -88,7 +88,7 @@ feat(palette): search sessions by git branch
 | `src/window/` | one OS window: workspaces, tabs and panes, input, drawing (`draw.rs`, `chrome.rs`), the palette and agent alerts |
 | `src/pane.rs` | a shell in a PTY, with alacritty's terminal state |
 | `src/agents.rs` | spotting coding agents and tracking whether they're working, waiting or done |
-| `src/cli.rs`, `src/ipc.rs` | the `purr` command and the socket it talks to the running app over |
+| `src/cli.rs`, `src/cli_pane.rs`, `src/ipc.rs` | the `purr` command (`purr pane` in its own file) and the socket it talks to the running app over |
 | `src/bindings.rs`, `src/input.rs` | shortcuts, and keys and mouse events as bytes for the terminal |
 | `src/gpu.rs`, `src/glyphs.rs`, `src/shader.wgsl` | rendering with wgpu and CoreText glyphs |
 | `src/macos/`, `src/menu.rs` | `AppKit`: blur and alerts, notifications (`notifications.rs`) and the menu bar (`menu_bar.rs`, built from `menu.rs`) |
