@@ -29,15 +29,13 @@ jobs:
       - run: cargo clippy --all-targets --locked
       - run: scripts/check-file-size.sh
       - run: cargo test --locked
-
-  msrv:
-    name: builds on the minimum Rust version
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.88
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo check --locked
+      # The minimum Rust version (Cargo.toml's rust-version, which the README promises) in the same job:
+      # a second macOS job doubled the wait for a runner on every pull request.
+      - name: cargo check on the minimum Rust version
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$msrv" --profile minimal
+          cargo "+$msrv" check --locked
 
   audit:
     name: dependency advisories
