@@ -26,7 +26,7 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+c` / `cmd+v` | copy / paste (bracketed when the program asks; otherwise a paste with line breaks asks first) |
 | `cmd+plus` / `cmd+minus` / `cmd+0` | font size |
 | `cmd+up/down`, `cmd+page up/down`, `cmd+home/end` | scrollback |
-| `cmd+f` | search the scrollback: type to highlight, `enter` / `shift+enter` previous / next match, `esc` closes and goes back to the bottom |
+| `cmd+f` | search the scrollback: type to highlight, `enter` / `shift+enter` previous / next match, `cmd+r` regex, `cmd+i` case, `esc` closes and goes back to the bottom |
 | `cmd+shift+up` / `cmd+shift+down` | jump to the previous / next prompt (needs shell integration; down past the last one goes to the bottom) |
 | `cmd+shift+o` | select the output of the last command; `cmd+c` copies it |
 | `cmd+k` | command palette (was: clear) |
@@ -43,7 +43,10 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+left/right`, `opt+left/right` | line start/end, word back/forward |
 | `shift+enter`, `opt+enter` | a new line in line editors such as Claude Code's (`CSI 13;2u` with the kitty keyboard protocol, otherwise `ESC CR`) |
 
-The search is plain text (no regular expressions), and case-insensitive unless the query has a capital letter.
+The search is plain text, and case-insensitive unless the query has a capital letter. In the search bar, `cmd+r`
+switches to a regular expression (a pattern that doesn't compile shows "bad pattern"), and `cmd+i` goes from that smart
+case to matching case, to ignoring it, and back. The bar shows the options that are on and where you are among the
+matches (`3/17`); a search stops counting at 10,000 matches.
 
 Mouse: click to focus a window or tab, drag to select (double-click word, triple-click line,
 shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a web or mail link, including OSC 8 links such as `ls --hyperlink`. A local `file://` link opens in its default app, except that folders, executables and scripts or app files are revealed in Finder. Holding `cmd` underlines the link under the mouse.

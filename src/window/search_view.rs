@@ -12,7 +12,7 @@ use crate::glyphs::FontStyle;
 use crate::gpu::Instance;
 use crate::layout::Rect;
 use crate::pane::{EventProxy, PaneId};
-use crate::search::Search;
+use crate::search::{Case, Search};
 
 use super::draw::{Painter, Text};
 use super::{AppRequest, OsWindow, clip, rgba};
@@ -41,6 +41,28 @@ impl Tints {
             None
         }
     }
+}
+
+/// The right end of the search bar: the options that aren't the default, then where you are among the matches.
+fn status(s: &Search) -> String {
+    let options = s.options();
+    let mut parts: Vec<String> = Vec::new();
+    if options.regex {
+        parts.push("regex".into());
+    }
+    match options.case {
+        Case::Smart => {}
+        Case::Match => parts.push("match case".into()),
+        Case::Ignore => parts.push("ignore case".into()),
+    }
+    let count = match (s.position(), s.query().is_empty()) {
+        _ if s.is_invalid() => Some("bad pattern".to_string()),
+        (Some((n, total)), _) => Some(format!("{n}/{total}")),
+        (None, false) => Some("no matches".to_string()),
+        (None, true) => None,
+    };
+    parts.extend(count);
+    parts.join(" · ")
 }
 
 /// Searches again after the query changed.
@@ -83,6 +105,11 @@ impl OsWindow {
                 s.backspace();
                 requery(s, term);
             }),
+            Key::Character(c) if self.modifiers.super_key() && !self.modifiers.control_key() => match c.to_lowercase().as_str() {
+                "r" => self.with_search(Search::toggle_regex),
+                "i" => self.with_search(Search::cycle_case),
+                _ => {}
+            },
             _ => {
                 let mods = self.modifiers;
                 if !mods.super_key()
@@ -130,11 +157,7 @@ impl OsWindow {
     pub(super) fn draw_search_bar(&mut self, p: &mut Painter) {
         let Some(ps) = &self.search else { return };
         let query = ps.s.query().to_string();
-        let status = match (ps.s.position(), query.is_empty()) {
-            (Some((n, total)), _) => format!("{n}/{total}"),
-            (None, false) => "no matches".to_string(),
-            (None, true) => String::new(),
-        };
+        let status = status(&ps.s);
         let Some(g) = self.geometry.get(&ps.pane).copied() else { return };
         let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
         let area = Rect::new(g.text.x, g.text.y + g.text.h - ch, g.text.w, ch);
@@ -149,7 +172,7 @@ impl OsWindow {
         let text = if query.is_empty() {
             Text {
                 at: [area.x + cw * 1.5, area.y],
-                text: "Search the scrollback",
+                text: "Search the scrollback (cmd+r regex, cmd+i case)",
                 color: dim,
                 style: FontStyle::Regular,
                 max_cols: query_cols,
