@@ -115,6 +115,8 @@ pub struct Tracker {
     pub state: AgentState,
     pub session_id: Option<String>,
     pub hooked: bool,
+    /// Done, and you haven't looked at the pane since.
+    pub unseen: bool,
     pub last_output: Instant,
     pub last_active: Instant,
     /// Waiting/Done state entered at this time and not yet alerted.
@@ -129,6 +131,7 @@ impl Tracker {
             state: AgentState::Shell,
             session_id: None,
             hooked: false,
+            unseen: false,
             last_output: now,
             last_active: now,
             pending: None,
@@ -141,6 +144,7 @@ impl Tracker {
             return false;
         }
         self.state = state;
+        self.unseen = state == AgentState::Done;
         self.last_active = now;
         self.pending = matches!(state, AgentState::Waiting | AgentState::Done).then_some(now);
         true
@@ -203,6 +207,11 @@ impl Tracker {
                 }
             }
         }
+    }
+
+    /// You looked at the pane: a finished agent is no longer news.
+    pub fn mark_seen(&mut self) {
+        self.unseen = false;
     }
 
     /// Waiting or Done once it has held for SETTLE, once per entry, and not
@@ -358,6 +367,25 @@ mod tests {
         assert!(t.on(Signal::Foreground(Foreground::Shell), t0 + Duration::from_secs(13)));
         assert!(!t.hooked);
         assert_eq!(t.session_id.as_deref(), Some("sid"));
+    }
+
+    #[test]
+    fn done_stays_unseen_until_looked_at() {
+        let t0 = Instant::now();
+        let mut t = Tracker::new(t0);
+        t.on(Signal::Hook(HookEvent::Working, None), t0);
+        assert!(!t.unseen);
+        t.on(Signal::Hook(HookEvent::Done, None), t0);
+        assert!(t.unseen);
+        t.mark_seen();
+        assert!(!t.unseen);
+        // A new turn that finishes is news again.
+        t.on(Signal::Hook(HookEvent::Working, None), t0);
+        t.on(Signal::Hook(HookEvent::Done, None), t0);
+        assert!(t.unseen);
+        // Leaving Done drops it, seen or not.
+        t.on(Signal::Foreground(Foreground::Shell), t0);
+        assert!(!t.unseen);
     }
 
     #[test]

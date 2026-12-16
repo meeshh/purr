@@ -27,7 +27,7 @@ impl OsWindow {
         if self.proc_cache.len() > PROC_CACHE_MAX {
             self.proc_cache.clear();
         }
-        let mut changed = false;
+        let mut changed = self.mark_active_seen();
         let ids: Vec<PaneId> = self.panes.keys().copied().collect();
         for id in ids {
             changed |= self.watch_pane(id, now);
@@ -35,6 +35,7 @@ impl OsWindow {
                 alerts.push(alert);
             }
         }
+        changed |= self.mark_active_seen();
         if now.duration_since(self.last_branch) >= BRANCH_INTERVAL {
             self.last_branch = now;
             changed |= self.refresh_projects();
@@ -84,6 +85,15 @@ impl OsWindow {
             _ => agent.to_string(),
         };
         Some(Alert { pane: id, state, source, title: pane.title.clone() })
+    }
+
+    /// Clears the "done, not seen" mark of the pane you are looking at. Returns whether it had one.
+    fn mark_active_seen(&mut self) -> bool {
+        let Some(id) = self.active_pane_id().filter(|id| self.seen(*id)) else { return false };
+        let Some(pane) = self.panes.get_mut(&id) else { return false };
+        let had = pane.agent.unseen;
+        pane.agent.mark_seen();
+        had
     }
 
     /// Whether you are looking right at a pane: it is the active one in a focused window of the active app.
