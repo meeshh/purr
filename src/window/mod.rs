@@ -116,8 +116,12 @@ struct Mouse {
     last_click: Option<(Instant, PaneId, Point)>,
     clicks: u8,
     scroll_acc: f64,
-    /// The link under the mouse while cmd is held, underlined.
+    /// The link under the mouse, underlined.
     link: Option<(PaneId, crate::links::Span)>,
+    /// Whether the cursor is a pointing hand, over a link with cmd held.
+    pointer: bool,
+    /// Whether the left button went down on a link and opened it, so its release goes nowhere.
+    opened_link: bool,
 }
 
 /// A pane that started waiting or finished while you weren't looking.

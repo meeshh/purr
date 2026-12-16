@@ -94,3 +94,20 @@ fn falls_back_to_urls_in_the_text() {
     assert!(!link.span.contains(&term.grid()[point(2)], point(2)));
     assert!(link_at(&term, point(1)).is_none());
 }
+
+#[test]
+fn follows_urls_across_wrapped_rows() {
+    // 40 columns: "go " and the first 37 characters of the URL fill row 0, the rest wraps onto row 1.
+    let url = "https://example.com/a/very/long/path/that/wraps?q=1";
+    let term = term_with(format!("go {url} done\r\nhttps://next.example").as_bytes());
+    let at = |line, col| Point::new(Line(line), Column(col));
+    for p in [at(0, 3), at(0, 39), at(1, 0), at(1, 13)] {
+        let link = link_at(&term, p).unwrap_or_else(|| panic!("{p:?}"));
+        assert_eq!(link.uri, url);
+        assert!(link.span.contains(&term.grid()[at(1, 5)], at(1, 5)));
+        assert!(!link.span.contains(&term.grid()[at(0, 1)], at(0, 1)));
+        assert!(!link.span.contains(&term.grid()[at(1, 15)], at(1, 15)));
+    }
+    // A hard newline ends the line: the next row's URL is its own.
+    assert_eq!(link_at(&term, at(2, 3)).unwrap().uri, "https://next.example");
+}

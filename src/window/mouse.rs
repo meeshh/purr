@@ -128,6 +128,22 @@ impl OsWindow {
         };
         let pressed = state == ElementState::Pressed;
 
+        // cmd+click opens a link before anything else sees the click, even a program that tracks the mouse,
+        // which doesn't get the release either.
+        if btn == input::MouseButton::Left {
+            if !pressed && std::mem::take(&mut self.mouse.opened_link) {
+                return;
+            }
+            if pressed
+                && self.modifiers.super_key()
+                && let Some(target) = link_target(pane, point)
+            {
+                crate::macos::open_link(&target);
+                self.mouse.opened_link = true;
+                return;
+            }
+        }
+
         // Programs that track the mouse get the clicks; shift forces selection.
         if mode.intersects(TermMode::MOUSE_MODE) && !self.modifiers.shift_key() {
             pane.write(MouseReport { button: btn, pressed, col, line, held: None }.encode(self.modifiers, mode));
@@ -135,27 +151,27 @@ impl OsWindow {
             return;
         }
         self.mouse.reporting = None;
-        if btn != input::MouseButton::Left {
-            return;
+        match (btn, pressed) {
+            (input::MouseButton::Left, true) => self.select_press(id, point, side),
+            (input::MouseButton::Left, false) => self.select_release(id),
+            _ => {}
         }
+    }
 
-        if !pressed {
-            self.mouse.selecting = false;
-            let mut term = pane.term.lock();
-            if term.selection.as_ref().is_some_and(alacritty_terminal::selection::Selection::is_empty) {
-                term.selection = None;
-            }
-            self.window.request_redraw();
-            return;
+    /// A left release ends the selection, and drops it if it is empty.
+    fn select_release(&mut self, id: PaneId) {
+        self.mouse.selecting = false;
+        let Some(pane) = self.panes.get(&id) else { return };
+        let mut term = pane.term.lock();
+        if term.selection.as_ref().is_some_and(alacritty_terminal::selection::Selection::is_empty) {
+            term.selection = None;
         }
+        self.window.request_redraw();
+    }
 
-        if self.modifiers.super_key()
-            && let Some(target) = self.link_at(pane, point).and_then(|l| links::parse(&l.uri)).and_then(links::resolve)
-        {
-            crate::macos::open_link(&target);
-            return;
-        }
-
+    /// A left press starts a selection: a word on a double click, a line on a triple.
+    fn select_press(&mut self, id: PaneId, point: Point, side: Side) {
+        let Some(pane) = self.panes.get(&id) else { return };
         let now = Instant::now();
         self.mouse.clicks = match self.mouse.last_click {
             Some((t, p, pt)) if p == id && pt == point && now - t < Duration::from_millis(400) => self.mouse.clicks % 3 + 1,
@@ -172,22 +188,15 @@ impl OsWindow {
         self.window.request_redraw();
     }
 
-    fn link_at(&self, pane: &Pane, point: Point) -> Option<links::Link> {
-        links::link_at(&pane.term.lock(), point)
-    }
-
-    /// The link under the mouse that cmd+click would follow, if cmd is held and the mouse is free.
+    /// The link under the mouse, if the mouse is free: underlined, and followed by cmd+click.
     fn hovered_link(&self) -> Option<(PaneId, links::Span)> {
-        if !self.modifiers.super_key() || self.in_git_tab() || self.mouse.selecting || self.mouse.reporting.is_some() {
+        if self.in_git_tab() || self.mouse.selecting || self.mouse.reporting.is_some() {
             return None;
         }
         let (id, g) = self.pane_at(self.mouse.pos.x as f32, self.mouse.pos.y as f32)?;
         let pane = self.panes.get(&id)?;
-        if pane.term.lock().mode().intersects(TermMode::MOUSE_MODE) && !self.modifiers.shift_key() {
-            return None;
-        }
         let (point, ..) = self.cell_at(pane, &g);
-        let link = self.link_at(pane, point)?;
+        let link = links::link_at(&pane.term.lock(), point)?;
         links::parse(&link.uri)?;
         Some((id, link.span))
     }
@@ -198,15 +207,18 @@ impl OsWindow {
         (*pane == id).then(|| span.clone())
     }
 
-    /// Underlines the link under the mouse while cmd is held, with a pointing hand.
+    /// Underlines the link under the mouse, and shows a pointing hand over it while cmd is held.
     pub(super) fn update_link_hover(&mut self) {
         let link = self.hovered_link();
-        if link == self.mouse.link {
-            return;
+        let pointer = link.is_some() && self.modifiers.super_key();
+        if pointer != self.mouse.pointer {
+            self.window.set_cursor(if pointer { CursorIcon::Pointer } else { CursorIcon::Text });
+            self.mouse.pointer = pointer;
         }
-        self.window.set_cursor(if link.is_some() { CursorIcon::Pointer } else { CursorIcon::Text });
-        self.mouse.link = link;
-        self.window.request_redraw();
+        if link != self.mouse.link {
+            self.mouse.link = link;
+            self.window.request_redraw();
+        }
     }
 
     /// A wheel or trackpad step as whole lines, positive up; trackpad pixels add up until they make a line.
@@ -255,4 +267,10 @@ impl OsWindow {
             self.window.request_redraw();
         }
     }
+}
+
+/// Where cmd+click at `point` would go: an allowed link, or a local file that exists.
+fn link_target(pane: &Pane, point: Point) -> Option<links::Target> {
+    let link = links::link_at(&pane.term.lock(), point)?;
+    links::parse(&link.uri).and_then(links::resolve)
 }

@@ -49,7 +49,7 @@ case to matching case, to ignoring it, and back. The bar shows the options that 
 matches (`3/17`); a search stops counting at 10,000 matches.
 
 Mouse: click to focus a window or tab, drag to select (double-click word, triple-click line,
-shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a web or mail link, including OSC 8 links such as `ls --hyperlink`. A local `file://` link opens in its default app, except that folders, executables and scripts or app files are revealed in Finder. Holding `cmd` underlines the link under the mouse.
+shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a web or mail link in your browser, including OSC 8 links such as `ls --hyperlink` and URLs that wrap onto the next row, and it works in programs that use the mouse too (an agent, vim, htop). A local `file://` link opens in its default app, except that folders, executables and scripts or app files are revealed in Finder. The link under the mouse is underlined, and holding `cmd` over it shows a pointing hand.
 
 Drag and drop: dropping files on a window types their paths into the pane you are typing in, each followed by a
 space, with spaces and other characters the shell treats specially escaped by a backslash (as Terminal.app does). They
