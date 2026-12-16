@@ -67,6 +67,18 @@ pub fn by_key(key: &str) -> Option<&'static AgentKind> {
     REGISTRY.iter().find(|k| k.key == key)
 }
 
+/// What the sessions panel calls an agent's pane: the title the agent gave its terminal when that says what it's
+/// doing (Claude Code titles it after the task), otherwise the agent's name. Spinners and other symbols agents
+/// put in front of the title are dropped.
+pub fn session_label(kind: &AgentKind, title: &str) -> String {
+    let topic = title.trim_start_matches(|c: char| !c.is_alphanumeric()).trim_end();
+    let generic = |t: &str| {
+        let t = t.to_lowercase();
+        t.is_empty() || t == kind.key || t == kind.label.to_lowercase() || kind.names.contains(&t.as_str()) || t == "purr"
+    };
+    if generic(topic) { kind.label.to_string() } else { topic.chars().filter(|c| !c.is_control()).collect() }
+}
+
 /// The command that resumes a session, to be typed (not run) in a fresh shell.
 pub fn resume_command(key: &str, session: Option<&str>) -> Option<String> {
     // The id ends up on a shell command line: only accept plain tokens.
@@ -300,6 +312,18 @@ mod tests {
         assert_eq!(identify("codex", &[]).map(|k| k.key), Some("codex"));
         assert_eq!(identify("/opt/bin/codex", &[]).map(|k| k.key), Some("codex"));
         assert_eq!(identify("python3", &s(&["python3", "-m", "aider"])).map(|k| k.key), Some("aider"));
+    }
+
+    #[test]
+    fn sessions_are_named_after_their_task() {
+        assert_eq!(session_label(claude(), "✳ Fix the login redirect"), "Fix the login redirect");
+        assert_eq!(session_label(claude(), "⠐ Fix the login redirect "), "Fix the login redirect");
+        assert_eq!(session_label(claude(), "✳ Claude Code"), "Claude Code");
+        assert_eq!(session_label(claude(), "claude"), "Claude Code");
+        assert_eq!(session_label(claude(), ""), "Claude Code");
+        assert_eq!(session_label(claude(), "✳ "), "Claude Code");
+        assert_eq!(session_label(claude(), "purr"), "Claude Code");
+        assert_eq!(session_label(claude(), "a\u{7}b"), "ab");
     }
 
     #[test]

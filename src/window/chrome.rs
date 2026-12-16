@@ -158,7 +158,11 @@ impl OsWindow {
             .into_iter()
             .filter_map(|(wi, t, id)| {
                 let p = self.panes.get(&id)?;
-                let label = p.agent.kind.map_or_else(|| p.title.clone(), |k| k.label.to_string());
+                let label = match p.agent.kind {
+                    Some(k) if p.agent.state != AgentState::Shell => crate::agents::session_label(k, &p.title),
+                    Some(k) => k.label.to_string(),
+                    None => p.title.clone(),
+                };
                 let (note, note_color) = match p.agent.state {
                     AgentState::Shell => ("shell", theme::dim(theme::FOREGROUND)),
                     AgentState::Working => ("working", config::AGENT_WORKING),

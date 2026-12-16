@@ -80,7 +80,8 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   (`SIDEBAR_OPACITY`, 0.80 against the terminal's 0.95). **[1] Workspaces** lists the window's
   workspaces (number, name, git branch, and a `●`: yellow when a pane is waiting for you, green when an agent finished
   and you haven't looked at it yet) with the active one's tabs
-  nested under it. **[2] Sessions** lists the active workspace's panes with their tab and state. Click to jump.
+  nested under it. **[2] Sessions** lists the active workspace's panes with their tab and state, each running agent under
+  the title it gave its terminal when that names its task (Claude Code's does), or else the agent's name. Click to jump.
 - **Panels, lazygit style.** Only the place the keyboard is gets a pale green frame: a panel or a pane, never both.
   `cmd+shift+1` and `cmd+shift+2` put the keyboard in a panel, and `ctrl+shift+]` / `[` step through the panels and
   the panes as one ring (workspaces, sessions, pane 1, pane 2, …); in a panel the terminal's cursor goes hollow. In a panel: `j`/`k` or the arrows move, `enter` opens (a workspace, a tab or a
