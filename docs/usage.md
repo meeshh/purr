@@ -111,6 +111,17 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   and `~/.codex/config.toml` (backups: `<file>.purr-bak-<time>`) for exact states and session ids. Gemini isn't supported yet.
 - **CLI.** Every pane gets `PURR_SOCKET` and `PURR_PANE`, so the `purr` command works inside purr. `./install.sh` links it into
   `~/.local/bin`; outside purr everything but `purr agent on|off` and `purr ws new` works.
+- **Panes from the command line.** `purr pane` lets a script, or an agent in one pane, drive the others:
+  - `purr pane list` prints one line per pane, tab-separated: id, workspace, tab number, state, agent (`-` for
+    none), title and folder. `PURR_PANE` is the id of the pane you're in.
+  - `purr pane read <id> [lines]` prints the pane's screen, or its last `lines` lines of scrollback and screen.
+  - `purr pane send <id> [--enter] <text>…` types the text into the pane as a paste (bracketed when the program asked
+    for it), then Return with `--enter`. `-` as the text reads it from stdin. With `--wait` it then waits until the
+    agent has started on the text and stopped working, and prints the state it ended in (`done`, `waiting` or
+    `shell`); an agent that hasn't started within 10 s is taken as it is.
+  - `purr pane wait <id>` waits until the pane's agent isn't `working` and prints its state.
+  `--timeout <seconds>` makes `send --wait` and `wait` give up (exit status 1). States come from agent mode's tracking,
+  so outside agent mode only agents with purr's hooks report them. The socket only accepts your own user's programs.
 - **State file.** `~/Library/Application Support/purr/state.toml` holds the settings and, in agent mode, the workspaces.
   On quit (`cmd+q`) it is saved with each workspace's window slot; on the next launch with agent mode as the default,
   purr reopens those windows with fresh shells in the saved folders and types `claude --resume <id>` (or the

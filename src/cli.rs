@@ -1,4 +1,4 @@
-//! `purr agent|ws|sound|banner|hooks|hook|--version …`: the command line side of the running app.
+//! `purr agent|ws|sound|banner|hooks|hook|pane|--version …`: the command line side of the running app.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::agents::HookEvent;
 use crate::ipc::{self, Command};
 
-const SUBCOMMANDS: &[&str] = &["agent", "ws", "sound", "banner", "hooks", "hook", "rebase-todo"];
+const SUBCOMMANDS: &[&str] = &["agent", "ws", "sound", "banner", "hooks", "hook", "rebase-todo", "pane"];
 
 /// Runs a subcommand and returns its exit code, or None when the args are
 /// not a purr subcommand (so `-psn_…` and no args still launch the GUI).
@@ -62,6 +62,7 @@ fn dispatch(sub: &str, rest: &[&str]) -> Result<String, String> {
         ("ws", ["new", name]) => new_workspace(name, None),
         ("ws", ["new", name, dir]) => new_workspace(name, Some(dir)),
         ("hooks", ["install", which]) => install(which),
+        ("pane", rest) => crate::cli_pane::dispatch(rest),
         _ => Err(usage(sub)),
     }
 }
@@ -82,7 +83,7 @@ fn socket() -> Option<PathBuf> {
 }
 
 /// Sends to the running purr and turns the reply line into a result.
-fn request(cmd: Command) -> Result<String, String> {
+pub(crate) fn request(cmd: Command) -> Result<String, String> {
     let path = socket().ok_or("run this inside purr")?;
     reply(ipc::send(&path, &cmd).map_err(|e| format!("cannot reach purr: {e}"))?)
 }

@@ -205,6 +205,9 @@ impl App {
                     String::from("error\tcould not start a shell")
                 }
             }
+            Command::PaneList | Command::PaneRead { .. } | Command::PaneSend { .. } | Command::PaneState { .. } => {
+                self.pane_command(command)
+            }
             Command::Hook { pane, agent, event, session } => {
                 let Some(w) = self.window_of(pane) else { return String::from("error\tno such pane") };
                 if let Some(p) = w.pane_mut(pane) {

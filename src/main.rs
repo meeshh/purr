@@ -4,6 +4,7 @@ mod agents;
 mod app;
 mod bindings;
 mod cli;
+mod cli_pane;
 mod config;
 mod drops;
 mod editor_commit;
