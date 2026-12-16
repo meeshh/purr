@@ -2,11 +2,12 @@ name: PR labels
 
 # Labels each pull request from its Conventional Commit title, so the notes GitHub generates for a release
 # (Lisa's Ship and release.yml both use --generate-notes) group it by .github/release.yml.
-# pull_request_target gives the token write access on forks too; nothing from the pull request is checked out
-# or run, and the title only reaches the script through an environment variable.
+# A plain pull_request run: pull_request_target never started on this repository (startup_failure on every
+# PR). Its token can only write labels for branches of this repository, so pull requests from forks are left
+# for the person merging them to label. The title only reaches the script through an environment variable.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened]
 
 permissions:
@@ -14,6 +15,7 @@ permissions:
 
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
