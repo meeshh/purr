@@ -10,6 +10,7 @@ use crate::agents::Signal;
 use crate::bindings::Action;
 use crate::config::{self};
 use crate::input;
+use crate::pane::Pane;
 
 use super::{AppRequest, Clipboard, OsWindow, Spawner};
 
@@ -24,7 +25,7 @@ impl OsWindow {
             Quit => Some(AppRequest::Quit),
             ToggleAgentMode => Some(AppRequest::ToggleAgentMode),
             TogglePalette => self.palette.take().is_none().then_some(AppRequest::OpenPalette),
-            Copy | Paste => {
+            Copy | Paste | CopyScrollback | CopySessionId => {
                 self.use_clipboard(action, clipboard);
                 None
             }
@@ -47,8 +48,8 @@ impl OsWindow {
     }
 
     fn use_clipboard(&mut self, action: Action, clipboard: &mut Clipboard) {
-        if action == Action::Copy {
-            if let Some(text) = self.active_pane().and_then(|p| p.term.lock().selection_to_string()) {
+        if action != Action::Paste {
+            if let Some(text) = self.active_pane().and_then(|p| copied_text(p, action)) {
                 clipboard.set(text);
             }
             return;
@@ -119,6 +120,13 @@ impl OsWindow {
             ScrollTop => self.scroll(Scroll::Top),
             ScrollBottom => self.scroll(Scroll::Bottom),
             PrevPrompt | NextPrompt | SelectOutput => self.prompt_action(action),
+            ResetTerminal => {
+                if let Some(pane) = self.active_pane() {
+                    let mut term = pane.term.lock();
+                    crate::term_tools::reset_modes(&mut term);
+                    term.scroll_display(Scroll::Bottom);
+                }
+            }
             ClearToCursor => {
                 if let Some(pane) = self.active_pane() {
                     pane.term.lock().clear_screen(ClearMode::Saved);
@@ -210,6 +218,16 @@ impl OsWindow {
             pane.term.lock().scroll_display(scroll);
             self.window.request_redraw();
         }
+    }
+}
+
+/// What a copy action takes from `pane`: the selection, all of its text, or its agent's session id.
+fn copied_text(pane: &Pane, action: Action) -> Option<String> {
+    match action {
+        Action::Copy => pane.term.lock().selection_to_string(),
+        Action::CopyScrollback => Some(crate::term_tools::all_text(&pane.term.lock())).filter(|t| !t.is_empty()),
+        Action::CopySessionId => pane.agent.session_id.clone(),
+        _ => None,
     }
 }
 

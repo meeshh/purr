@@ -51,6 +51,9 @@ impl OsWindow {
                 out.push(Command::new(format!("Go to tab {}: {title}", i + 1), w(FocusTab(i))));
             }
         }
+        if self.active_pane().is_some_and(|p| p.agent.session_id.is_some()) {
+            out.push(Command::new("Copy the agent's session id", w(CopySessionId)));
+        }
         if self.agent_mode {
             out.push(Command::new("Focus the workspaces panel", w(FocusPanel(Panel::Workspaces))));
             out.push(Command::new("Focus the sessions panel", w(FocusPanel(Panel::Sessions))));
@@ -75,6 +78,8 @@ impl OsWindow {
             ("New OS window", NewOsWindow),
             ("Toggle fullscreen", ToggleFullscreen),
             ("Clear the screen and scrollback", ClearToCursor),
+            ("Reset the terminal (stuck mouse or keys)", ResetTerminal),
+            ("Copy the scrollback", CopyScrollback),
             ("Bigger font", FontBigger),
             ("Smaller font", FontSmaller),
             ("Reset font size", FontReset),

@@ -57,6 +57,12 @@ arrive as a paste, so Claude Code and other agents that look for pasted image pa
 dragged straight from macOS's floating thumbnail is copied to `$TMPDIR/purr-drops` first, since macOS deletes the
 original soon after the drop.
 
+**Reset Terminal** (Edit menu or the palette) turns off what a crashed or killed program left on: mouse
+reporting (clicks typing `[<0;12;5M`), bracketed paste, application cursor keys, the
+alternate screen, a hidden cursor, colours and the line-drawing charset. The shell keeps running and the text stays.
+**Copy Scrollback** (Edit menu or the palette) copies everything the pane holds as text, and, when an agent's hook
+reported its session, the palette offers to copy the session id.
+
 Clipboard: programs can copy with OSC 52 (vim, tmux, ssh sessions), but only from the pane you are typing in,
 and up to 4 MiB. They can never read the clipboard.
 
@@ -64,7 +70,7 @@ and up to 4 MiB. They can never read the clipboard.
 
 purr has a full macOS menu bar. **purr** holds About, the agent mode, agent-mode-at-launch, sound and banner
 switches (with checkmarks), Hide and Quit. **Shell** makes and closes windows, tabs, splits and workspaces.
-**Edit** has copy, paste and clear. **View** has the palette, the shortcut list, the git view and lazygit, the panels, layouts, Zoom Split, font size and
+**Edit** has copy, paste, copy scrollback, clear and reset terminal. **View** has the palette, the shortcut list, the git view and lazygit, the panels, layouts, Zoom Split, font size and
 full screen. **Window** steps through tabs and workspaces and lists the open windows. **Help** has the shortcut list
 and the project page. Items show their shortcut only where the shortcut does exactly the same thing.
 

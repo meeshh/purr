@@ -112,7 +112,10 @@ impl Builder {
             self.action("Copy", Copy, ("c", CMD)),
             self.action("Paste", Paste, ("v", CMD)),
             Separator,
+            self.plain("Copy Scrollback", CopyScrollback),
+            Separator,
             self.action("Clear Screen and Scrollback", ClearToCursor, ("k", CMD | SHIFT)),
+            self.plain("Reset Terminal", ResetTerminal),
         ]
     }
 

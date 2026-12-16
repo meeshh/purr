@@ -28,6 +28,7 @@ mod process;
 mod search;
 mod state;
 mod tap;
+mod term_tools;
 mod window;
 
 use winit::event_loop::{ControlFlow, EventLoop};
