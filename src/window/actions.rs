@@ -196,6 +196,18 @@ impl OsWindow {
         }
     }
 
+    /// Types `text` into the active pane as a paste (bracketed when the program asked), then Return when `enter`.
+    pub fn type_text(&mut self, text: &str, enter: bool) {
+        let Some(pane) = self.active_pane() else { return };
+        let mode = *pane.term.lock().mode();
+        pane.write(input::paste_bytes(text, mode));
+        if enter {
+            pane.write(&b"\r"[..]);
+        }
+        self.scroll(Scroll::Bottom);
+        self.note_input();
+    }
+
     fn write_to_active(&mut self, bytes: &'static [u8]) {
         if let Some(pane) = self.active_pane() {
             pane.term.lock().scroll_display(Scroll::Bottom);

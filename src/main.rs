@@ -27,6 +27,7 @@ mod palette;
 mod pane;
 mod process;
 mod search;
+mod snippets;
 mod state;
 mod tap;
 mod term_tools;

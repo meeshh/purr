@@ -1,4 +1,4 @@
-//! `purr agent|ws|sound|banner|hooks|hook|pane|--version …`: the command line side of the running app.
+//! `purr agent|ws|sound|banner|hooks|hook|pane|snippet|--version …`: the command line side of the running app.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::agents::HookEvent;
 use crate::ipc::{self, Command};
 
-const SUBCOMMANDS: &[&str] = &["agent", "ws", "sound", "banner", "hooks", "hook", "rebase-todo", "pane"];
+const SUBCOMMANDS: &[&str] = &["agent", "ws", "sound", "banner", "hooks", "hook", "rebase-todo", "pane", "snippet"];
 
 /// Runs a subcommand and returns its exit code, or None when the args are
 /// not a purr subcommand (so `-psn_…` and no args still launch the GUI).
@@ -63,6 +63,7 @@ fn dispatch(sub: &str, rest: &[&str]) -> Result<String, String> {
         ("ws", ["new", name, dir]) => new_workspace(name, Some(dir)),
         ("hooks", ["install", which]) => install(which),
         ("pane", rest) => crate::cli_pane::dispatch(rest),
+        ("snippet", rest) => crate::snippets::cli(rest),
         _ => Err(usage(sub)),
     }
 }

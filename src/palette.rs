@@ -54,6 +54,11 @@ pub enum PaletteAction {
     Window(Action),
     /// Switches the palette to its `?` list of shortcuts.
     ShowShortcuts,
+    /// Types a saved snippet into the active pane, then Return when `run`.
+    Snippet {
+        text: String,
+        run: bool,
+    },
 }
 
 /// A row of the palette that does something: its label, its shortcut if it has one, and what it runs.
@@ -100,6 +105,18 @@ pub fn actions(agent_mode: bool, settings: &State, parked: &[(u64, String)]) -> 
     }
     out.push(Command::new("Show keyboard shortcuts", ShowShortcuts));
     out
+}
+
+/// A palette row for each saved snippet.
+pub fn snippet_commands(snippets: &[crate::snippets::Snippet]) -> Vec<Command> {
+    snippets
+        .iter()
+        .map(|s| Command {
+            label: crate::snippets::label(s),
+            keys: if s.run { "runs".to_string() } else { String::new() },
+            action: PaletteAction::Snippet { text: s.text.clone(), run: s.run },
+        })
+        .collect()
 }
 
 /// The `?` list: every shortcut, each runnable.
