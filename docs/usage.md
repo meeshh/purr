@@ -206,6 +206,12 @@ and adds one line to your startup file that sources it.
 Marks are kept for the scrollback and cleared by `cmd+shift+k`, by `clear` and when the window's width in columns
 changes. Programs on the alternate screen (vim, less) don't get marks, and the jump and select shortcuts do nothing there.
 
+## Environment
+
+Every pane's shell gets `TERM_PROGRAM=purr` and `TERM_PROGRAM_VERSION` (so tools and prompts can tell they run in
+purr, whatever terminal launched the app), `COLORTERM=truecolor`, and `FORCE_HYPERLINK=1`, since purr opens OSC 8
+links. Panes also get `PURR_SOCKET` and `PURR_PANE` for the `purr` command (see [Agent mode](#agent-mode)).
+
 ## Debugging
 
 `PURR_SNAPSHOT=/path/frame.bmp` saves each rendered frame. Debug builds also take

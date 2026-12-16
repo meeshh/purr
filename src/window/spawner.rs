@@ -16,6 +16,17 @@ pub struct Spawner {
     pub next_workspace: u64,
 }
 
+/// What programs look at to learn which terminal they run in. `TERM` and `COLORTERM` come from
+/// alacritty's `setup_env`; these replace whatever the app inherited from the terminal that launched it.
+fn terminal_env() -> HashMap<String, String> {
+    HashMap::from([
+        ("TERM_PROGRAM".to_string(), "purr".to_string()),
+        ("TERM_PROGRAM_VERSION".to_string(), env!("CARGO_PKG_VERSION").to_string()),
+        // purr opens OSC 8 links (cmd+click), so tools may print them without checking.
+        ("FORCE_HYPERLINK".to_string(), "1".to_string()),
+    ])
+}
+
 impl Spawner {
     pub(super) fn new_workspace_id(&mut self) -> u64 {
         let id = self.next_workspace;
@@ -30,10 +41,9 @@ impl Spawner {
 
     pub(super) fn spawn_program(&mut self, size: WindowSize, cwd: Option<PathBuf>, program: Program) -> Option<Pane> {
         self.next_id += 1;
-        let env = HashMap::from([
-            ("PURR_SOCKET".to_string(), self.socket.to_string_lossy().into_owned()),
-            ("PURR_PANE".to_string(), self.next_id.to_string()),
-        ]);
+        let mut env = terminal_env();
+        env.insert("PURR_SOCKET".to_string(), self.socket.to_string_lossy().into_owned());
+        env.insert("PURR_PANE".to_string(), self.next_id.to_string());
         match Pane::spawn(EventProxy::new(self.proxy.clone(), self.next_id), size, Launch { cwd, env, program }) {
             Ok(pane) => Some(pane),
             Err(e) => {
@@ -41,5 +51,16 @@ impl Spawner {
                 None
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn panes_say_they_run_in_purr() {
+        let env = super::terminal_env();
+        assert_eq!(env.get("TERM_PROGRAM").map(String::as_str), Some("purr"));
+        assert_eq!(env.get("TERM_PROGRAM_VERSION").map(String::as_str), Some(env!("CARGO_PKG_VERSION")));
+        assert_eq!(env.get("FORCE_HYPERLINK").map(String::as_str), Some("1"));
     }
 }
