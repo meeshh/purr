@@ -60,6 +60,12 @@ pub enum Action {
     Lazygit,
     /// purr's git view in its own tab, or back from it.
     GitView,
+    /// Turns off the modes a crashed program left on (mouse reporting, bracketed paste, …).
+    ResetTerminal,
+    /// Copies the pane's scrollback and screen as text.
+    CopyScrollback,
+    /// Copies the id of the agent session in the pane, when a hook reported one.
+    CopySessionId,
 }
 
 /// Where the keyboard goes in agent mode: the terminal, or one of the sidebar's panels.
