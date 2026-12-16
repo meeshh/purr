@@ -5,7 +5,6 @@
 
 use std::ffi::OsString;
 use std::fs::Metadata;
-use std::ops::Range;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -13,7 +12,7 @@ use std::path::{Path, PathBuf};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::Term;
-use alacritty_terminal::term::cell::{Cell, Hyperlink};
+use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
 
 use crate::input;
 
@@ -157,28 +156,53 @@ pub struct Link {
 pub enum Span {
     /// Every cell carrying this OSC 8 hyperlink, on any line.
     Osc8(Hyperlink),
-    /// A URL found in the text of one line.
-    Text { line: Line, cols: Range<usize> },
+    /// A URL found in the text, from its first cell to its last, which may be on a later row when the line wraps.
+    Text { start: Point, end: Point },
 }
 
 impl Span {
     pub fn contains(&self, cell: &Cell, point: Point) -> bool {
         match self {
             Span::Osc8(h) => cell.hyperlink().as_ref() == Some(h),
-            Span::Text { line, cols } => *line == point.line && cols.contains(&point.column.0),
+            Span::Text { start, end } => (*start..=*end).contains(&point),
         }
     }
 }
 
-/// The link at `point`: an OSC 8 hyperlink, else a URL in the row's text.
+/// How many rows a wrapped line is followed up and down from the mouse, so a huge one doesn't slow it down.
+const MAX_WRAPPED_ROWS: i32 = 16;
+
+/// The link at `point`: an OSC 8 hyperlink, else a URL in the text of its line, followed across rows the
+/// terminal wrapped.
 pub fn link_at<T>(term: &Term<T>, point: Point) -> Option<Link> {
     if let Some(h) = term.grid()[point].hyperlink() {
         return Some(Link { uri: h.uri().to_string(), span: Span::Osc8(h) });
     }
-    let row = &term.grid()[point.line];
-    let text: String = (0..term.columns()).map(|c| row[Column(c)].c).collect();
-    let (cols, uri) = input::url_span(&text, point.column.0)?;
-    Some(Link { uri, span: Span::Text { line: point.line, cols } })
+    let cols = term.columns();
+    let (top, bottom) = wrapped_rows(term, point.line);
+    let text: String = (top.0..=bottom.0)
+        .flat_map(|line| {
+            let row = &term.grid()[Line(line)];
+            (0..cols).map(move |c| row[Column(c)].c)
+        })
+        .collect();
+    let at = |i: usize| Point::new(Line(top.0 + (i / cols) as i32), Column(i % cols));
+    let col = (point.line.0 - top.0) as usize * cols + point.column.0;
+    let (range, uri) = input::url_span(&text, col)?;
+    Some(Link { uri, span: Span::Text { start: at(range.start), end: at(range.end - 1) } })
+}
+
+/// The first and last rows of the line through `line`, which the terminal may have wrapped onto several.
+fn wrapped_rows<T>(term: &Term<T>, line: Line) -> (Line, Line) {
+    let wraps = |l: i32| term.grid()[Line(l)][term.last_column()].flags.contains(Flags::WRAPLINE);
+    let (mut top, mut bottom) = (line.0, line.0);
+    while top > term.topmost_line().0 && line.0 - top < MAX_WRAPPED_ROWS && wraps(top - 1) {
+        top -= 1;
+    }
+    while bottom < term.bottommost_line().0 && bottom - line.0 < MAX_WRAPPED_ROWS && wraps(bottom) {
+        bottom += 1;
+    }
+    (Line(top), Line(bottom))
 }
 
 #[cfg(test)]
