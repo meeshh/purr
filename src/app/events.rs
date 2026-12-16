@@ -118,6 +118,10 @@ impl ApplicationHandler<UserEvent> for App {
                 win.mouse_input(state, button);
                 None
             }
+            WindowEvent::DroppedFile(path) => {
+                win.file_dropped(&path);
+                None
+            }
             WindowEvent::MouseWheel { delta, .. } => {
                 win.wheel(delta);
                 None

@@ -194,6 +194,24 @@ pub fn paste_bytes(text: &str, mode: TermMode) -> Vec<u8> {
     }
 }
 
+/// A dropped file's path as the shell should see it: characters the shell treats specially get a backslash, as
+/// Terminal.app does, so agents that look for pasted paths (Claude Code) still find them. A control character
+/// becomes `?`, which still globs to the file, so a crafted file name can't press Return.
+pub fn quote_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        if c.is_control() {
+            out.push('?');
+            continue;
+        }
+        if !(c.is_alphanumeric() || "/._-+,:@%=".contains(c)) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Whether pasting `text` would run commands without a chance to look at them:
 /// the program hasn't asked for bracketed paste, so each line break acts as Return.
 pub fn paste_runs_commands(text: &str, mode: TermMode) -> bool {
@@ -310,5 +328,14 @@ mod tests {
     fn file_links_are_not_urls() {
         assert_eq!(url_at("file:///tmp/x.command", 3), None);
         assert_eq!(url_at("mail mailto:a@b.c", 8).as_deref(), Some("mailto:a@b.c"));
+    }
+
+    #[test]
+    fn dropped_paths_are_escaped() {
+        assert_eq!(quote_path("/Users/me/notes.md"), "/Users/me/notes.md");
+        assert_eq!(quote_path("/tmp/Screen Shot (1).png"), "/tmp/Screen\\ Shot\\ \\(1\\).png");
+        assert_eq!(quote_path("/tmp/it's $HOME;x"), "/tmp/it\\'s\\ \\$HOME\\;x");
+        assert_eq!(quote_path("/tmp/a\nrm -rf ~"), "/tmp/a?rm\\ -rf\\ \\~");
+        assert_eq!(quote_path("/tmp/café"), "/tmp/café");
     }
 }

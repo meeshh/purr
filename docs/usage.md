@@ -48,6 +48,12 @@ The search is plain text (no regular expressions), and case-insensitive unless t
 Mouse: click to focus a window or tab, drag to select (double-click word, triple-click line,
 shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a web or mail link, including OSC 8 links such as `ls --hyperlink`. A local `file://` link opens in its default app, except that folders, executables and scripts or app files are revealed in Finder. Holding `cmd` underlines the link under the mouse.
 
+Drag and drop: dropping files on a window types their paths into the pane you are typing in, each followed by a
+space, with spaces and other characters the shell treats specially escaped by a backslash (as Terminal.app does). They
+arrive as a paste, so Claude Code and other agents that look for pasted image paths attach a dropped image. A screenshot
+dragged straight from macOS's floating thumbnail is copied to `$TMPDIR/purr-drops` first, since macOS deletes the
+original soon after the drop.
+
 Clipboard: programs can copy with OSC 52 (vim, tmux, ssh sessions), but only from the pane you are typing in,
 and up to 4 MiB. They can never read the clipboard.
 

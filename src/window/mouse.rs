@@ -35,6 +35,25 @@ impl OsWindow {
         (Point::new(Line(line as i32 - offset), Column(col)), side, col, line)
     }
 
+    /// Types a dropped file's path into the pane you are typing in, followed by a space so several drops read
+    /// as separate words. It goes as a paste, so a program that asked for bracketed paste sees one.
+    pub fn file_dropped(&mut self, path: &std::path::Path) {
+        if self.palette.is_some() || self.in_git_tab() {
+            return;
+        }
+        let Some(pane) = self.active_pane() else { return };
+        let path = crate::drops::path_to_type(path, &crate::drops::keep_dir());
+        let text = format!("{} ", input::quote_path(&path.to_string_lossy()));
+        let mode = {
+            let mut term = pane.term.lock();
+            term.scroll_display(alacritty_terminal::grid::Scroll::Bottom);
+            *term.mode()
+        };
+        pane.write(input::paste_bytes(&text, mode));
+        self.window.focus_window();
+        self.note_input();
+    }
+
     pub fn cursor_moved(&mut self, pos: PhysicalPosition<f64>) {
         self.mouse.pos = pos;
         self.drag_or_report();
