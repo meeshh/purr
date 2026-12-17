@@ -41,7 +41,7 @@ impl OsWindow {
         for (i, label) in self.tab_labels().into_iter().enumerate() {
             let is_active = self.ws().is_some_and(|ws| ws.active_tab == i);
             let (fg, bg, style) = if is_active {
-                (theme::ACTIVE_TAB_FG, theme::ACTIVE_TAB_BG, FontStyle::Bold)
+                (theme::ACTIVE_TAB_FG, theme::active_tab_bg(self.active_ws), FontStyle::Bold)
             } else {
                 (theme::INACTIVE_TAB_FG, theme::INACTIVE_TAB_BG, FontStyle::Regular)
             };
@@ -59,11 +59,6 @@ impl OsWindow {
             self.tab_hits.push((Rect::new(start, y, x - start, h), i));
             // Tabs overlap at their slants, like kitty's.
             x -= cw * 0.5;
-        }
-        // The active workspace's colour, over the tabs, which span the full height.
-        if self.ws().is_some() {
-            let strip = Rect::new(left, y, size.width as f32 - left, (2.0 * self.scale()).round().max(1.0));
-            p.back.push(Instance::rect(strip, rgba(theme::workspace_color(self.active_ws), 1.0)));
         }
     }
 

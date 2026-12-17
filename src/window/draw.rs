@@ -137,7 +137,7 @@ impl OsWindow {
         if multiple || self.agent_mode {
             let bell = self.panes.get(&id).is_some_and(|p| p.bell);
             let color = if is_active && typing {
-                theme::ACTIVE_BORDER
+                theme::active_border(self.active_ws)
             } else if bell {
                 theme::BELL_BORDER
             } else {

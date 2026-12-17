@@ -142,6 +142,16 @@ pub mod theme {
         mix(workspace_color(index), BACKGROUND, 35)
     }
 
+    /// The active tab's background in workspace `index`: its colour.
+    pub fn active_tab_bg(index: usize) -> Rgb {
+        workspace_color(index)
+    }
+
+    /// The frame of the pane (or git panel) you type into in workspace `index`: its colour.
+    pub fn active_border(index: usize) -> Rgb {
+        workspace_color(index)
+    }
+
     /// `percent_a` per cent of `a` over `b`, per channel.
     fn mix(a: Rgb, b: Rgb, percent_a: u16) -> Rgb {
         let channel = |i: usize| ((a[i] as u16 * percent_a + b[i] as u16 * (100 - percent_a)) / 100) as u8;
@@ -163,6 +173,16 @@ pub mod theme {
             for i in 0..8 {
                 assert_ne!(workspace_color_faint(i), workspace_color(i));
             }
+        }
+
+        #[test]
+        fn active_colours_follow_the_workspace() {
+            for i in [0, 1, 5, 7, 8, 9, 15, 16] {
+                assert_eq!(active_tab_bg(i), workspace_color(i));
+                assert_eq!(active_border(i), workspace_color(i));
+            }
+            assert_eq!(active_tab_bg(8), active_tab_bg(0));
+            assert_ne!(active_border(0), ACCENT);
         }
 
         #[test]

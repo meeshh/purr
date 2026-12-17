@@ -150,7 +150,8 @@ impl OsWindow {
         let border = area.inset(config::WINDOW_MARGIN * s);
         let bw = if self.agent_mode { config::BORDER_WIDTH_PX } else { 0.0 };
         if self.agent_mode {
-            let color = if self.panel == crate::bindings::Panel::Terminal { theme::ACTIVE_BORDER } else { theme::INACTIVE_BORDER };
+            let color =
+                if self.panel == crate::bindings::Panel::Terminal { theme::active_border(self.active_ws) } else { theme::INACTIVE_BORDER };
             p.back.push(Instance::frame(border, config::FRAME_RADIUS * s, bw, rgba(color, 1.0)));
         }
         let text = border.inset(bw + config::WINDOW_PADDING * s);
