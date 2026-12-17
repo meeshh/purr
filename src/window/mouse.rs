@@ -16,7 +16,7 @@ use crate::input::{self, MouseReport};
 use crate::links;
 use crate::pane::{Pane, PaneId};
 
-use super::{OsWindow, PaneGeometry};
+use super::{AppRequest, OsWindow, PaneGeometry};
 
 impl OsWindow {
     fn pane_at(&self, x: f32, y: f32) -> Option<(PaneId, PaneGeometry)> {
@@ -105,11 +105,20 @@ impl OsWindow {
         false
     }
 
-    pub fn mouse_input(&mut self, state: ElementState, button: MouseButton) {
+    pub fn mouse_input(&mut self, state: ElementState, button: MouseButton) -> Option<AppRequest> {
         let (x, y) = (self.mouse.pos.x as f32, self.mouse.pos.y as f32);
-        if state == ElementState::Pressed && button == MouseButton::Left && self.chrome_click(x, y) {
-            return;
+        let left_press = state == ElementState::Pressed && button == MouseButton::Left;
+        if left_press && self.update_footer_hit(x, y) {
+            return Some(AppRequest::Update);
         }
+        if left_press && self.chrome_click(x, y) {
+            return None;
+        }
+        self.pane_mouse_input(state, button, (x, y));
+        None
+    }
+
+    fn pane_mouse_input(&mut self, state: ElementState, button: MouseButton, (x, y): (f32, f32)) {
         let Some((id, g)) = self.pane_at(x, y) else { return };
         if state == ElementState::Pressed {
             self.focus_panel(Panel::Terminal);

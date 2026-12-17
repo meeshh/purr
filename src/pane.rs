@@ -53,6 +53,8 @@ pub enum UserEvent {
     CommandEnd(PaneId, crate::finished::Ended),
     /// A git view's worker has news.
     GitWake,
+    /// The updater has news.
+    Update(crate::update::Event),
 }
 
 /// Sends one pane's terminal events to the app's event loop.

@@ -10,6 +10,15 @@ fn yes() -> bool {
     true
 }
 
+/// A setting that is on unless the file says otherwise. A newtype, so `State` keeps to three plain bools.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct On(pub bool);
+
+fn on() -> On {
+    On(true)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
@@ -18,6 +27,9 @@ pub struct State {
     pub sound: bool,
     #[serde(default = "yes")]
     pub banner: bool,
+    /// Whether to look for a newer release once a day (`update_check = false` turns it off).
+    #[serde(default = "on")]
+    pub update_check: On,
     pub next_workspace_id: u64,
     pub workspaces: Vec<SavedWorkspace>,
     /// The purr version that last ran; a different one means an update. Absent in older state files.
@@ -26,7 +38,15 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { agent_default: false, sound: true, banner: true, next_workspace_id: 0, workspaces: Vec::new(), last_seen_version: None }
+        State {
+            agent_default: false,
+            sound: true,
+            banner: true,
+            update_check: on(),
+            next_workspace_id: 0,
+            workspaces: Vec::new(),
+            last_seen_version: None,
+        }
     }
 }
 
@@ -141,6 +161,7 @@ mod tests {
             agent_default: true,
             sound: false,
             banner: true,
+            update_check: On(false),
             next_workspace_id: 7,
             last_seen_version: Some("0.1.9".into()),
             workspaces: vec![SavedWorkspace {

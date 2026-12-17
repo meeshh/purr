@@ -26,6 +26,9 @@ cask "purr" do
   # macOS 11 (Big Sur), purr's minimum, is also the oldest release Homebrew runs on.
   depends_on :macos
 
+  # purr updates itself, so Homebrew needn't upgrade it.
+  auto_updates true
+
   app "purr.app"
   binary "#{appdir}/purr.app/Contents/MacOS/purr"
 EOF

@@ -133,6 +133,11 @@ fn spawn_open(args: &[&OsStr]) {
 /// Asks a yes/no question in a modal alert; true when `confirm` is chosen.
 /// Return confirms and Escape cancels, as in any macOS alert.
 pub fn ask(message: &str, detail: &str, confirm: &str) -> bool {
+    ask_with(message, detail, confirm, "Cancel")
+}
+
+/// Like `ask`, with the second button named `cancel`.
+pub fn ask_with(message: &str, detail: &str, confirm: &str, cancel: &str) -> bool {
     /// `NSAlertFirstButtonReturn`.
     const FIRST_BUTTON: isize = 1000;
     let Some(class) = class(c"NSAlert") else { return false };
@@ -143,7 +148,7 @@ pub fn ask(message: &str, detail: &str, confirm: &str) -> bool {
         let _: () = msg_send![&*alert, setMessageText: ns_string(message)];
         let _: () = msg_send![&*alert, setInformativeText: ns_string(detail)];
         let _: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: ns_string(confirm)];
-        let _: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: ns_string("Cancel")];
+        let _: *mut AnyObject = msg_send![&*alert, addButtonWithTitle: ns_string(cancel)];
         let answer: isize = msg_send![&*alert, runModal];
         answer == FIRST_BUTTON
     }

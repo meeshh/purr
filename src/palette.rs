@@ -56,6 +56,8 @@ pub enum PaletteAction {
     ShowShortcuts,
     /// Opens the release notes of this version.
     WhatsNew,
+    /// Does what the sidebar's update line does: download, open the release page or restart.
+    Update,
     /// Types a saved snippet into the active pane, then Return when `run`.
     Snippet {
         text: String,
