@@ -19,6 +19,8 @@ struct PanelRow {
     note: &'static str,
     note_color: Rgb,
     current: bool,
+    /// The workspace whose colour marks the row.
+    workspace: Option<usize>,
 }
 
 impl OsWindow {
@@ -57,6 +59,11 @@ impl OsWindow {
             self.tab_hits.push((Rect::new(start, y, x - start, h), i));
             // Tabs overlap at their slants, like kitty's.
             x -= cw * 0.5;
+        }
+        // The active workspace's colour, over the tabs, which span the full height.
+        if self.ws().is_some() {
+            let strip = Rect::new(left, y, size.width as f32 - left, (2.0 * self.scale()).round().max(1.0));
+            p.back.push(Instance::rect(strip, rgba(theme::workspace_color(self.active_ws), 1.0)));
         }
     }
 
@@ -128,23 +135,23 @@ impl OsWindow {
             }
         };
         let row = |hit: SidebarHit| -> Option<PanelRow> {
-            let (text, (note, note_color), current) = match hit {
+            let (text, (note, note_color), current, workspace) = match hit {
                 SidebarHit::Workspace(i) => {
                     let ws = &self.workspaces[i];
                     let branch = ws.branch.as_ref().map_or(String::new(), |b| format!(" ({b})"));
                     let panes: Vec<&[PaneId]> = ws.tabs.iter().map(|t| t.panes.as_slice()).collect();
-                    (format!("{} {}{branch}", i + 1, ws.name), note(&panes), i == self.active_ws)
+                    (format!("{} {}{branch}", i + 1, ws.name), note(&panes), i == self.active_ws, i)
                 }
                 SidebarHit::Tab(t) => {
                     let ws = self.ws()?;
                     let tab = &ws.tabs[t];
                     let title = self.tab_title(tab);
                     let corner = if t + 1 == ws.tabs.len() { "└" } else { "├" };
-                    (format!(" {corner} {}: {title}", t + 1), note(&[&tab.panes]), t == ws.active_tab)
+                    (format!(" {corner} {}: {title}", t + 1), note(&[&tab.panes]), t == ws.active_tab, self.active_ws)
                 }
                 SidebarHit::Pane(_) => return None,
             };
-            Some(PanelRow { hit, text, note, note_color, current })
+            Some(PanelRow { hit, text, note, note_color, current, workspace: Some(workspace) })
         };
         self.workspace_rows().into_iter().filter_map(row).collect()
     }
@@ -176,6 +183,7 @@ impl OsWindow {
                     note,
                     note_color,
                     current: Some(id) == active,
+                    workspace: Some(wi),
                 })
             })
             .collect()
@@ -231,13 +239,24 @@ impl OsWindow {
         } else {
             (theme::FOREGROUND, FontStyle::Regular)
         };
+        let cw = self.glyphs.metrics.cell_w;
+        if let Some(w) = row.workspace {
+            let marker = Rect::new(at[0], at[1], (cw * 0.5).round(), self.glyphs.metrics.cell_h);
+            p.back.push(Instance::rect(marker, rgba(self.workspace_marker_color(w), 1.0)));
+        }
         let note_cols = row.note.chars().count();
-        let max_cols = if note_cols > 0 { cols.saturating_sub(note_cols + 1) } else { cols };
-        self.draw_text(p, &Text { at, text: &row.text, color, style, max_cols });
+        let text_cols = cols.saturating_sub(1);
+        let max_cols = if note_cols > 0 { text_cols.saturating_sub(note_cols + 1) } else { text_cols };
+        self.draw_text(p, &Text { at: [at[0] + cw, at[1]], text: &row.text, color, style, max_cols });
         if note_cols > 0 {
             let color = if selected { theme::ACTIVE_TAB_FG } else { row.note_color };
-            let at = [at[0] + (cols - note_cols) as f32 * self.glyphs.metrics.cell_w, at[1]];
+            let at = [at[0] + (cols - note_cols) as f32 * cw, at[1]];
             self.draw_text(p, &Text { at, text: row.note, color, style: FontStyle::Regular, max_cols: note_cols });
         }
+    }
+
+    /// Full strength for the active workspace, faint for the others.
+    fn workspace_marker_color(&self, w: usize) -> Rgb {
+        if w == self.active_ws { theme::workspace_color(w) } else { theme::workspace_color_faint(w) }
     }
 }

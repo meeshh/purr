@@ -88,6 +88,10 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   and you haven't looked at it yet) with the active one's tabs
   nested under it. **[2] Sessions** lists the active workspace's panes with their tab and state, each running agent under
   the title it gave its terminal when that names its task (Claude Code's does), or else the agent's name. Click to jump.
+  Each workspace has a colour. A bar at the left of its rows (workspace, tabs, sessions) shows it at full strength for
+  the active workspace and faint for the others, and the tab bar has a thin strip on top in the active workspace's
+  colour. Colours follow the workspace's position, so they shift when an earlier workspace closes. Other workspaces'
+  sessions keep their `name:tab` prefix.
 - **Panels, lazygit style.** Only the place the keyboard is gets a pale green frame: a panel or a pane, never both.
   `cmd+shift+1` and `cmd+shift+2` put the keyboard in a panel, and `ctrl+shift+]` / `[` step through the panels and
   the panes as one ring (workspaces, sessions, pane 1, pane 2, …); in a panel the terminal's cursor goes hollow. In a panel: `j`/`k` or the arrows move, `enter` opens (a workspace, a tab or a
