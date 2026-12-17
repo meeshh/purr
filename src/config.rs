@@ -120,4 +120,61 @@ pub mod theme {
     pub fn dim(c: Rgb) -> Rgb {
         [(c[0] as u16 * 2 / 3) as u8, (c[1] as u16 * 2 / 3) as u8, (c[2] as u16 * 2 / 3) as u8]
     }
+
+    /// One hue per workspace (by index, wrapping), clear of the accent green and the agent state colours.
+    pub const WORKSPACE_COLORS: [Rgb; 8] = [
+        [0xCB, 0xA6, 0xF7],
+        [0xFA, 0xB3, 0x87],
+        [0x94, 0xE2, 0xD5],
+        [0xF5, 0xC2, 0xE7],
+        [0x74, 0xC7, 0xEC],
+        [0xEB, 0xA0, 0xAC],
+        [0xB4, 0xBE, 0xFE],
+        [0xF2, 0xCD, 0xCD],
+    ];
+
+    pub fn workspace_color(index: usize) -> Rgb {
+        WORKSPACE_COLORS[index % WORKSPACE_COLORS.len()]
+    }
+
+    /// The faint version for other workspaces' rows: 35% of the hue over the background.
+    pub fn workspace_color_faint(index: usize) -> Rgb {
+        mix(workspace_color(index), BACKGROUND, 35)
+    }
+
+    /// `percent_a` per cent of `a` over `b`, per channel.
+    fn mix(a: Rgb, b: Rgb, percent_a: u16) -> Rgb {
+        let channel = |i: usize| ((a[i] as u16 * percent_a + b[i] as u16 * (100 - percent_a)) / 100) as u8;
+        [channel(0), channel(1), channel(2)]
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn workspace_colors_wrap() {
+            assert_eq!(workspace_color(8), workspace_color(0));
+            assert_eq!(workspace_color(9), workspace_color(1));
+        }
+
+        #[test]
+        fn faint_differs_from_full() {
+            for i in 0..8 {
+                assert_ne!(workspace_color_faint(i), workspace_color(i));
+            }
+        }
+
+        #[test]
+        fn workspace_colors_are_distinct_and_clear_of_reserved() {
+            for (i, a) in WORKSPACE_COLORS.iter().enumerate() {
+                for b in &WORKSPACE_COLORS[i + 1..] {
+                    assert_ne!(a, b);
+                }
+                assert_ne!(*a, ACCENT);
+                assert_ne!(*a, crate::config::AGENT_WAITING);
+                assert_ne!(*a, crate::config::AGENT_WORKING);
+            }
+        }
+    }
 }
