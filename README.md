@@ -43,6 +43,8 @@ purr puts all of that into one native macOS app that works straight away, with n
 - **Prompt marks.** With shell integration (built into fish 4, an addon for zsh and bash), jump between prompts, select a
   command's output, and see failed commands marked in the margin.
 - **At home on macOS.** A full menu bar, with agent mode and its settings a click away.
+- **Updates itself.** purr checks for a new release once a day, downloads it when you click, checks its signature
+  and installs it when you restart or quit. After an update it offers the release notes.
 - **Careful with what programs print.** Clipboard reads are refused, pastes can't break out of bracketed paste,
   and links only open web and mail addresses.
 
@@ -57,7 +59,8 @@ brew trust --cask meeshh/tap/purr   # Homebrew 7 loads casks from other taps onl
 brew install --cask meeshh/tap/purr
 ```
 
-This installs `purr.app` and the `purr` command. `brew upgrade --cask purr` updates it.
+This installs `purr.app` and the `purr` command. purr updates itself (see [Updates](docs/usage.md#updates)), and
+`brew upgrade --cask purr` works too.
 
 ### Download
 
