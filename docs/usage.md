@@ -263,6 +263,28 @@ Every pane's shell gets `TERM_PROGRAM=purr` and `TERM_PROGRAM_VERSION` (so tools
 purr, whatever terminal launched the app), `COLORTERM=truecolor`, and `FORCE_HYPERLINK=1`, since purr opens OSC 8
 links. Panes also get `PURR_SOCKET` and `PURR_PANE` for the `purr` command (see [Agent mode](#agent-mode)).
 
+## Updates
+
+purr looks for a newer release at launch and then once a day. In agent mode the line under the Sessions box shows
+where it stands:
+
+- `purr 0.1.9`: up to date (not clickable).
+- `Update to 0.2.0`: click to download it.
+- `Downloading 0.2.0…`: wait; nothing to click.
+- `Restart to update`: click to restart now. purr asks first and says what a restart closes (every shell, and the
+  programs and agents running in them). Choose **Later** and the update installs when you quit purr.
+
+The command palette has the same entry (`Update purr to 0.2.0`, `Restart to update purr`) whenever there is
+something to do, so it works outside agent mode too.
+
+Only a release build in a writable `/Applications/purr.app` updates itself. A build from source, or one installed
+elsewhere, shows `Update to 0.2.0` and a click opens the release page instead.
+
+The download is checked against purr's signing key before anything is unpacked or installed; a file that fails the
+check is thrown away and nothing changes.
+
+To turn the daily check off, set `update_check = false` in `state.toml` (in `~/Library/Application Support/purr/`).
+
 ## Debugging
 
 `PURR_SNAPSHOT=/path/frame.bmp` saves each rendered frame. Debug builds also take

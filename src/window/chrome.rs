@@ -98,7 +98,7 @@ impl OsWindow {
         let h = self.window.inner_size().height as f32 - self.tab_bar_height();
         let split = (h / 2.0).round();
         let top = Rect::new(m, m, w - 2.0 * m, split - 2.0 * m);
-        let bottom = Rect::new(m, split + m, w - 2.0 * m, h - split - 2.0 * m);
+        let bottom = Rect::new(m, split + m, w - 2.0 * m, h - split - 2.0 * m - self.footer_height());
         [top, bottom]
     }
 
@@ -113,6 +113,7 @@ impl OsWindow {
         self.draw_panel(p, Panel::Workspaces, rows);
         let rows = self.session_panel_rows();
         self.draw_panel(p, Panel::Sessions, rows);
+        self.draw_update_footer(p);
     }
 
     fn workspace_panel_rows(&self) -> Vec<PanelRow> {

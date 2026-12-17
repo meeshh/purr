@@ -69,8 +69,9 @@ impl ApplicationHandler<UserEvent> for App {
         if self.saver.due(now) {
             self.save_now();
         }
+        self.check_for_update(now);
         let tick = (self.agent_mode || self.saver.is_dirty()).then_some(now + TICK);
-        match [tick, self.notice_wake(now)].into_iter().flatten().min() {
+        match [tick, self.notice_wake(now), self.updater.next_check()].into_iter().flatten().min() {
             Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
             None => event_loop.set_control_flow(ControlFlow::Wait),
         }
@@ -81,6 +82,10 @@ impl ApplicationHandler<UserEvent> for App {
             self.save_now();
         }
         let _ = std::fs::remove_file(&self.socket);
+        let swapped = self.updater.install_on_exit();
+        if swapped && self.relaunch {
+            crate::update::relaunch_after_exit();
+        }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -121,10 +126,7 @@ impl ApplicationHandler<UserEvent> for App {
                 win.cursor_moved(position);
                 None
             }
-            WindowEvent::MouseInput { state, button, .. } => {
-                win.mouse_input(state, button);
-                None
-            }
+            WindowEvent::MouseInput { state, button, .. } => win.mouse_input(state, button),
             WindowEvent::DroppedFile(path) => {
                 win.file_dropped(&path);
                 None
@@ -163,6 +165,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::NotificationClicked(pane_id) => self.jump(pane_id),
             UserEvent::Menu(tag) => self.menu_command(event_loop, tag),
+            UserEvent::Update(e) => self.update_event(e),
             UserEvent::GitWake => {
                 for w in self.windows.values_mut() {
                     if w.poll_git() {

@@ -16,6 +16,7 @@ mod prompts;
 mod search_view;
 mod sidebar;
 mod spawner;
+mod update_footer;
 mod workspaces;
 mod zoom;
 
@@ -54,6 +55,8 @@ pub enum AppRequest {
     Jump(PaneId),
     Palette(PaletteAction),
     ToggleAgentMode,
+    /// The update line in the sidebar was clicked.
+    Update,
     /// The state needs saving.
     Changed,
 }
@@ -170,6 +173,7 @@ pub struct OsWindow {
     last_branch: Instant,
     /// Where the git tab drew its cells last frame, for mouse hits.
     git_text: Option<Rect>,
+    update: Option<update_footer::FooterUi>,
 }
 
 fn dir_name(path: &std::path::Path) -> String {
@@ -230,6 +234,7 @@ impl OsWindow {
             proc_cache: HashMap::new(),
             last_branch: Instant::now(),
             git_text: None,
+            update: None,
         }
     }
 

@@ -3,6 +3,7 @@
 mod commands;
 mod events;
 mod panes;
+mod update;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -37,6 +38,9 @@ pub struct App {
     menu: Option<menu::Built>,
     /// The version to announce once a window exists (set after an update).
     pending_notice: Option<String>,
+    updater: crate::update::Updater,
+    /// Whether to open the new purr once this one has exited (the user chose Restart).
+    relaunch: bool,
 }
 
 /// Decides whether this launch follows an update, and records the running version in the state file.
@@ -57,6 +61,8 @@ impl App {
         let mut state = state::load();
         let pending_notice = check_version(&mut state, had_state);
         let spawner = Spawner { proxy, next_id: 0, socket: socket.clone(), next_workspace: state.next_workspace_id.max(1) };
+        let mut updater = crate::update::Updater::new(state.update_check.0);
+        updater.start_check(&spawner.proxy, Instant::now());
         App {
             gpu: None,
             windows: HashMap::new(),
@@ -70,6 +76,8 @@ impl App {
             last_periodic: Instant::now(),
             menu: None,
             pending_notice,
+            updater,
+            relaunch: false,
         }
     }
 
@@ -114,6 +122,7 @@ impl App {
                 }
                 w.relayout();
                 self.windows.insert(w.id(), w);
+                self.push_footer();
                 if self.agent_mode {
                     self.saver.mark(Instant::now());
                 }

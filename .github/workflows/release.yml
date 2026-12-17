@@ -5,9 +5,13 @@ name: Release
 # first (Lisa's Ship creates the release, and with it the tag) gets the build added to it instead.
 #
 # Optional secrets; each part is skipped without them:
-#   Signing:       MACOS_CERTIFICATE (base64 .p12 of a "Developer ID Application" certificate),
+#   Signing:       MACOS_CERTIFICATE (base64 .p12 of a code-signing certificate: a "Developer ID Application"
+#                  one, or a self-signed one, which keeps the designated requirement stable across updates),
 #                  MACOS_CERTIFICATE_PASSWORD
-#   Notarization:  APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (an app-specific password)
+#   Notarization:  APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (an app-specific password); needs a
+#                  "Developer ID Application" certificate
+#   Updates:       UPDATE_SIGNING_KEY (64 hex characters, the private half of the update key pair from
+#                  `cargo run --example sign_release -- keygen`); without it, no .sig is published
 #   Homebrew tap:  HOMEBREW_TAP_TOKEN (a fine-grained token with contents: write on meeshh/homebrew-tap)
 
 on:
@@ -70,9 +74,10 @@ jobs:
           # Put the new keychain first in the search list, keeping the others after it.
           security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
           rm "$RUNNER_TEMP/cert.p12"
-          identity=$(security find-identity -v -p codesigning "$keychain" \
-            | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -n 1)
-          [ -n "$identity" ] || { echo "::error::no Developer ID Application identity in the certificate"; exit 1; }
+          # No -v: a self-signed certificate isn't trusted, but it still signs.
+          identity=$(security find-identity -p codesigning "$keychain" \
+            | sed -n 's/^[^"]*"\([^"]*\)".*/\1/p' | head -n 1)
+          [ -n "$identity" ] || { echo "::error::no code-signing identity in the certificate"; exit 1; }
           echo "PURR_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
 
       - name: Build, sign and notarize
@@ -85,11 +90,22 @@ jobs:
           zip=$(macos/release.sh | tail -n 1)
           echo "zip=$zip" >> "$GITHUB_OUTPUT"
           echo "sha256=$(shasum -a 256 "$zip" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-          if [ -n "${PURR_SIGN_IDENTITY:-}" ] && [ -n "$APPLE_ID" ]; then
-            echo "notarized=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "notarized=false" >> "$GITHUB_OUTPUT"
+          notarized=false
+          case "${PURR_SIGN_IDENTITY:-}" in
+            "Developer ID Application"*) [ -n "$APPLE_ID" ] && notarized=true ;;
+          esac
+          echo "notarized=$notarized" >> "$GITHUB_OUTPUT"
+
+      - name: Sign the zip for updates
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          ZIP: ${{ steps.release.outputs.zip }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "no UPDATE_SIGNING_KEY secret, the release has no signature and purr won't update itself to it"
+            exit 0
           fi
+          cargo run --locked --example sign_release -- sign "$ZIP"
 
       - name: Publish the GitHub release
         env:
@@ -97,11 +113,13 @@ jobs:
           ZIP: ${{ steps.release.outputs.zip }}
         run: |
           shasum -a 256 "$ZIP" | sed 's| .*/| |' > "$ZIP.sha256"
+          files=("$ZIP" "$ZIP.sha256")
+          if [ -f "$ZIP.sig" ]; then files+=("$ZIP.sig"); fi
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$ZIP" "$ZIP.sha256" --clobber
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
             gh release edit "$GITHUB_REF_NAME" --title "purr $GITHUB_REF_NAME"
           else
-            gh release create "$GITHUB_REF_NAME" "$ZIP" "$ZIP.sha256" \
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
               --title "purr $GITHUB_REF_NAME" --generate-notes --verify-tag
           fi
 

@@ -73,6 +73,7 @@ impl App {
         };
         let mut out = palette::snippet_commands(&crate::snippets::load());
         out.extend(palette::actions(self.agent_mode, &self.state, &parked));
+        out.extend(self.update_command());
         out
     }
 
@@ -89,6 +90,10 @@ impl App {
             PaletteAction::ShowShortcuts => return,
             PaletteAction::WhatsNew => {
                 macos::open_url(&whats_new::release_url(whats_new::VERSION));
+                return;
+            }
+            PaletteAction::Update => {
+                self.update_clicked(event_loop);
                 return;
             }
             PaletteAction::Snippet { text, run } => {
@@ -159,6 +164,7 @@ impl App {
             AppRequest::Jump(pane) => self.jump(pane),
             AppRequest::Palette(action) => self.apply_palette_action(event_loop, id, action),
             AppRequest::ToggleAgentMode => self.set_agent_mode(!self.agent_mode),
+            AppRequest::Update => self.update_clicked(event_loop),
             AppRequest::Changed => {
                 if self.agent_mode {
                     self.saver.mark(Instant::now());

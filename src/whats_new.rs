@@ -11,7 +11,7 @@ pub fn release_url(version: &str) -> String {
     format!("{}/releases/tag/v{version}", crate::menu::WEBSITE)
 }
 
-fn parse(version: &str) -> Option<Vec<u64>> {
+pub(crate) fn parse(version: &str) -> Option<Vec<u64>> {
     version.strip_prefix('v').unwrap_or(version).split('.').map(|part| part.parse().ok()).collect()
 }
 

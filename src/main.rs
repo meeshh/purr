@@ -31,6 +31,7 @@ mod snippets;
 mod state;
 mod tap;
 mod term_tools;
+mod update;
 mod whats_new;
 mod window;
 
