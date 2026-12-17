@@ -12,7 +12,7 @@ use crate::ipc::Command;
 use crate::palette::PaletteAction;
 use crate::pane::PaneId;
 use crate::window::{Alert, AppRequest, OsWindow};
-use crate::{agents, bindings, config, macos, menu, palette};
+use crate::{agents, bindings, config, macos, menu, palette, whats_new};
 
 use super::App;
 
@@ -23,6 +23,7 @@ impl App {
         let target = self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id).or_else(|| self.windows.keys().next().copied());
         match command {
             menu::MenuCommand::Website => macos::open_url(menu::WEBSITE),
+            menu::MenuCommand::WhatsNew => macos::open_url(&whats_new::release_url(whats_new::VERSION)),
             menu::MenuCommand::Toggle(setting) => match setting {
                 menu::Setting::AgentMode => self.set_agent_mode(!self.agent_mode),
                 menu::Setting::AgentDefault => {
@@ -86,6 +87,10 @@ impl App {
             }
             // The window shows the shortcut list itself.
             PaletteAction::ShowShortcuts => return,
+            PaletteAction::WhatsNew => {
+                macos::open_url(&whats_new::release_url(whats_new::VERSION));
+                return;
+            }
             PaletteAction::Snippet { text, run } => {
                 if let Some(w) = self.windows.get_mut(&id) {
                     w.type_text(&text, run);

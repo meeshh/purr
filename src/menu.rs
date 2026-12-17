@@ -19,6 +19,8 @@ pub enum MenuCommand {
     /// Opens the palette on its list of shortcuts.
     Shortcuts,
     Website,
+    /// Opens the release notes of this version.
+    WhatsNew,
 }
 
 /// The settings that show a checkmark.
@@ -180,7 +182,11 @@ impl Builder {
 
     /// Help.
     fn help_menu(&mut self) -> Vec<MenuEntry> {
-        vec![self.item("Keyboard Shortcuts", MenuCommand::Shortcuts, NO_KEYS), self.item("purr on GitHub", MenuCommand::Website, NO_KEYS)]
+        vec![
+            self.item("Keyboard Shortcuts", MenuCommand::Shortcuts, NO_KEYS),
+            self.item("What's New in purr", MenuCommand::WhatsNew, NO_KEYS),
+            self.item("purr on GitHub", MenuCommand::Website, NO_KEYS),
+        ]
     }
 }
 

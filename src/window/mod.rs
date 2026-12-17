@@ -2,11 +2,13 @@
 
 mod actions;
 mod alerts;
+mod attributes;
 mod chrome;
 mod draw;
 mod git_tab;
 mod keyboard;
 mod mouse;
+mod notice;
 mod palette_view;
 mod pane_info;
 mod panes;
@@ -17,6 +19,7 @@ mod spawner;
 mod workspaces;
 mod zoom;
 
+use attributes::window_attributes;
 pub use pane_info::PaneInfo;
 pub use spawner::Spawner;
 
@@ -27,10 +30,9 @@ use std::time::Instant;
 
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::index::Point;
-use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::dpi::PhysicalPosition;
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::ModifiersState;
-use winit::platform::macos::WindowAttributesExtMacOS;
 use winit::window::{CursorIcon, Window, WindowId};
 
 use crate::agents::AgentState;
@@ -148,6 +150,8 @@ pub struct OsWindow {
     palette: Option<PaletteState>,
     /// The scrollback search, open on one pane.
     search: Option<search_view::PaneSearch>,
+    /// The "updated to vX" notice in the corner, until clicked, dismissed or expired.
+    notice: Option<notice::Notice>,
     sidebar_hits: Vec<(Rect, SidebarHit)>,
     /// Where the keyboard goes, and the highlighted row of each sidebar panel.
     panel: Panel,
@@ -178,19 +182,6 @@ fn clip(s: &str, cols: usize) -> String {
 
 fn rgba(c: Rgb, a: f32) -> [f32; 4] {
     [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, a]
-}
-
-pub fn window_attributes() -> winit::window::WindowAttributes {
-    Window::default_attributes()
-        .with_title("purr")
-        .with_inner_size(LogicalSize::new(1000.0, 640.0))
-        .with_min_inner_size(LogicalSize::new(200.0, 120.0))
-        .with_transparent(true)
-        // kitty's `hide_window_decorations yes`, but still movable and resizable.
-        .with_titlebar_transparent(true)
-        .with_title_hidden(true)
-        .with_titlebar_buttons_hidden(true)
-        .with_fullsize_content_view(true)
 }
 
 impl OsWindow {
@@ -224,6 +215,7 @@ impl OsWindow {
             agent_mode: false,
             palette: None,
             search: None,
+            notice: None,
             sidebar_hits: Vec::new(),
             panel: Panel::Terminal,
             cursor: [0; 2],

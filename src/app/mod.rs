@@ -15,7 +15,7 @@ use crate::gpu::Gpu;
 use crate::pane::{PaneId, UserEvent};
 use crate::state::{Saver, State};
 use crate::window::{Clipboard, OsWindow, Spawner};
-use crate::{macos, menu, state, window};
+use crate::{macos, menu, state, whats_new, window};
 
 /// How often agent mode wakes up to look at the panes.
 const TICK: Duration = Duration::from_millis(500);
@@ -35,11 +35,27 @@ pub struct App {
     last_periodic: Instant,
     /// The menu bar's commands by tag, and which tags show a setting's checkmark.
     menu: Option<menu::Built>,
+    /// The version to announce once a window exists (set after an update).
+    pending_notice: Option<String>,
+}
+
+/// Decides whether this launch follows an update, and records the running version in the state file.
+fn check_version(state: &mut State, had_state: bool) -> Option<String> {
+    let notice = whats_new::whats_new(state.last_seen_version.as_deref(), had_state, whats_new::VERSION);
+    if state.last_seen_version.as_deref() != Some(whats_new::VERSION) {
+        state.last_seen_version = Some(whats_new::VERSION.to_string());
+        if let Err(e) = state::save(state) {
+            eprintln!("[purr] could not save state: {e}");
+        }
+    }
+    notice
 }
 
 impl App {
     pub fn new(proxy: EventLoopProxy<UserEvent>, socket: PathBuf) -> Self {
-        let state = state::load();
+        let had_state = state::exists();
+        let mut state = state::load();
+        let pending_notice = check_version(&mut state, had_state);
         let spawner = Spawner { proxy, next_id: 0, socket: socket.clone(), next_workspace: state.next_workspace_id.max(1) };
         App {
             gpu: None,
@@ -53,7 +69,19 @@ impl App {
             next_slot: 0,
             last_periodic: Instant::now(),
             menu: None,
+            pending_notice,
         }
+    }
+
+    /// Drops notices that ran out and returns when the next one will.
+    fn notice_wake(&mut self, now: Instant) -> Option<Instant> {
+        self.windows
+            .values_mut()
+            .filter_map(|w| {
+                w.expire_notice(now);
+                w.notice_deadline()
+            })
+            .min()
     }
 
     /// Opens a window: with `saved` workspaces restored into it, or a fresh one.

@@ -31,6 +31,7 @@ mod snippets;
 mod state;
 mod tap;
 mod term_tools;
+mod whats_new;
 mod window;
 
 use winit::event_loop::{ControlFlow, EventLoop};

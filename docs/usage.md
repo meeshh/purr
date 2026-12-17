@@ -72,7 +72,8 @@ purr has a full macOS menu bar. **purr** holds About, the agent mode, agent-mode
 switches (with checkmarks), Hide and Quit. **Shell** makes and closes windows, tabs, splits and workspaces.
 **Edit** has copy, paste, copy scrollback, clear and reset terminal. **View** has the palette, the shortcut list, the git view and lazygit, the panels, layouts, Zoom Split, font size and
 full screen. **Window** steps through tabs and workspaces and lists the open windows. **Help** has the shortcut list
-and the project page. Items show their shortcut only where the shortcut does exactly the same thing.
+and the project page, and **What's New in purr** opens the release notes. After an update, the first launch shows a
+notice that opens the release notes: click it, press esc or wait for it to go away. A fresh install never shows it. Items show their shortcut only where the shortcut does exactly the same thing.
 
 ## Agent mode
 
