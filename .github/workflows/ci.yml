@@ -18,7 +18,9 @@ env:
 jobs:
   check:
     name: fmt, clippy, file size and tests
-    runs-on: macos-latest
+    # A self-hosted Mac runs pushes and this repository's own branches (hosted macOS runners queue for long);
+    # pull requests from forks stay on GitHub's runners so their code never runs on that Mac.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
