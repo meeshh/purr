@@ -17,7 +17,6 @@ mod gpu;
 mod input;
 mod ipc;
 mod layout;
-mod lazygit;
 mod links;
 mod macos;
 mod marks;

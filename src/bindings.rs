@@ -56,8 +56,6 @@ pub enum Action {
     PrevWorkspace,
     FocusTab(usize),
     FocusPanel(Panel),
-    /// lazygit in its own tab, or back from it.
-    Lazygit,
     /// purr's git view in its own tab, or back from it.
     GitView,
     /// Turns off the modes a crashed program left on (mouse reporting, bracketed paste, …).
@@ -361,7 +359,6 @@ mod tests {
     fn cmd_g_opens_the_git_view() {
         assert_eq!(lookup(&ch('g'), CMD), Some(Action::GitView));
         assert_eq!(keys_for(Action::GitView), "cmd+g");
-        assert_eq!(keys_for(Action::Lazygit), "");
     }
 
     #[test]

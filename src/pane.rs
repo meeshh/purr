@@ -23,12 +23,11 @@ use crate::tap::{TapPty, TapReader};
 
 pub type PaneId = u64;
 
-/// What a pane runs: the user's shell, or lazygit in a tab of its own.
+/// What a pane runs: the user's shell, or `git commit` in a tab of its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Program {
     #[default]
     Shell,
-    Lazygit,
     /// `git commit`, with the user's editor, in a tab that closes when git is done.
     GitCommit,
 }
@@ -118,7 +117,7 @@ pub struct Pane {
 }
 
 impl Pane {
-    /// Starts the user's shell (or lazygit) for the pane that `listener` reports for.
+    /// Starts the user's shell (or `git commit`) for the pane that `listener` reports for.
     pub fn spawn(listener: EventProxy, size: WindowSize, launch: Launch) -> std::io::Result<Pane> {
         let Launch { cwd, mut env, program } = launch;
         let id = listener.pane;
@@ -129,12 +128,10 @@ impl Pane {
         // Finder starts apps in `/`, so a window with no pane to inherit from opens in the home folder.
         let cwd = cwd.or_else(|| std::env::var_os("HOME").map(PathBuf::from));
         let shell = match program {
-            Program::Lazygit => crate::lazygit::prepare(&mut env),
             Program::GitCommit => crate::editor_commit::prepare(&mut env),
             Program::Shell => None,
         };
         let title = match program {
-            Program::Lazygit => "lazygit",
             Program::GitCommit => "git commit",
             Program::Shell => "purr",
         };

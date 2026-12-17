@@ -3,7 +3,7 @@
 #   /Applications/purr.app   the app
 #   ~/.local/bin/purr        the command line (agent mode, workspaces, hooks)
 #
-# Then it offers addons that go well with purr: FiraCode Nerd Font, zoxide, lazygit and agent hooks.
+# Then it offers addons that go well with purr: FiraCode Nerd Font, zoxide and agent hooks.
 #
 # Usage:
 #   ./install.sh                      build and install, then ask about each addon
@@ -29,7 +29,7 @@ uninstall() {
   if [ -L "$link" ]; then rm -f "$link"; fi
   say "done. Your settings stay in ~/Library/Application Support/purr;"
   say "agent hooks stay in ~/.claude/settings.json and ~/.codex/config.toml until you remove them."
-  say "addons (zoxide, lazygit, the font) are yours to keep; only the shell lines purr added can go:"
+  say "addons (zoxide, the font) are yours to keep; only the shell lines purr added can go:"
   addons=$(cd "$(dirname "$0")" && pwd)/scripts/addons.sh
   if [ -x "$addons" ]; then "$addons" --uninstall; fi
 }
@@ -39,7 +39,7 @@ case "${1:-}" in
   --uninstall) uninstall; exit 0 ;;
   "") ;;
   --yes|--no-addons) addon_args=$1 ;;
-  --addons) [ -n "${2:-}" ] || die "--addons needs a list, e.g. --addons zoxide,lazygit"; addon_args="--addons $2" ;;
+  --addons) [ -n "${2:-}" ] || die "--addons needs a list, e.g. --addons zoxide,font"; addon_args="--addons $2" ;;
   -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) die "unknown option: $1 (try --help)" ;;
 esac

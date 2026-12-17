@@ -85,8 +85,7 @@ cd purr
 - the `purr` command at `~/.local/bin/purr` (add `~/.local/bin` to your `PATH` if it isn't there yet)
 
 Then it offers a few addons, each optional and each still its own tool afterwards: FiraCode Nerd Font (the font
-purr draws with), [zoxide](https://github.com/ajeetdsouza/zoxide) (set up for your shell if you say yes),
-[lazygit](https://github.com/jesseduffield/lazygit) (for anything the git view doesn't do) and agent hooks for Claude Code and Codex.
+purr draws with), [zoxide](https://github.com/ajeetdsouza/zoxide) (set up for your shell if you say yes) and agent hooks for Claude Code and Codex.
 `./install.sh --yes` takes them all, `--no-addons` none, and `scripts/addons.sh` adds them later. With Homebrew or a
 download, `purr hooks install claude` (or `codex`) sets up the hooks, and `scripts/addons.sh` from a checkout offers
 the rest.
