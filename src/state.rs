@@ -20,11 +20,13 @@ pub struct State {
     pub banner: bool,
     pub next_workspace_id: u64,
     pub workspaces: Vec<SavedWorkspace>,
+    /// The purr version that last ran; a different one means an update. Absent in older state files.
+    pub last_seen_version: Option<String>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { agent_default: false, sound: true, banner: true, next_workspace_id: 0, workspaces: Vec::new() }
+        State { agent_default: false, sound: true, banner: true, next_workspace_id: 0, workspaces: Vec::new(), last_seen_version: None }
     }
 }
 
@@ -62,6 +64,11 @@ pub struct SavedPane {
 pub fn path() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     Some(PathBuf::from(home).join("Library/Application Support/purr/state.toml"))
+}
+
+/// Whether a state file exists; without one this is a fresh install.
+pub fn exists() -> bool {
+    path().is_some_and(|p| p.exists())
 }
 
 pub fn to_toml(state: &State) -> String {
@@ -135,6 +142,7 @@ mod tests {
             sound: false,
             banner: true,
             next_workspace_id: 7,
+            last_seen_version: Some("0.1.9".into()),
             workspaces: vec![SavedWorkspace {
                 id: 3,
                 name: "api".into(),

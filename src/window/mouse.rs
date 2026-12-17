@@ -87,6 +87,9 @@ impl OsWindow {
     /// A left click on what purr draws around the panes: the sidebar, the tab bar or the git view.
     /// Returns whether it was one.
     fn chrome_click(&mut self, x: f32, y: f32) -> bool {
+        if self.notice_click(x, y) {
+            return true;
+        }
         if self.sidebar_click(x, y) {
             return true;
         }

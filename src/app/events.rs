@@ -41,6 +41,13 @@ impl ApplicationHandler<UserEvent> for App {
         if self.windows.is_empty() {
             self.open_window(event_loop, None, None);
         }
+        if let Some(version) = self.pending_notice.take() {
+            let target =
+                self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id).or_else(|| self.windows.keys().next().copied());
+            if let Some(w) = target.and_then(|id| self.windows.get_mut(&id)) {
+                w.show_notice(&version, Instant::now());
+            }
+        }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
@@ -62,10 +69,10 @@ impl ApplicationHandler<UserEvent> for App {
         if self.saver.due(now) {
             self.save_now();
         }
-        if self.agent_mode || self.saver.is_dirty() {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(now + TICK));
-        } else {
-            event_loop.set_control_flow(ControlFlow::Wait);
+        let tick = (self.agent_mode || self.saver.is_dirty()).then_some(now + TICK);
+        match [tick, self.notice_wake(now)].into_iter().flatten().min() {
+            Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
+            None => event_loop.set_control_flow(ControlFlow::Wait),
         }
     }
 

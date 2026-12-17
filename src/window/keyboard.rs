@@ -2,7 +2,7 @@
 
 use alacritty_terminal::grid::Scroll;
 use winit::event::{ElementState, KeyEvent};
-use winit::keyboard::{Key, ModifiersState, PhysicalKey};
+use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use crate::bindings::{self, Action, KeyId, Panel};
@@ -45,6 +45,9 @@ impl OsWindow {
                 Some(a @ (Action::TogglePalette | Action::Quit)) => self.perform(a, spawner, clipboard),
                 _ => self.palette_key(&event),
             };
+        }
+        if matches!(event.logical_key, Key::Named(NamedKey::Escape)) && self.dismiss_notice() {
+            return None;
         }
         if self.search.is_some() && !self.search_active() {
             self.close_search();

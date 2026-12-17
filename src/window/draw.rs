@@ -95,6 +95,8 @@ impl OsWindow {
         p.raise();
         self.draw_search_bar(&mut p);
         p.raise();
+        self.draw_notice(&mut p);
+        p.raise();
         self.draw_palette(&mut p);
         p.raise();
         self.canvas.render(gpu, rgba(theme::BACKGROUND, clear_alpha), &p.back);

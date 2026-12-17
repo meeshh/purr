@@ -54,6 +54,8 @@ pub enum PaletteAction {
     Window(Action),
     /// Switches the palette to its `?` list of shortcuts.
     ShowShortcuts,
+    /// Opens the release notes of this version.
+    WhatsNew,
     /// Types a saved snippet into the active pane, then Return when `run`.
     Snippet {
         text: String,
@@ -103,6 +105,7 @@ pub fn actions(agent_mode: bool, settings: &State, parked: &[(u64, String)]) -> 
             out.push(Command::new(format!("Reopen workspace {name}"), Reopen(*id)));
         }
     }
+    out.push(Command::new("What's new in purr", WhatsNew));
     out.push(Command::new("Show keyboard shortcuts", ShowShortcuts));
     out
 }
@@ -272,6 +275,7 @@ mod tests {
         assert!(labels.contains(&"Mute sounds"));
         assert!(labels.contains(&"Reopen workspace api"));
         assert!(labels.contains(&"Show keyboard shortcuts"));
+        assert!(labels.contains(&"What's new in purr"));
         let hit = rank_commands(&list, "reopen");
         assert_eq!(list[hit[0]].action, PaletteAction::Reopen(4));
         assert_eq!(rank_commands(&list, "").len(), list.len());
