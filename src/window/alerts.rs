@@ -98,7 +98,7 @@ impl OsWindow {
 
     /// Whether you are looking right at a pane: it is the active one in a focused window of the active app.
     fn seen(&self, id: PaneId) -> bool {
-        self.active_pane_id() == Some(id) && self.focused && crate::macos::app_is_active()
+        self.active_pane_id() == Some(id) && self.focused && crate::platform::app_is_active()
     }
 
     /// The alert for a command that just ended in a pane, if it ran long and you weren't looking.

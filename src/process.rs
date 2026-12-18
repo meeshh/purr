@@ -1,8 +1,27 @@
-//! Looking up another process on macOS: its working directory, executable and arguments.
+//! Looking up another process: its working directory, executable and arguments.
+//! macOS asks `libproc` and `sysctl`; Linux reads `/proc`.
 
 use std::path::PathBuf;
 
 /// The working directory of a process, if it is a folder that still exists.
+#[cfg(target_os = "linux")]
+pub fn cwd(pid: libc::pid_t) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok().filter(|p| p.is_dir())
+}
+
+/// The executable's basename and the arguments of a process.
+#[cfg(target_os = "linux")]
+pub fn info(pid: libc::pid_t) -> Option<(String, Vec<String>)> {
+    let path = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+    let path = path.to_string_lossy();
+    let path = path.strip_suffix(" (deleted)").unwrap_or(&path);
+    let exe = path.rsplit('/').next().unwrap_or(path).to_string();
+    let args = parse_cmdline(&std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default());
+    Some((exe, args))
+}
+
+/// The working directory of a process, if it is a folder that still exists.
+#[cfg(target_os = "macos")]
 pub fn cwd(pid: libc::pid_t) -> Option<PathBuf> {
     // SAFETY: a plain C struct of integers and byte arrays, for which all zeroes is valid.
     let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
@@ -19,6 +38,7 @@ pub fn cwd(pid: libc::pid_t) -> Option<PathBuf> {
 }
 
 /// The executable's basename and the arguments of a process.
+#[cfg(target_os = "macos")]
 pub fn info(pid: libc::pid_t) -> Option<(String, Vec<String>)> {
     let mut path = [0u8; 4096];
     // SAFETY: `path` is writable for the length passed.
@@ -47,6 +67,17 @@ pub fn info(pid: libc::pid_t) -> Option<(String, Vec<String>)> {
     Some((exe, parse_procargs(&buf)))
 }
 
+/// The arguments in `/proc/<pid>/cmdline`: NUL-terminated strings, argv[0] first.
+#[cfg(any(target_os = "linux", test))]
+fn parse_cmdline(buf: &[u8]) -> Vec<String> {
+    let buf = buf.strip_suffix(&[0]).unwrap_or(buf);
+    if buf.is_empty() {
+        return Vec::new();
+    }
+    buf.split(|&b| b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect()
+}
+
+#[cfg(any(target_os = "macos", test))]
 fn parse_procargs(buf: &[u8]) -> Vec<String> {
     let argc = i32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]]).max(0) as usize;
     let mut rest = &buf[4..];
@@ -67,5 +98,26 @@ mod tests {
         let mut buf = 2i32.to_ne_bytes().to_vec();
         buf.extend_from_slice(b"/bin/node\0\0\0claude\0--x\0HOME=/\0");
         assert_eq!(parse_procargs(&buf), vec!["claude", "--x"]);
+    }
+
+    #[test]
+    fn cmdline_parse() {
+        assert_eq!(parse_cmdline(b"claude\0--x\0"), vec!["claude", "--x"]);
+        assert_eq!(parse_cmdline(b"node\0app"), vec!["node", "app"]);
+    }
+
+    #[test]
+    fn cmdline_empty() {
+        assert!(parse_cmdline(b"").is_empty());
+    }
+
+    #[test]
+    fn cmdline_keeps_empty_argument() {
+        assert_eq!(parse_cmdline(b"a\0\0b\0"), vec!["a", "", "b"]);
+    }
+
+    #[test]
+    fn cmdline_invalid_utf8() {
+        assert_eq!(parse_cmdline(b"a\xffb\0"), vec!["a\u{FFFD}b"]);
     }
 }

@@ -45,8 +45,10 @@ pub enum UserEvent {
     Control(crate::ipc::Command, std::sync::mpsc::Sender<String>),
     /// OSC 9 / OSC 777 notification seen in a pane's output.
     Attention(PaneId),
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "Linux has no notifications yet"))]
     NotificationClicked(PaneId),
     /// A menu bar item was chosen; the tag indexes `menu::Built::commands`.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "Linux has no menu bar yet"))]
     Menu(usize),
     /// A command ended (`133;D`) in a pane whose shell was seen to start it (`133;C`).
     CommandEnd(PaneId, crate::finished::Ended),

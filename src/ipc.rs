@@ -242,11 +242,29 @@ pub fn serve(path: PathBuf, proxy: EventLoopProxy<UserEvent>) {
 
 /// Whether the process on the other end runs as this user.
 fn same_user(stream: &UnixStream) -> bool {
+    // SAFETY: getuid has no preconditions.
+    peer_uid(stream).is_some_and(|uid| uid == unsafe { libc::getuid() })
+}
+
+/// The user id of the process on the other end of the socket.
+#[cfg(target_os = "macos")]
+fn peer_uid(stream: &UnixStream) -> Option<libc::uid_t> {
     let (mut uid, mut gid) = (0, 0);
     // SAFETY: the fd is a connected socket owned by `stream`, and both out-pointers are valid.
     let rc = unsafe { libc::getpeereid(stream.as_raw_fd(), &raw mut uid, &raw mut gid) };
-    // SAFETY: getuid has no preconditions.
-    rc == 0 && uid == unsafe { libc::getuid() }
+    (rc == 0).then_some(uid)
+}
+
+/// The user id of the process on the other end of the socket.
+#[cfg(target_os = "linux")]
+fn peer_uid(stream: &UnixStream) -> Option<libc::uid_t> {
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: the fd is a connected socket owned by `stream`, and `cred` and `len` are valid for `len` bytes.
+    let rc = unsafe {
+        libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast::<libc::c_void>(), &raw mut len)
+    };
+    (rc == 0 && len as usize == std::mem::size_of::<libc::ucred>()).then_some(cred.uid)
 }
 
 fn handle(mut stream: UnixStream, proxy: EventLoopProxy<UserEvent>) {

@@ -53,7 +53,7 @@ impl OsWindow {
     pub(super) fn notice_click(&mut self, x: f32, y: f32) -> bool {
         let hit = self.notice.as_ref().is_some_and(|n| n.rect.is_some_and(|r| r.contains(x, y)));
         if hit && let Some(n) = self.notice.take() {
-            crate::macos::open_url(&n.url);
+            crate::platform::open_url(&n.url);
             self.window.request_redraw();
         }
         hit

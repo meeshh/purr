@@ -140,7 +140,7 @@ impl OsWindow {
                 self.window.set_fullscreen(fs);
             }
             Minimize => self.window.set_minimized(true),
-            Hide => crate::macos::hide_app(),
+            Hide => crate::platform::hide_app(),
             FocusWorkspace(i) if self.agent_mode => self.focus_workspace(i),
             NextWorkspace if self.agent_mode => self.cycle_workspace(1),
             PrevWorkspace if self.agent_mode => self.cycle_workspace(-1),
@@ -253,7 +253,7 @@ fn confirm_paste(text: &str) -> bool {
     }
     let message = if lines == 1 { "Paste and run 1 line?".to_string() } else { format!("Paste and run {lines} lines?") };
     let detail = format!("The program in this pane didn't ask for bracketed paste, so each line break runs a command.\n\n{preview}");
-    crate::macos::ask(&message, &detail, "Paste")
+    crate::platform::ask(&message, &detail, "Paste")
 }
 
 /// Whether `action` changes the window's tabs, panes or layouts, so the saved state needs writing.

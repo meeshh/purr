@@ -12,7 +12,7 @@ use crate::ipc::Command;
 use crate::palette::PaletteAction;
 use crate::pane::PaneId;
 use crate::window::{Alert, AppRequest, OsWindow};
-use crate::{agents, bindings, config, macos, menu, palette, whats_new};
+use crate::{agents, bindings, config, menu, palette, platform, whats_new};
 
 use super::App;
 
@@ -22,8 +22,8 @@ impl App {
         let Some(command) = self.menu.as_ref().and_then(|m| m.commands.get(tag)).cloned() else { return };
         let target = self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id).or_else(|| self.windows.keys().next().copied());
         match command {
-            menu::MenuCommand::Website => macos::open_url(menu::WEBSITE),
-            menu::MenuCommand::WhatsNew => macos::open_url(&whats_new::release_url(whats_new::VERSION)),
+            menu::MenuCommand::Website => platform::open_url(menu::WEBSITE),
+            menu::MenuCommand::WhatsNew => platform::open_url(&whats_new::release_url(whats_new::VERSION)),
             menu::MenuCommand::Toggle(setting) => match setting {
                 menu::Setting::AgentMode => self.set_agent_mode(!self.agent_mode),
                 menu::Setting::AgentDefault => {
@@ -89,7 +89,7 @@ impl App {
             // The window shows the shortcut list itself.
             PaletteAction::ShowShortcuts => return,
             PaletteAction::WhatsNew => {
-                macos::open_url(&whats_new::release_url(whats_new::VERSION));
+                platform::open_url(&whats_new::release_url(whats_new::VERSION));
                 return;
             }
             PaletteAction::Update => {
@@ -248,10 +248,10 @@ impl App {
     /// command's name (control characters stripped, length capped).
     pub(super) fn command_alert(&self, a: &CommandAlert) {
         if self.state.sound {
-            macos::play_sound(a.sound());
+            platform::play_sound(a.sound());
         }
         if self.state.banner {
-            macos::notify(&a.title(), &a.body(), a.pane);
+            platform::notify(&a.title(), &a.body(), a.pane);
         }
     }
 
@@ -265,12 +265,12 @@ impl App {
             _ => return,
         };
         if self.state.sound {
-            macos::play_sound(sound);
+            platform::play_sound(sound);
         }
         if self.state.banner {
             let title: String = alert.title.chars().filter(|c| !c.is_control()).take(config::TAB_TITLE_MAX_CHARS).collect();
             let body = if title.trim().is_empty() { status.to_string() } else { format!("{status}: {title}") };
-            macos::notify(&alert.source, &body, alert.pane);
+            platform::notify(&alert.source, &body, alert.pane);
         }
     }
 }

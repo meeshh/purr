@@ -200,7 +200,7 @@ impl OsWindow {
 
     /// An empty window; `with_shell` or `with_saved` fills it.
     pub fn new(window: Arc<Window>, gpu: &Gpu, surface: wgpu::Surface<'static>) -> OsWindow {
-        crate::macos::set_blur(&window, config::BACKGROUND_BLUR);
+        crate::platform::set_blur(&window, config::BACKGROUND_BLUR);
         window.set_cursor(CursorIcon::Text);
         window.set_ime_allowed(true);
         let size = window.inner_size();
