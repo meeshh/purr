@@ -31,7 +31,9 @@ concurrency:
 jobs:
   build:
     name: build and publish
-    runs-on: macos-latest
+    # The owner's self-hosted Mac: GitHub's hosted macOS runners ran out of capacity and cancelled releases
+    # before they started. Only tag pushes start this workflow, so no fork's code runs there.
+    runs-on: [self-hosted, macOS, ARM64]
     permissions:
       contents: write
     outputs:
@@ -54,7 +56,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
+      # The self-hosted Mac keeps target/ between runs; uploading it to GitHub's cache only slows the job down.
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
 
       - name: Import the signing certificate
         env:
