@@ -107,6 +107,11 @@ sed "s|^Exec=.*|Exec=$HOME/.local/bin/purr|" purr.desktop > ~/.local/share/appli
 install -Dm644 purr.svg ~/.local/share/icons/hicolor/scalable/apps/purr.svg
 ```
 
+**Flatpak.** Each release has `purr-<version>-x86_64.flatpak` and `purr-<version>-aarch64.flatpak` (with a `.sha256`
+each). Install one with `flatpak install --user purr-<version>-<arch>.flatpak` and start it from your launcher or with
+`flatpak run io.github.meeshh.purr`. Flathub soon. Updates come through `flatpak update`; purr doesn't update itself
+there. The shell runs on the host, with a few limits: see [Limits in Flatpak](docs/usage.md#limits-in-flatpak).
+
 **From source.** You need [Rust](https://rustup.rs) 1.88 or newer, a C compiler, `pkg-config`, and the fontconfig and
 FreeType development files:
 

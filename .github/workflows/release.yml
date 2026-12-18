@@ -5,6 +5,8 @@ name: Release
 # first (Lisa's Ship creates the release, and with it the tag) gets the build added to it instead.
 #
 # The `linux` job then adds purr-<version>-linux-{x86_64,aarch64}.tar.gz (and .sha256) to the same release.
+# The `flatpak` job adds purr-<version>-{x86_64,aarch64}.flatpak (and .sha256), and `flathub` opens a PR on
+# flathub/io.github.meeshh.purr.
 #
 # Optional secrets; each part is skipped without them:
 #   Signing:       MACOS_CERTIFICATE (base64 .p12 of a code-signing certificate: a "Developer ID Application"
@@ -15,6 +17,8 @@ name: Release
 #   Updates:       UPDATE_SIGNING_KEY (64 hex characters, the private half of the update key pair from
 #                  `cargo run --example sign_release -- keygen`); without it, no .sig is published
 #   Homebrew tap:  HOMEBREW_TAP_TOKEN (a fine-grained token with contents: write on meeshh/homebrew-tap)
+#   Flathub:       FLATHUB_TOKEN (a fine-grained token with contents: write and pull requests: write on
+#                  flathub/io.github.meeshh.purr); without it, no Flathub PR is opened
 
 on:
   push:
@@ -195,3 +199,91 @@ jobs:
           fi
           git commit -m "feat(purr): update to $VERSION"
           git push
+
+  flatpak:
+    name: Flatpak bundle (${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
+      options: --privileged
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Generate cargo-sources.json from Cargo.lock
+        env:
+          FCG_COMMIT: REPLACE_WITH_PINNED_FLATPAK_BUILDER_TOOLS_COMMIT
+        run: |
+          git clone https://github.com/flatpak/flatpak-builder-tools.git "$RUNNER_TEMP/fbt"
+          git -C "$RUNNER_TEMP/fbt" checkout "$FCG_COMMIT"
+          python3 -m pip install aiohttp tomlkit
+          python3 "$RUNNER_TEMP/fbt/cargo/flatpak-cargo-generator.py" Cargo.lock -o flatpak/cargo-sources.json
+      - name: Fill in the metainfo release
+        run: flatpak/metainfo-release.sh "$VERSION" "$(date -u +%F)"
+      - uses: flathub-infra/flatpak-github-actions/flatpak-builder@master
+        with:
+          bundle: purr-${{ needs.build.outputs.version }}-${{ matrix.arch }}.flatpak
+          manifest-path: flatpak/io.github.meeshh.purr.yml
+          arch: ${{ matrix.arch }}
+          upload-artifact: false
+      - name: Add it to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          command -v gh > /dev/null || dnf install -y gh
+          bundle="purr-$VERSION-${{ matrix.arch }}.flatpak"
+          sha256sum "$bundle" > "$bundle.sha256"
+          gh release upload "$GITHUB_REF_NAME" "$bundle" "$bundle.sha256" --clobber
+
+  flathub:
+    name: update the Flathub repository
+    needs: [build, flatpak]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Open a pull request on flathub/io.github.meeshh.purr
+        env:
+          FLATHUB_TOKEN: ${{ secrets.FLATHUB_TOKEN }}
+          FCG_COMMIT: REPLACE_WITH_PINNED_FLATPAK_BUILDER_TOOLS_COMMIT
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [ -z "$FLATHUB_TOKEN" ]; then
+            echo "no FLATHUB_TOKEN secret, leaving the Flathub repository as it is"
+            exit 0
+          fi
+          commit=$(git rev-parse HEAD)
+          git clone https://github.com/flatpak/flatpak-builder-tools.git "$RUNNER_TEMP/fbt"
+          git -C "$RUNNER_TEMP/fbt" checkout "$FCG_COMMIT"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install aiohttp tomlkit
+          "$RUNNER_TEMP/venv/bin/python" "$RUNNER_TEMP/fbt/cargo/flatpak-cargo-generator.py" Cargo.lock \
+            -o "$RUNNER_TEMP/cargo-sources.json"
+          repo="$RUNNER_TEMP/flathub"
+          git clone --depth 1 "https://x-access-token:$FLATHUB_TOKEN@github.com/flathub/io.github.meeshh.purr.git" "$repo"
+          flatpak/flathub-manifest.sh "$GITHUB_REF_NAME" "$commit" > "$repo/io.github.meeshh.purr.yml"
+          cp "$RUNNER_TEMP/cargo-sources.json" "$repo/cargo-sources.json"
+          cd "$repo"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "update-$VERSION"
+          git add io.github.meeshh.purr.yml cargo-sources.json
+          if git diff --cached --quiet; then
+            echo "the Flathub repository is already up to date"
+            exit 0
+          fi
+          git commit -m "feat(purr): update to $VERSION"
+          git push origin "update-$VERSION"
+          GH_TOKEN="$FLATHUB_TOKEN" gh pr create --repo flathub/io.github.meeshh.purr \
+            --head "update-$VERSION" --title "feat(purr): update to $VERSION" \
+            --body "Update purr to $VERSION."

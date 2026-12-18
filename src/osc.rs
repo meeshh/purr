@@ -1,5 +1,7 @@
 //! A tap on the shell's raw output for the OSC sequences purr acts on itself: OSC 9 / OSC 777
-//! notifications, and the OSC 133 prompt marks of shell integration.
+//! notifications, the OSC 133 prompt marks of shell integration, and OSC 7, the folder a shell says it is in.
+
+use std::path::PathBuf;
 
 /// A prompt mark: `133;A` (prompt starts), `133;B` (the prompt ends and the command line starts),
 /// `133;C` (command output starts) or `133;D[;exit]` (command finished). Anything else is ignored.
@@ -18,26 +20,33 @@ pub struct Scan {
     pub notifications: usize,
     /// The first mark, and the index just past its terminator. The scan stops there.
     pub mark: Option<(Mark, usize)>,
+    /// The last folder an OSC 7 reported before the mark (or in all the bytes, with no mark).
+    pub cwd: Option<PathBuf>,
 }
 
 /// The most head bytes of a `133;` body that are kept: the kind letter and an exit code.
 const HEAD_BYTES: usize = 32;
 /// A mark body longer than this is not a mark.
 const MAX_BODY: usize = 4096;
+/// An OSC 7 URI longer than this (a path is at most `PATH_MAX`, 4096, and percent escapes triple it) is dropped.
+const MAX_URI: usize = 4096 * 3 + 64;
 const CAN: u8 = 0x18;
 const SUB: u8 = 0x1a;
 const ESC: u8 = 0x1b;
 const BEL: u8 = 0x07;
 
-/// Spots OSC 9, OSC 777;notify and OSC 133 sequences. The state survives reads that split a
+/// Spots OSC 9, OSC 777;notify, OSC 133 and OSC 7 sequences. The state survives reads that split a
 /// sequence in two.
 #[derive(Default)]
 pub struct OscScanner {
     state: ScanState,
     buf: [u8; HEAD_BYTES],
     len: usize,
-    /// Bytes seen in the body of a mark so far.
+    /// Bytes seen in the body of a mark (or of an OSC 7) so far.
     body: usize,
+    /// Whether the `Mark` states are reading an OSC 7 URI (into `uri`) rather than an OSC 133 mark.
+    in_uri: bool,
+    uri: Vec<u8>,
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -47,7 +56,7 @@ enum ScanState {
     Esc,
     /// In the start of a body, not yet known to be a notification, a mark or neither.
     Osc,
-    /// In the body of an OSC 133, up to its terminator.
+    /// In the body of an OSC 133 (or OSC 7), up to its terminator.
     Mark,
     /// An ESC inside such a body: `\` ends it, anything else starts a new escape.
     MarkEsc,
@@ -58,6 +67,7 @@ enum ScanState {
 enum OscKind {
     Notification,
     Mark,
+    Cwd,
     Undecided,
     Other,
 }
@@ -68,6 +78,7 @@ impl OscKind {
         const PROGRESS: &[u8] = b"9;4;";
         const NOTIFY: &[u8] = b"777;notify";
         const MARK: &[u8] = b"133;";
+        const CWD: &[u8] = b"7;";
         if body.starts_with(PROGRESS) {
             Self::Other
         } else if body.starts_with(b"9;") {
@@ -76,7 +87,9 @@ impl OscKind {
             Self::Notification
         } else if body == MARK {
             Self::Mark
-        } else if NOTIFY.starts_with(body) || b"9;".starts_with(body) || MARK.starts_with(body) {
+        } else if body == CWD {
+            Self::Cwd
+        } else if NOTIFY.starts_with(body) || b"9;".starts_with(body) || MARK.starts_with(body) || CWD.starts_with(body) {
             Self::Undecided
         } else {
             Self::Other
@@ -89,6 +102,7 @@ enum Step {
     Nothing,
     Notification,
     Mark(Mark),
+    Cwd(PathBuf),
 }
 
 impl OscScanner {
@@ -103,6 +117,7 @@ impl OscScanner {
                     scan.mark = Some((mark, i + 1));
                     break;
                 }
+                Step::Cwd(path) => scan.cwd = Some(path),
             }
         }
         scan
@@ -134,10 +149,12 @@ impl OscScanner {
         self.len += 1;
         match OscKind::of(&self.buf[..self.len]) {
             OscKind::Undecided => {}
-            OscKind::Mark => {
+            kind @ (OscKind::Mark | OscKind::Cwd) => {
                 self.state = ScanState::Mark;
                 self.len = 0;
                 self.body = 0;
+                self.in_uri = kind == OscKind::Cwd;
+                self.uri.clear();
             }
             kind => {
                 self.state = ScanState::Ground;
@@ -154,6 +171,9 @@ impl OscScanner {
         match (self.state, b) {
             (ScanState::Mark, BEL) | (ScanState::MarkEsc, b'\\') => {
                 self.state = ScanState::Ground;
+                if self.in_uri {
+                    return parse_file_uri(&self.uri).map_or(Step::Nothing, Step::Cwd);
+                }
                 return parse_mark(&self.buf[..self.len]).map_or(Step::Nothing, Step::Mark);
             }
             (ScanState::MarkEsc, b']') => self.start_osc(),
@@ -166,8 +186,11 @@ impl OscScanner {
 
     fn keep(&mut self, b: u8) {
         self.body += 1;
-        if self.body > MAX_BODY {
+        let max = if self.in_uri { MAX_URI } else { MAX_BODY };
+        if self.body > max {
             self.state = ScanState::Ground;
+        } else if self.in_uri {
+            self.uri.push(b);
         } else if self.len < self.buf.len() {
             self.buf[self.len] = b;
             self.len += 1;
@@ -189,6 +212,33 @@ fn parse_mark(head: &[u8]) -> Option<Mark> {
         b'D' => Some(Mark::End(exit_code(rest))),
         _ => None,
     }
+}
+
+/// The path in an OSC 7 URI, `file://<host>/<percent-encoded path>`; the host is ignored. The text is
+/// untrusted: it has to be an absolute path of valid UTF-8 without control characters.
+fn parse_file_uri(uri: &[u8]) -> Option<PathBuf> {
+    let rest = uri.strip_prefix(b"file://")?;
+    let path = &rest[rest.iter().position(|&b| b == b'/')?..];
+    let decoded = percent_decode(path)?;
+    let text = String::from_utf8(decoded).ok()?;
+    (text.starts_with('/') && !text.chars().any(char::is_control)).then(|| PathBuf::from(text))
+}
+
+/// `%XX` escapes turned into bytes; `None` for a `%` not followed by two hex digits.
+fn percent_decode(text: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut bytes = text.iter();
+    while let Some(&b) = bytes.next() {
+        if b != b'%' {
+            out.push(b);
+            continue;
+        }
+        let hex = |d: &u8| (*d as char).to_digit(16);
+        let hi = hex(bytes.next()?)?;
+        let lo = hex(bytes.next()?)?;
+        out.push((hi * 16 + lo) as u8);
+    }
+    Some(out)
 }
 
 /// The exit code in `;130;more`, if there is one and it is a number.
@@ -283,6 +333,57 @@ mod tests {
         assert_eq!(mark(b"\x1b]133;A\x1b[0m\x07"), None);
         assert_eq!(mark(b"\x1b]133;A\x18\x07"), None);
         assert_eq!(mark(b"\x1b]133;A\x1a\x07"), None);
+    }
+
+    fn cwd(bytes: &[u8]) -> Option<PathBuf> {
+        OscScanner::default().feed(bytes).cwd
+    }
+
+    #[test]
+    fn reads_osc_7_paths() {
+        assert_eq!(cwd(b"\x1b]7;file://host/home/me/src\x07"), Some("/home/me/src".into()));
+        assert_eq!(cwd(b"\x1b]7;file:///tmp\x07"), Some("/tmp".into()));
+        assert_eq!(cwd(b"\x1b]7;file://host/a%20b/%C3%A9\x07"), Some("/a b/é".into()));
+        assert_eq!(cwd(b"\x1b]7;file://host/a/b\x1b\\"), Some("/a/b".into()));
+        assert_eq!(cwd(b"x\x1b]7;file://h/one\x07y\x1b]7;file://h/two\x07"), Some("/two".into()));
+    }
+
+    #[test]
+    fn rejects_malformed_osc_7() {
+        assert_eq!(cwd(b"\x1b]7;http://host/tmp\x07"), None);
+        assert_eq!(cwd(b"\x1b]7;file://host\x07"), None);
+        assert_eq!(cwd(b"\x1b]7;file://host/a%2\x07"), None);
+        assert_eq!(cwd(b"\x1b]7;file://host/a%zz\x07"), None);
+        assert_eq!(cwd(b"\x1b]7;file://host/a%FFb\x07"), None);
+        assert_eq!(cwd(b"\x1b]7;file://host/a%00b\x07"), None);
+        assert_eq!(cwd(b"\x1b]7;file://host/a%0Ab\x07"), None);
+        assert_eq!(cwd(b"\x1b]7;\x07"), None);
+        assert_eq!(cwd(b"\x1b]70;file:///tmp\x07"), None);
+        assert_eq!(cwd(b"\x1b]7;file:///a\x18b\x07"), None);
+    }
+
+    #[test]
+    fn ignores_an_overlong_osc_7() {
+        let long = format!("\x1b]7;file://h/{}\x07", "a".repeat(MAX_URI + 10));
+        let mut s = OscScanner::default();
+        assert_eq!(s.feed(long.as_bytes()), Scan::default());
+        assert_eq!(s.feed(b"\x1b]7;file:///ok\x07").cwd, Some("/ok".into()));
+    }
+
+    #[test]
+    fn osc_7_survives_split_reads() {
+        let seq = b"ab\x1b]7;file://host/home/m%20e\x1b\\cd";
+        let mut s = OscScanner::default();
+        let found: Vec<PathBuf> = seq.chunks(1).filter_map(|c| s.feed(c).cwd).collect();
+        assert_eq!(found, [PathBuf::from("/home/m e")]);
+    }
+
+    #[test]
+    fn osc_7_and_marks_share_a_read() {
+        let mut s = OscScanner::default();
+        let scan = s.feed(b"\x1b]7;file:///x\x07\x1b]133;A\x07");
+        assert_eq!((scan.cwd, scan.mark), (Some("/x".into()), Some((Mark::Prompt, 22))));
+        assert_eq!(mark(b"\x1b]7;file:///x\x07\x1b]133;C\x07"), Some(Mark::Output));
     }
 
     #[test]

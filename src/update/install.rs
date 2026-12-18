@@ -99,7 +99,7 @@ pub fn eligibility() -> Eligibility {
     let in_applications = exe.starts_with(format!("{APP}/"));
     let plist = exe.parent().and_then(Path::parent).map(|contents| contents.join("Info.plist"));
     let plist_channel = plist.and_then(|p| plist_value(&p, "PurrChannel"));
-    let channel = channel_for(&exe, plist_channel.as_deref(), option_env!("PURR_PACKAGED"));
+    let channel = channel_for(&exe, plist_channel.as_deref(), option_env!("PURR_PACKAGED"), crate::flatpak::is_flatpak());
     let writable = in_applications && access_w("/Applications") && access_w(APP);
     Eligibility { channel, in_applications, writable }
 }

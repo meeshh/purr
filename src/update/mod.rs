@@ -20,6 +20,11 @@ pub const PUBLIC_KEY_HEX: &str = "";
 
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// What the footer says about an update that another tool installs.
+fn packaged_text(flatpak: bool) -> &'static str {
+    if flatpak { "Update with `flatpak update`" } else { "Update with your package manager" }
+}
+
 pub fn asset_name(version: &str) -> String {
     format!("purr-{version}-macos-universal.zip")
 }
@@ -75,7 +80,7 @@ impl Updater {
             Status::Available { version, .. } | Status::LinkOnly { version } => (format!("Update to {version}"), true),
             Status::Downloading { version } => (format!("Downloading {version}…"), false),
             Status::Ready { .. } => ("Restart to update".to_string(), true),
-            Status::Packaged { .. } => ("Update with your package manager".to_string(), false),
+            Status::Packaged { .. } => (packaged_text(crate::flatpak::is_flatpak()).to_string(), false),
         };
         Footer { text, clickable }
     }
@@ -163,6 +168,12 @@ mod tests {
         assert_eq!((f.text.as_str(), f.clickable), ("Update to 1.0.0", true));
         let f = with(Status::Packaged { version: "1.0.0".into() }).footer();
         assert_eq!((f.text.as_str(), f.clickable), ("Update with your package manager", false));
+    }
+
+    #[test]
+    fn flatpak_footer_points_to_flatpak_update() {
+        assert_eq!(packaged_text(true), "Update with `flatpak update`");
+        assert_eq!(packaged_text(false), "Update with your package manager");
     }
 
     #[test]

@@ -11,6 +11,7 @@ mod drops;
 mod editor_commit;
 mod files;
 mod finished;
+mod flatpak;
 mod git;
 mod gitview;
 mod glyphs;
@@ -63,7 +64,12 @@ fn main() {
     if let Some(code) = cli::run(&args) {
         std::process::exit(code);
     }
-    use_account_shell();
+    if flatpak::is_flatpak() {
+        // The sandbox can't see the account's shell; ask the host once, before any pane needs it.
+        flatpak::host_shell();
+    } else {
+        use_account_shell();
+    }
     // Sets TERM and COLORTERM for the shells we start.
     alacritty_terminal::tty::setup_env();
     // purr installs its own menu bar once the app is running (menu.rs).

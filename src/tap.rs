@@ -12,8 +12,9 @@
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{OnResize, WindowSize};
@@ -33,6 +34,22 @@ use crate::pane::{EventProxy, PaneId, UserEvent};
 /// How long a mark waits for the terminal to parse the bytes before it, before it is dropped.
 const PARSE_WAIT: Duration = Duration::from_millis(50);
 
+/// The last folder the shell reported with OSC 7.
+pub type SharedCwd = Arc<Mutex<Option<PathBuf>>>;
+
+/// What the tap fills in and the pane reads.
+#[derive(Clone)]
+pub struct Shared {
+    pub marks: SharedMarks,
+    pub cwd: SharedCwd,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self { marks: Marks::shared(), cwd: SharedCwd::default() }
+    }
+}
+
 pub struct TapReader {
     file: File,
     scanner: OscScanner,
@@ -40,6 +57,7 @@ pub struct TapReader {
     pane: PaneId,
     term: Arc<FairMutex<Term<EventProxy>>>,
     marks: SharedMarks,
+    cwd: SharedCwd,
     /// Set by the event proxy when the terminal has parsed what it was given.
     parsed: Arc<AtomicBool>,
     /// Bytes read after a mark, handed out once the mark is recorded.
@@ -52,7 +70,7 @@ pub struct TapReader {
 }
 
 impl TapReader {
-    pub fn new(file: File, listener: &EventProxy, term: Arc<FairMutex<Term<EventProxy>>>, marks: SharedMarks) -> std::io::Result<Self> {
+    pub fn new(file: File, listener: &EventProxy, term: Arc<FairMutex<Term<EventProxy>>>, shared: Shared) -> std::io::Result<Self> {
         let wake = UnixStream::pair()?;
         wake.0.set_nonblocking(true)?;
         wake.1.set_nonblocking(true)?;
@@ -62,7 +80,8 @@ impl TapReader {
             proxy: listener.proxy.clone(),
             pane: listener.pane,
             term,
-            marks,
+            marks: shared.marks,
+            cwd: shared.cwd,
             parsed: listener.parsed.clone(),
             leftover: Vec::new(),
             pending: None,
@@ -141,6 +160,9 @@ impl TapReader {
         let scan = self.scanner.feed(&buf[..n]);
         if scan.notifications > 0 {
             let _ = self.proxy.send_event(UserEvent::Attention(self.pane));
+        }
+        if let Some(path) = scan.cwd {
+            *self.cwd.lock().unwrap_or_else(PoisonError::into_inner) = Some(path);
         }
         let Some((mark, end)) = scan.mark else { return Ok(n) };
         stash_after_mark(&mut self.leftover, &buf[end..n]);
