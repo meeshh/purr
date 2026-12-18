@@ -18,9 +18,12 @@ env:
 jobs:
   check:
     name: fmt, clippy, file size and tests
-    # A self-hosted Mac runs pushes and this repository's own branches (hosted macOS runners queue for long);
-    # pull requests from forks stay on GitHub's runners so their code never runs on that Mac.
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-latest' }}
+    # This repository's own branches run these checks on the owner's Mac before they are pushed
+    # (scripts/pre-push, and Lisa's checks step), so their pull requests skip this job; GitHub counts a skipped
+    # required check as passed. Pull requests from forks run it on GitHub's runners, so their code never runs
+    # on that Mac. Pushes to main and the weekly run use the self-hosted Mac, which keeps target/ between runs.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-latest' || fromJSON('["self-hosted","macOS","ARM64"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -29,17 +32,7 @@ jobs:
       # The self-hosted Mac keeps target/ between runs; uploading it to GitHub's cache only slows the job down.
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked
-      - run: scripts/check-file-size.sh
-      - run: cargo test --locked
-      # The minimum Rust version (Cargo.toml's rust-version, which the README promises) in the same job:
-      # a second macOS job doubled the wait for a runner on every pull request.
-      - name: cargo check on the minimum Rust version
-        run: |
-          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
-          rustup toolchain install "$msrv" --profile minimal
-          cargo "+$msrv" check --locked
+      - run: scripts/check.sh
 
   audit:
     name: dependency advisories

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Runs scripts/check.sh before a branch of this repository is pushed. CI leaves this repository's own branches
+# to this hook (see .github/workflows/ci.yml), so it is what keeps a red branch from reaching a pull request.
+# Register it once per clone; every worktree of the clone shares the setting:
+#
+#   git config hook.purr-checks.event pre-push
+#   git config hook.purr-checks.command 'test ! -x scripts/pre-push || scripts/pre-push'
+#
+# Git passes "<local ref> <local sha> <remote ref> <remote sha>" per ref on stdin.
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+zero=0000000000000000000000000000000000000000
+needs_checks=false
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
+  [ "$local_sha" = "$zero" ] && continue # deleting a branch
+  # Only documentation and roadmap notes changed since main: nothing for cargo to check.
+  base=$(git merge-base "$local_sha" origin/main 2>/dev/null || echo "")
+  if [ -n "$base" ] && ! git diff --name-only "$base" "$local_sha" \
+    | grep -qvE '^(docs/|roadmap/|assets/)|\.md$'; then
+    continue
+  fi
+  needs_checks=true
+done
+
+if [ "$needs_checks" = true ]; then
+  echo "pre-push: running scripts/check.sh (CI leaves this repository's branches to it)"
+  # Git exports GIT_DIR and friends to hooks; the git view's tests make repositories of their own.
+  unset $(git rev-parse --local-env-vars)
+  scripts/check.sh
+fi
