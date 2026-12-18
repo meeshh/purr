@@ -56,7 +56,9 @@ impl OsWindow {
         }
         if let (Some(text), Some(pane)) = (clipboard.get(), self.active_pane()) {
             let mode = *pane.term.lock().mode();
-            if !input::paste_runs_commands(&text, mode) || confirm_paste(&text) {
+            if input::paste_runs_commands(&text, mode) {
+                self.ask_paste(text);
+            } else {
                 pane.write(input::paste_bytes(&text, mode));
                 self.scroll(Scroll::Bottom);
             }
@@ -140,7 +142,7 @@ impl OsWindow {
                 self.window.set_fullscreen(fs);
             }
             Minimize => self.window.set_minimized(true),
-            Hide => crate::platform::hide_app(),
+            Hide => crate::platform::hide_app(&self.window),
             FocusWorkspace(i) if self.agent_mode => self.focus_workspace(i),
             NextWorkspace if self.agent_mode => self.cycle_workspace(1),
             PrevWorkspace if self.agent_mode => self.cycle_workspace(-1),
@@ -241,19 +243,6 @@ fn copied_text(pane: &Pane, action: Action) -> Option<String> {
         Action::CopySessionId => pane.agent.session_id.clone(),
         _ => None,
     }
-}
-
-/// Asks before a paste whose line breaks would each run a command.
-fn confirm_paste(text: &str) -> bool {
-    const PREVIEW_CHARS: usize = 300;
-    let lines = text.lines().filter(|l| !l.trim().is_empty()).count().max(1);
-    let mut preview: String = text.chars().take(PREVIEW_CHARS).collect();
-    if text.chars().count() > PREVIEW_CHARS {
-        preview.push('…');
-    }
-    let message = if lines == 1 { "Paste and run 1 line?".to_string() } else { format!("Paste and run {lines} lines?") };
-    let detail = format!("The program in this pane didn't ask for bracketed paste, so each line break runs a command.\n\n{preview}");
-    crate::platform::ask(&message, &detail, "Paste")
 }
 
 /// Whether `action` changes the window's tabs, panes or layouts, so the saved state needs writing.

@@ -46,6 +46,15 @@ impl OsWindow {
                 _ => self.palette_key(&event),
             };
         }
+        if self.paste_confirm.is_some() {
+            return match action {
+                Some(a @ Action::Quit) => self.perform(a, spawner, clipboard),
+                _ => {
+                    self.paste_confirm_key(&event);
+                    None
+                }
+            };
+        }
         if matches!(event.logical_key, Key::Named(NamedKey::Escape)) && self.dismiss_notice() {
             return None;
         }
@@ -98,6 +107,9 @@ impl OsWindow {
 
     pub fn ime_commit(&mut self, text: String) {
         self.preedit = false;
+        if self.paste_confirm.is_some() {
+            return;
+        }
         if let Some(st) = self.palette.as_mut() {
             st.p.insert(&text);
             self.window.request_redraw();

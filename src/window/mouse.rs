@@ -38,7 +38,7 @@ impl OsWindow {
     /// Types a dropped file's path into the pane you are typing in, followed by a space so several drops read
     /// as separate words. It goes as a paste, so a program that asked for bracketed paste sees one.
     pub fn file_dropped(&mut self, path: &std::path::Path) {
-        if self.palette.is_some() || self.in_git_tab() {
+        if self.palette.is_some() || self.paste_confirm.is_some() || self.in_git_tab() {
             return;
         }
         let Some(pane) = self.active_pane() else { return };
@@ -107,6 +107,9 @@ impl OsWindow {
 
     pub fn mouse_input(&mut self, state: ElementState, button: MouseButton) -> Option<AppRequest> {
         let (x, y) = (self.mouse.pos.x as f32, self.mouse.pos.y as f32);
+        if self.paste_confirm.is_some() && state == ElementState::Pressed {
+            return None;
+        }
         let left_press = state == ElementState::Pressed && button == MouseButton::Left;
         if left_press && self.update_footer_hit(x, y) {
             return Some(AppRequest::Update);

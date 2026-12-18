@@ -15,29 +15,23 @@ pub fn install_menu(_menus: &[(String, Vec<MenuEntry>, MenuRole)], _checkable: &
 /// No menu bar on Linux yet.
 pub fn set_menu_checked(_tag: usize, _on: bool) {}
 
-/// No notifications on Linux yet.
-pub fn init_notifications(_proxy: EventLoopProxy<UserEvent>) {}
+mod notifications;
+mod sound;
 
-/// No notifications on Linux yet.
-pub fn notify(_title: &str, _body: &str, _pane: u64) {}
+pub use notifications::{init_notifications, notify};
+pub use sound::play_sound;
 
-/// No sounds on Linux yet.
-pub fn play_sound(_name: &str) {}
-
-/// No background blur on Linux yet.
+/// Background blur is macOS only.
 pub fn set_blur(_window: &Window, _radius: i32) {}
 
-/// There is no app-level hide on Linux.
-pub fn hide_app() {}
+/// There is no app-level hide on Linux; the window is minimized.
+pub fn hide_app(window: &Window) {
+    window.set_minimized(true);
+}
 
 /// Always true: the caller also checks winit's focus.
 pub fn app_is_active() -> bool {
     true
-}
-
-/// No dialogs on Linux yet; answers no.
-pub fn ask(_message: &str, _detail: &str, _confirm: &str) -> bool {
-    false
 }
 
 /// No dialogs on Linux yet; answers no.

@@ -99,6 +99,8 @@ impl OsWindow {
         p.raise();
         self.draw_palette(&mut p);
         p.raise();
+        self.draw_paste_confirm(&mut p);
+        p.raise();
         self.canvas.render(gpu, rgba(theme::BACKGROUND, clear_alpha), &p.back);
         if std::mem::take(&mut self.glyphs.overflowed) {
             self.window.request_redraw();
