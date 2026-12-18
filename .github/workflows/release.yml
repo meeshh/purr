@@ -67,6 +67,9 @@ jobs:
         run: |
           if [ -z "$MACOS_CERTIFICATE" ]; then
             echo "no MACOS_CERTIFICATE secret, the app will be signed ad hoc"
+            # Ad hoc on purpose: the self-hosted Mac has its own "purr Code Signing" certificate, which the
+            # runner (a service with no login session) can't use.
+            echo "PURR_SIGN_IDENTITY=-" >> "$GITHUB_ENV"
             exit 0
           fi
           keychain="$RUNNER_TEMP/signing.keychain-db"
@@ -93,8 +96,11 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        shell: bash
         run: |
+          set -o pipefail
           zip=$(macos/release.sh | tail -n 1)
+          [ -f "$zip" ] || { echo "::error::macos/release.sh didn't print a zip"; exit 1; }
           echo "zip=$zip" >> "$GITHUB_OUTPUT"
           echo "sha256=$(shasum -a 256 "$zip" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           notarized=false

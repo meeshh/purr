@@ -8,7 +8,8 @@
 #   PURR_CHANNEL=release  write this update channel into Info.plist (PurrChannel; "source" otherwise).
 #                      Only release builds update themselves.
 #   PURR_SIGN_IDENTITY a "Developer ID Application: …" identity also gets the hardened runtime,
-#                      a secure timestamp and macos/purr.entitlements, as notarization requires
+#                      a secure timestamp and macos/purr.entitlements, as notarization requires;
+#                      "-" signs ad hoc even when a "purr Code Signing" certificate is installed
 set -eu
 cd "$(dirname "$0")/.."
 bin="${PURR_BIN:-}"
@@ -34,7 +35,9 @@ fi
 # A fixed identity keeps the designated requirement stable, so macOS privacy grants (Calendars…)
 # survive rebuilds; ad hoc signing changes it every build. Falls back to ad hoc without the cert.
 identity="${PURR_SIGN_IDENTITY:-purr Code Signing}"
-if security find-identity -p codesigning | grep -q "\"$identity\""; then
+if [ "$identity" = "-" ]; then
+  codesign --force --sign - "$app"
+elif security find-identity -p codesigning | grep -q "\"$identity\""; then
   case "$identity" in
     "Developer ID Application"*)
       codesign --force --sign "$identity" --options runtime --timestamp \
