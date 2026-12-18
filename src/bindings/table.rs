@@ -40,9 +40,9 @@ const CTRL: Chord = Chord { mac: Some(CONTROL), linux: Some(CONTROL) };
 const OPT: Chord = Chord { mac: Some(ALT), linux: Some(ALT) };
 /// ctrl+shift, kitty's `kitty_mod`.
 pub(super) const KITTY: Chord = Chord { mac: Some(CS), linux: Some(CS) };
-/// kitty_mod bindings that macOS only has: on Linux ctrl+shift is the primary modifier and these keys are taken.
+/// `kitty_mod` bindings that macOS only has: on Linux ctrl+shift is the primary modifier and these keys are taken.
 const MAC_KITTY: Chord = Chord { mac: Some(CS), linux: None };
-/// The Linux stand-ins for the MAC_KITTY bindings the primary modifier took.
+/// The Linux stand-ins for the `MAC_KITTY` bindings the primary modifier took.
 const LINUX_KITTY_ALT: Chord = Chord { mac: None, linux: Some(CS.union(ALT)) };
 
 /// Every binding, checked in order; the first match wins. The keymaps.conf overrides come first, then kitty's

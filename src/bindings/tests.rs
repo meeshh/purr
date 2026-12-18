@@ -22,7 +22,7 @@ const CSA: ModifiersState = CS.union(ModifiersState::ALT);
 const CA: ModifiersState = ModifiersState::CONTROL.union(ModifiersState::ALT);
 
 /// An earlier row with the same chord and a shared key but another action hides the later one for good. The same
-/// action twice is harmless: on Linux the kitty_mod rows repeat some primary rows.
+/// action twice is harmless: on Linux the `kitty_mod` rows repeat some primary rows.
 #[test]
 fn no_binding_is_shadowed_by_an_earlier_one() {
     for p in [MAC, LINUX] {
