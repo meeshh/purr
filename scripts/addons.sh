@@ -9,12 +9,12 @@
 #   scripts/addons.sh --list                show what's set up and change nothing
 #   scripts/addons.sh --uninstall           offer to remove the lines purr added to shell startup files
 #
-# Addons: font, zoxide, lazygit, hooks, shell-integration.
+# Addons: font, zoxide, hooks, shell-integration.
 set -eu
 
 dir=$(cd "$(dirname "$0")/addons" && pwd)
 . "$dir/lib.sh"
-ADDONS="font zoxide lazygit hooks shell-integration"
+ADDONS="font zoxide hooks shell-integration"
 for a in $ADDONS; do . "$dir/$a.sh"; done
 
 # Prompts go to the terminal even when this script's stdin isn't one (curl … | sh).
@@ -65,7 +65,7 @@ case "${1:-}" in
     ;;
   --addons)
     names=$(printf '%s' "${2:-}" | tr ',' ' ')
-    [ -n "$names" ] || { echo "--addons needs a list, e.g. --addons zoxide,lazygit" >&2; exit 2; }
+    [ -n "$names" ] || { echo "--addons needs a list, e.g. --addons zoxide,font" >&2; exit 2; }
     check_names "$names"
     ADDONS_ASSUME=yes
     apply "$names"

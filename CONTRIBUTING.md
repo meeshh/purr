@@ -96,7 +96,6 @@ feat(palette): search sessions by git branch
 | `src/git/` | running git and reading its output: status, branches, commits, partial patches, rebase todo edits |
 | `src/gitview/` | the git view: sections, keys, dialogs and a worker thread, rendered as a frame of cells (`window/git_tab.rs` draws it) |
 | `src/update/`, `src/whats_new.rs` | updating purr: checking for a release, downloading it, verifying its signature and installing it; and the notice that offers the release notes after an update |
-| `src/lazygit.rs` | lazygit in a tab, for what the git view doesn't do: its purr theme and how its pane is started |
 | `install.sh`, `scripts/addons.sh`, `scripts/addons/` | building and installing, and the optional addons (one file each) |
 | `macos/` | the app bundle: `Info.plist`, entitlements, the icon, and the bundle, release and cask scripts |
 

@@ -1,4 +1,4 @@
-//! Starting panes: every shell (or lazygit) a window opens goes through here.
+//! Starting panes: every shell (or `git commit`) a window opens goes through here.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

@@ -96,7 +96,7 @@ impl OsWindow {
                             .panes
                             .iter()
                             .filter_map(|id| self.panes.get(id))
-                            // lazygit is opened on demand, not brought back after a restart.
+                            // `git commit` tabs are opened on demand, not brought back after a restart.
                             .filter(|p| p.program == Program::Shell)
                             .map(|p| SavedPane {
                                 cwd: p.cwd(),

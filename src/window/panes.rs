@@ -42,29 +42,6 @@ impl OsWindow {
         self.relayout();
     }
 
-    /// cmd+g. In lazygit's tab it goes back to the pane you came from; anywhere else it goes to the
-    /// workspace's lazygit tab, opening one next to this tab, in this folder, if there is none.
-    pub(super) fn toggle_lazygit(&mut self, spawner: &mut Spawner) {
-        let lazygit_tab = self.ws().and_then(|ws| ws.tabs.iter().position(|t| self.runs_lazygit(t)));
-        let here = self.active_pane_id();
-        let Some(ws) = self.workspaces.get_mut(self.active_ws) else { return };
-        if lazygit_tab.is_some() && lazygit_tab == Some(ws.active_tab) {
-            let from = ws.return_to.take().and_then(|id| ws.tabs.iter().position(|t| t.panes.contains(&id)));
-            let back = from.unwrap_or_else(|| ws.active_tab.saturating_sub(1));
-            self.focus_tab(back);
-            return;
-        }
-        ws.return_to = here;
-        match lazygit_tab {
-            Some(i) => self.focus_tab(i),
-            None => self.new_program_tab(spawner, self.active_cwd(), Program::Lazygit),
-        }
-    }
-
-    fn runs_lazygit(&self, tab: &Tab) -> bool {
-        tab.panes.iter().any(|id| self.panes.get(id).is_some_and(|p| p.program == Program::Lazygit))
-    }
-
     /// Drops the workspace at `wi` if it has no tabs left, and remembers that it closed.
     pub(super) fn drop_workspace_if_empty(&mut self, wi: usize) {
         if !self.workspaces.get(wi).is_some_and(|w| w.tabs.is_empty()) {

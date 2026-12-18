@@ -145,7 +145,6 @@ impl Builder {
             self.action("Command Palette", TogglePalette, ("k", CMD)),
             self.item("Keyboard Shortcuts", MenuCommand::Shortcuts, NO_KEYS),
             self.action("Git", GitView, ("g", CMD)),
-            self.plain("Open in lazygit", Lazygit),
             self.action("Find…", Search, ("f", CMD)),
             self.action("Previous Prompt", PrevPrompt, NO_KEYS),
             self.action("Next Prompt", NextPrompt, NO_KEYS),

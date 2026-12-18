@@ -87,7 +87,7 @@ pub struct Workspace {
     tabs: Vec<Tab>,
     active_tab: usize,
     branch: Option<String>,
-    /// The pane you were in when cmd+g took you to the git view (or lazygit), so cmd+g can bring you back.
+    /// The pane you were in when cmd+g took you to the git view, so cmd+g can bring you back.
     return_to: Option<PaneId>,
 }
 

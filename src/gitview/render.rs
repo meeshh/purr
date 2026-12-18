@@ -216,7 +216,7 @@ impl GitView {
         } else {
             self.search_bar().unwrap_or_else(|| (self.hints().to_string(), theme::ANSI[4]))
         };
-        let right = "? keys · L lazygit";
+        let right = "? keys";
         let room = cols.saturating_sub(right.len() + 3);
         let shown = clip(&text, room);
         layer.text((row, 1), shown.as_str(), color);

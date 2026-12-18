@@ -104,7 +104,6 @@ impl GitView {
             Key::Char('m') => self.operation_menu(),
             Key::Char('?') => self.modal = Some(super::items::help()),
             Key::Esc => self.note = None,
-            Key::Char('L') => return Outcome::Lazygit,
             Key::Char('q') => return Outcome::Close,
             _ => {}
         }

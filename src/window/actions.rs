@@ -68,6 +68,8 @@ impl OsWindow {
         use Action::*;
         match action {
             NewWindow => self.new_pane(spawner, self.active_cwd()),
+            // The git tab has no panes: closing its split closes the tab, as closing a tab's last split does.
+            CloseWindow if self.in_git_tab() => self.close_git_tab(),
             CloseWindow => {
                 if let Some(id) = self.active_pane_id() {
                     self.remove_pane(id);
@@ -80,7 +82,6 @@ impl OsWindow {
             MoveWindowToTop => self.move_pane_to_top(),
             FocusWindow(i) => self.focus_pane(i),
             NewTab => self.new_tab(spawner, self.active_cwd()),
-            Lazygit => self.toggle_lazygit(spawner),
             GitView => self.toggle_git(spawner),
             CloseTab => self.close_tab(),
             NextTab => self.focus_tab((self.active_tab() + 1) % self.tab_count().max(1)),
@@ -161,7 +162,6 @@ impl OsWindow {
             let action = match step.trim() {
                 "new_window" => Action::NewWindow,
                 "new_tab" => Action::NewTab,
-                "lazygit" => Action::Lazygit,
                 "git" => Action::GitView,
                 "next_layout" => Action::NextLayout,
                 "zoom" => Action::ToggleZoom,
@@ -271,7 +271,6 @@ fn changes_structure(action: Action) -> bool {
             | MoveWindowToTop
             | FocusWindow(_)
             | NewTab
-            | Lazygit
             | GitView
             | CloseTab
             | NextTab

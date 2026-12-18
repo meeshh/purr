@@ -246,7 +246,7 @@ fn history(repo: &Repo, edit: &Edit) -> Result<String, String> {
     if let Some(base) = &base
         && !repo.git(&["rev-list", "--merges", &format!("{base}..HEAD")])?.trim().is_empty()
     {
-        return Err("merges in the way: purr only rewrites straight history (try lazygit, L)".into());
+        return Err("merges in the way: purr only rewrites straight history (use git rebase -i for this one)".into());
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut editor = quote(&exe.to_string_lossy()) + " rebase-todo";

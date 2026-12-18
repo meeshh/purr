@@ -4,7 +4,7 @@
 use winit::event::KeyEvent;
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
 
-use crate::bindings::KeyId;
+use crate::bindings::{KeyId, Panel};
 use crate::config::{self, theme};
 use crate::gitview::frame::{Layer, Rule};
 use crate::gitview::{self, GitView, Outcome};
@@ -18,8 +18,16 @@ use super::{OsWindow, Spawner, Tab, rgba};
 
 impl OsWindow {
     /// cmd+g. In the git tab it goes back to the pane you came from; anywhere else it goes to the workspace's
-    /// git tab, opening one for this folder's repository if there is none.
+    /// git tab, opening one for this folder's repository if there is none, and gives it the keyboard.
     pub(super) fn toggle_git(&mut self, spawner: &Spawner) {
+        let leaving = self.in_git_tab();
+        self.switch_git(spawner);
+        if !leaving {
+            self.focus_panel(Panel::Terminal);
+        }
+    }
+
+    fn switch_git(&mut self, spawner: &Spawner) {
         let git_tab = self.ws().and_then(|ws| ws.tabs.iter().position(|t| t.git.is_some()));
         let here = self.active_pane_id();
         let cwd = self.active_cwd().or_else(|| self.ws().map(|w| w.root.clone()));
@@ -47,6 +55,17 @@ impl OsWindow {
             Tab { panes: Vec::new(), active: 0, layout: Layout::Stack, git: Some(Box::new(view)), zoomed_from: None },
         );
         self.focus_tab(insert_at.min(self.tab_count() - 1));
+    }
+
+    /// cmd+shift+d in the git tab: closes it and goes back to the pane you came from.
+    pub(super) fn close_git_tab(&mut self) {
+        let Some(ws) = self.workspaces.get_mut(self.active_ws) else { return };
+        let gone = ws.active_tab;
+        let from = ws.return_to.take().and_then(|id| ws.tabs.iter().position(|t| t.panes.contains(&id)));
+        self.close_tab();
+        if let Some(i) = from {
+            self.focus_tab(if i > gone { i - 1 } else { i });
+        }
     }
 
     pub(super) fn git_view(&mut self) -> Option<&mut GitView> {
@@ -92,7 +111,6 @@ impl OsWindow {
         match outcome {
             Outcome::Nothing => {}
             Outcome::Close => self.toggle_git(spawner),
-            Outcome::Lazygit => self.open_lazygit(spawner, root),
             Outcome::CommitInEditor => self.new_program_tab(spawner, root, Program::GitCommit),
         }
         self.window.request_redraw();
@@ -110,8 +128,9 @@ impl OsWindow {
         Some((((y - text.y) / m.cell_h) as usize, ((x - text.x) / m.cell_w) as usize))
     }
 
-    /// A left press in the git tab.
+    /// A left press in the git tab. It takes the keyboard back from a sidebar panel, like a click in a pane.
     pub(super) fn git_click(&mut self) {
+        self.focus_panel(Panel::Terminal);
         if let Some((row, col)) = self.git_cell()
             && let Some(view) = self.git_view()
         {
@@ -133,11 +152,6 @@ impl OsWindow {
         }
     }
 
-    /// lazygit in a tab of its own, for what purr's view doesn't do.
-    fn open_lazygit(&mut self, spawner: &mut Spawner, dir: Option<std::path::PathBuf>) {
-        self.new_program_tab(spawner, dir, Program::Lazygit);
-    }
-
     /// The git tab's frame, drawn where the panes would be.
     pub(super) fn draw_git(&mut self, p: &mut Painter) {
         if !self.in_git_tab() {
@@ -150,8 +164,7 @@ impl OsWindow {
         let border = area.inset(config::WINDOW_MARGIN * s);
         let bw = if self.agent_mode { config::BORDER_WIDTH_PX } else { 0.0 };
         if self.agent_mode {
-            let color =
-                if self.panel == crate::bindings::Panel::Terminal { theme::active_border(self.active_ws) } else { theme::INACTIVE_BORDER };
+            let color = if self.panel == Panel::Terminal { theme::active_border(self.active_ws) } else { theme::INACTIVE_BORDER };
             p.back.push(Instance::frame(border, config::FRAME_RADIUS * s, bw, rgba(color, 1.0)));
         }
         let text = border.inset(bw + config::WINDOW_PADDING * s);

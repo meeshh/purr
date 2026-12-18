@@ -79,8 +79,6 @@ pub enum Outcome {
     Nothing,
     /// Leave the git view (it stays open in its tab).
     Close,
-    /// Open lazygit for what purr's view can't do.
-    Lazygit,
     /// Open `git commit` in a pane, so the user's editor writes the message.
     CommitInEditor,
 }

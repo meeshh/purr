@@ -122,7 +122,7 @@ pub fn help() -> Modal {
     let lines = [
         "everywhere   1-5 sections · h/l or tab switch · j/k move · J/K scroll [0]",
         "             f fetch · p pull · P push · ctrl+r refresh · m continue/abort",
-        "             L lazygit · q back · cmd+g back and forth",
+        "             q back · cmd+g back and forth · cmd+shift+d close",
         "             click selects · wheel scrolls · / search (n/N next/previous)",
         "files        space stage/unstage · a all · c commit · C commit in $EDITOR",
         "             A amend · d discard · s stash · enter stage lines or open folder",
