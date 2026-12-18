@@ -13,10 +13,9 @@ const APP: &str = "/Applications/purr.app";
 const OLD: &str = "/Applications/.purr-old.app";
 const PLISTBUDDY: &str = "/usr/libexec/PlistBuddy";
 
-/// `$HOME/Library/Application Support/purr/update`.
+/// purr's state directory + `/update` (`Application Support/purr/update` on macOS).
 pub fn dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    home.join("Library/Application Support/purr/update")
+    crate::dirs::state_dir().unwrap_or_default().join("update")
 }
 
 pub fn tmp_dir() -> PathBuf {

@@ -128,6 +128,7 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   `--timeout <seconds>` makes `send --wait` and `wait` give up (exit status 1). States come from agent mode's tracking,
   so outside agent mode only agents with purr's hooks report them. The socket only accepts your own user's programs.
 - **State file.** `~/Library/Application Support/purr/state.toml` holds the settings and, in agent mode, the workspaces.
+  On Linux: `$XDG_STATE_HOME/purr/state.toml` (default `~/.local/state/purr/`).
   On quit (`cmd+q`) it is saved with each workspace's window slot; on the next launch with agent mode as the default,
   purr reopens those windows with fresh shells in the saved folders and types `claude --resume <id>` (or the
   Codex / Gemini equivalent) without running it. With agent mode off, saved workspaces are ignored and left in the file.
@@ -145,7 +146,8 @@ purr snippet list                            # name, runs or types, text
 purr snippet rm test
 ```
 
-They live in `~/Library/Application Support/purr/snippets.toml`; adding one with an existing name replaces it. The
+They live in `~/Library/Application Support/purr/snippets.toml` (on Linux: `$XDG_CONFIG_HOME/purr/snippets.toml`, default
+`~/.config/purr/`); adding one with an existing name replaces it. The
 palette reads the file each time it opens, so a new snippet shows up straight away, and these commands work with or
 without purr running.
 
@@ -273,7 +275,7 @@ elsewhere, shows `Update to 0.2.0` and a click opens the release page instead.
 The download is checked against purr's signing key before anything is unpacked or installed; a file that fails the
 check is thrown away and nothing changes.
 
-To turn the daily check off, set `update_check = false` in `state.toml` (in `~/Library/Application Support/purr/`).
+To turn the daily check off, set `update_check = false` in `state.toml` (in `~/Library/Application Support/purr/` on macOS, `$XDG_STATE_HOME/purr/` on Linux, default `~/.local/state/purr/`).
 
 ## Debugging
 

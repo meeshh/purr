@@ -6,6 +6,7 @@ mod bindings;
 mod cli;
 mod cli_pane;
 mod config;
+mod dirs;
 mod drops;
 mod editor_commit;
 mod files;

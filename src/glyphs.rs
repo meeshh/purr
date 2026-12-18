@@ -1,10 +1,10 @@
-//! Rasterizes glyphs with CoreText (via crossfont) into one texture atlas.
+//! Rasterizes glyphs with CoreText or fontconfig (via crossfont) into one texture atlas.
 
 use std::collections::HashMap;
 
 use crossfont::{BitmapBuffer, FontDesc, FontKey, GlyphKey, Rasterize, Rasterizer, Size, Slant, Style, Weight};
 
-use crate::config::FONT_FAMILY;
+use crate::config::{FALLBACK_FONT_FAMILY, FONT_FAMILY};
 
 pub const ATLAS_SIZE: u32 = 2048;
 
@@ -49,13 +49,29 @@ pub struct GlyphCache {
     pub overflowed: bool,
 }
 
+/// Loads the regular face of `FONT_FAMILY`, or of `FALLBACK_FONT_FAMILY` when that isn't installed.
+/// Returns the family that loaded, so the other styles come from the same one.
+fn load_family(rasterizer: &mut Rasterizer, size: Size) -> Result<(FontKey, &'static str), crossfont::Error> {
+    let mut regular = |family| {
+        let style = Style::Description { slant: Slant::Normal, weight: Weight::Normal };
+        rasterizer.load_font(&FontDesc::new(family, style), size)
+    };
+    match regular(FONT_FAMILY) {
+        Ok(key) => Ok((key, FONT_FAMILY)),
+        Err(e) => {
+            eprintln!("[purr] font {FONT_FAMILY}: {e:?}; using {FALLBACK_FONT_FAMILY}");
+            Ok((regular(FALLBACK_FONT_FAMILY)?, FALLBACK_FONT_FAMILY))
+        }
+    }
+}
+
 impl GlyphCache {
     /// `px_size` is the font size in device pixels.
     pub fn new(px_size: f32) -> Result<Self, crossfont::Error> {
         let mut rasterizer = Rasterizer::new()?;
         let size = Size::new(px_size);
-        let desc = |slant, weight| FontDesc::new(FONT_FAMILY, Style::Description { slant, weight });
-        let regular = rasterizer.load_font(&desc(Slant::Normal, Weight::Normal), size)?;
+        let (regular, family) = load_family(&mut rasterizer, size)?;
+        let desc = |slant, weight| FontDesc::new(family, Style::Description { slant, weight });
         let mut load = |slant, weight| rasterizer.load_font(&desc(slant, weight), size).unwrap_or(regular);
         let bold = load(Slant::Normal, Weight::Bold);
         let italic = load(Slant::Italic, Weight::Normal);
