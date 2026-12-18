@@ -13,7 +13,7 @@ use winit::window::WindowId;
 use crate::agents::Signal;
 use crate::pane::{PaneId, UserEvent};
 use crate::window::{AppRequest, OsWindow};
-use crate::{config, macos, marks, menu};
+use crate::{config, marks, menu, platform};
 
 use super::{App, PERIODIC_SAVE, TICK};
 
@@ -22,7 +22,7 @@ impl ApplicationHandler<UserEvent> for App {
         if self.menu.is_none() {
             let built = menu::build();
             let checkable: Vec<usize> = built.checks.iter().map(|(tag, _)| *tag).collect();
-            macos::install_menu(&built.menus, &checkable, self.spawner.proxy.clone());
+            platform::install_menu(&built.menus, &checkable, self.spawner.proxy.clone());
             self.menu = Some(built);
             self.refresh_menu();
         }

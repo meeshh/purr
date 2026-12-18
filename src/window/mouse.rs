@@ -150,7 +150,7 @@ impl OsWindow {
                 && self.modifiers.super_key()
                 && let Some(target) = link_target(pane, point)
             {
-                crate::macos::open_link(&target);
+                crate::platform::open_link(&target);
                 self.mouse.opened_link = true;
                 return;
             }

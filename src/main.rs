@@ -18,12 +18,12 @@ mod input;
 mod ipc;
 mod layout;
 mod links;
-mod macos;
 mod marks;
 mod menu;
 mod osc;
 mod palette;
 mod pane;
+mod platform;
 mod process;
 mod search;
 mod snippets;
@@ -35,7 +35,6 @@ mod whats_new;
 mod window;
 
 use winit::event_loop::{ControlFlow, EventLoop};
-use winit::platform::macos::EventLoopBuilderExtMacOS;
 
 use app::App;
 use pane::UserEvent;
@@ -68,18 +67,12 @@ fn main() {
     alacritty_terminal::tty::setup_env();
     // purr installs its own menu bar once the app is running (menu.rs).
     let mut builder = EventLoop::<UserEvent>::with_user_event();
-    builder.with_default_menu(false);
-    // Debug builds: `PURR_BACKGROUND=1` starts without taking focus, so a test run can't
-    // catch keystrokes meant for another app.
-    #[cfg(debug_assertions)]
-    if std::env::var_os("PURR_BACKGROUND").is_some() {
-        builder.with_activate_ignoring_other_apps(false);
-    }
+    crate::platform::configure_event_loop(&mut builder);
     let event_loop = builder.build().expect("event loop");
     event_loop.set_control_flow(ControlFlow::Wait);
     let socket = ipc::socket_path();
     ipc::serve(socket.clone(), event_loop.create_proxy());
-    macos::init_notifications(event_loop.create_proxy());
+    platform::init_notifications(event_loop.create_proxy());
     let mut app = App::new(event_loop.create_proxy(), socket);
     if let Err(e) = event_loop.run_app(&mut app) {
         eprintln!("[purr] {e}");

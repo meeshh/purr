@@ -38,6 +38,10 @@ It runs `cargo fmt --check`, `cargo clippy --all-targets` with warnings as error
 Branches of this repository (the maintainer's and Lisa's) skip that CI job: the checks run on the maintainer's
 Mac before the push instead, through `scripts/pre-push` (registration steps at the top of that file).
 
+purr also builds on Linux (x86_64 and aarch64), and CI checks it there on every pull request, this repository's
+branches included. On Debian or Ubuntu, install the build dependencies first: `sudo apt-get install
+libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libwayland-dev libx11-dev pkg-config`.
+
 - **Keep it small and focused.** One change per pull request, with tests for logic that can be tested without
   a window (parsing, state machines, layouts, encodings).
 - **Document every `unsafe` block** with a `// SAFETY:` comment saying why it is sound. Clippy enforces this.

@@ -1,7 +1,6 @@
 //! The native menu bar: building `NSMenu`s from purr's entries and sending choices back to the app.
 //! Every `msg_send!` here uses a documented `AppKit` selector with its declared types, on the main thread.
 
-use std::ffi::CStr;
 use std::sync::Mutex;
 
 use objc2::rc::Retained;
@@ -10,33 +9,9 @@ use objc2::{ClassType, define_class, msg_send, sel};
 use winit::event_loop::EventLoopProxy;
 
 use crate::pane::UserEvent;
+use crate::platform::{MenuEntry, MenuRole};
 
 use super::{PROXY, class, ns_string, shared_app};
-
-/// `NSEventModifierFlags` for key equivalents.
-pub const SHIFT: usize = 1 << 17;
-pub const CTRL: usize = 1 << 18;
-pub const ALT: usize = 1 << 19;
-pub const CMD: usize = 1 << 20;
-
-/// One menu entry. Items with a tag call back into purr; items with a selector are `AppKit`'s own.
-pub enum MenuEntry {
-    Item { title: String, tag: Option<usize>, selector: Option<&'static CStr>, key: &'static str, mods: usize },
-    Separator,
-    Submenu { title: String, entries: Vec<MenuEntry> },
-}
-
-/// What macOS should know a top-level menu is for.
-#[derive(Clone, Copy, PartialEq)]
-pub enum MenuRole {
-    /// The first menu, titled with the app's name.
-    App,
-    Plain,
-    /// macOS lists the open windows at its end.
-    Windows,
-    /// macOS adds its search field.
-    Help,
-}
 
 /// The menu items that carry a checkmark, by tag, as raw `NSMenuItem` pointers.
 /// Only touched on the main thread; the menu bar keeps the items alive.

@@ -6,7 +6,7 @@ use winit::event_loop::ActiveEventLoop;
 
 use crate::palette::{Command, PaletteAction};
 use crate::update::{Event, Footer, Status};
-use crate::{macos, whats_new};
+use crate::{platform, whats_new};
 
 use super::App;
 
@@ -49,7 +49,7 @@ impl App {
                 self.updater.start_download(&self.spawner.proxy);
                 self.push_footer();
             }
-            Status::LinkOnly { version } => macos::open_url(&whats_new::release_url(version)),
+            Status::LinkOnly { version } => platform::open_url(&whats_new::release_url(version)),
             Status::Ready { version } => {
                 let version = version.clone();
                 if self.confirm_restart(&version) {
@@ -69,7 +69,7 @@ impl App {
             agents += a;
         }
         let message = format!("Restart purr to update to {version}?");
-        macos::ask_with(&message, &busy_detail(programs, agents), "Restart", "Later")
+        platform::ask_with(&message, &busy_detail(programs, agents), "Restart", "Later")
     }
 }
 

@@ -16,7 +16,7 @@ use crate::gpu::Gpu;
 use crate::pane::{PaneId, UserEvent};
 use crate::state::{Saver, State};
 use crate::window::{Clipboard, OsWindow, Spawner};
-use crate::{macos, menu, state, whats_new, window};
+use crate::{menu, platform, state, whats_new, window};
 
 /// How often agent mode wakes up to look at the panes.
 const TICK: Duration = Duration::from_millis(500);
@@ -231,7 +231,7 @@ impl App {
                 menu::Setting::Sound => self.state.sound,
                 menu::Setting::Banner => self.state.banner,
             };
-            macos::set_menu_checked(*tag, on);
+            platform::set_menu_checked(*tag, on);
         }
     }
 

@@ -9,7 +9,7 @@
 mod menu_bar;
 mod notifications;
 
-pub use menu_bar::{ALT, CMD, CTRL, MenuEntry, MenuRole, SHIFT, install_menu, set_menu_checked};
+pub use menu_bar::{install_menu, set_menu_checked};
 pub use notifications::{init_notifications, notify};
 
 use std::ffi::{CStr, CString, OsStr, c_void};
@@ -19,8 +19,9 @@ use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use winit::event_loop::EventLoopProxy;
-use winit::window::Window;
+use winit::event_loop::{EventLoopBuilder, EventLoopProxy};
+use winit::platform::macos::{EventLoopBuilderExtMacOS, WindowAttributesExtMacOS};
+use winit::window::{Window, WindowAttributes};
 
 use crate::pane::UserEvent;
 
@@ -61,6 +62,27 @@ pub(super) fn shared_app() -> *mut AnyObject {
 }
 
 // ---- windows and the app ------------------------------------------------
+
+/// Turns off winit's default menu, since purr installs its own once the app is running (menu.rs).
+pub fn configure_event_loop(builder: &mut EventLoopBuilder<UserEvent>) {
+    builder.with_default_menu(false);
+    // Debug builds: `PURR_BACKGROUND=1` starts without taking focus, so a test run can't
+    // catch keystrokes meant for another app.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("PURR_BACKGROUND").is_some() {
+        builder.with_activate_ignoring_other_apps(false);
+    }
+}
+
+/// Hides the title bar's look but keeps the window movable and resizable.
+pub fn window_attributes(attrs: WindowAttributes) -> WindowAttributes {
+    attrs
+        // kitty's `hide_window_decorations yes`, but still movable and resizable.
+        .with_titlebar_transparent(true)
+        .with_title_hidden(true)
+        .with_titlebar_buttons_hidden(true)
+        .with_fullsize_content_view(true)
+}
 
 pub fn set_blur(window: &Window, radius: i32) {
     let Ok(handle) = window.window_handle() else { return };

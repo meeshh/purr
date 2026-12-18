@@ -1,13 +1,13 @@
-//! The macOS menu bar: what is in it and what each item does. `macos.rs` builds it with `AppKit`
-//! and sends a chosen item's tag back; `main.rs` runs the command behind the tag.
+//! The macOS menu bar: what is in it and what each item does. `platform/macos/menu_bar.rs` builds it
+//! with `AppKit` and sends a chosen item's tag back; `main.rs` runs the command behind the tag.
 //!
 //! `AppKit` handles a menu item's key equivalent itself, before the window sees the key. So an
 //! item only shows a shortcut when that shortcut does exactly what the item does.
 
 use crate::bindings::{Action, Panel};
 use crate::layout::Layout;
-use crate::macos::{CMD, CTRL, MenuEntry, MenuRole, SHIFT};
 use crate::palette::PaletteAction;
+use crate::platform::{CMD, CTRL, MenuEntry, MenuRole, SHIFT};
 
 /// What a menu item does.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,7 +34,7 @@ pub enum Setting {
 
 pub const WEBSITE: &str = "https://github.com/meeshh/purr";
 
-/// The menus, ready for `macos::install_menu`, and the command behind each tag.
+/// The menus, ready for `platform::install_menu`, and the command behind each tag.
 pub struct Built {
     pub menus: Vec<(String, Vec<MenuEntry>, MenuRole)>,
     pub commands: Vec<MenuCommand>,
@@ -82,7 +82,7 @@ impl Builder {
             self.item("Banners", MenuCommand::Toggle(Setting::Banner), NO_KEYS),
             Separator,
             native("Hide purr", c"hide:", ("h", CMD)),
-            native("Hide Others", c"hideOtherApplications:", ("h", CMD | crate::macos::ALT)),
+            native("Hide Others", c"hideOtherApplications:", ("h", CMD | crate::platform::ALT)),
             native("Show All", c"unhideAllApplications:", NO_KEYS),
             Separator,
             self.action("Quit purr", Quit, ("q", CMD)),
