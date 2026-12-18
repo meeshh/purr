@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=purr
+GenericName=Terminal
+Comment=A small, fast terminal for macOS and Linux with kitty-style tabs, windows and layouts
+Exec=@EXEC@
+Icon=purr
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;shell;tabs;
+StartupWMClass=purr
+StartupNotify=true

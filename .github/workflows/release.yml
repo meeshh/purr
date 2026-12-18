@@ -4,6 +4,8 @@ name: Release
 # purr.app, publish it as a GitHub release and update the cask in meeshh/homebrew-tap. A release made
 # first (Lisa's Ship creates the release, and with it the tag) gets the build added to it instead.
 #
+# The `linux` job then adds purr-<version>-linux-{x86_64,aarch64}.tar.gz (and .sha256) to the same release.
+#
 # Optional secrets; each part is skipped without them:
 #   Signing:       MACOS_CERTIFICATE (base64 .p12 of a code-signing certificate: a "Developer ID Application"
 #                  one, or a self-signed one, which keeps the designated requirement stable across updates),
@@ -126,6 +128,41 @@ jobs:
       - name: Remove the signing keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+
+  linux:
+    name: Linux tarball (${{ matrix.target }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the build libraries
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libfontconfig1-dev libfreetype6-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Build the tarball
+        id: tarball
+        env:
+          PURR_VERSION: ${{ needs.build.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: echo "path=$(linux/release.sh | tail -n 1)" >> "$GITHUB_OUTPUT"
+      - name: Add it to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARBALL: ${{ steps.tarball.outputs.path }}
+        run: gh release upload "$GITHUB_REF_NAME" "$TARBALL" "$TARBALL.sha256" --clobber
 
   homebrew:
     name: update the Homebrew tap
