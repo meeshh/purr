@@ -38,6 +38,7 @@ pub enum Status {
     Downloading { version: String },
     Ready { version: String },
     LinkOnly { version: String },
+    Packaged { version: String },
 }
 
 #[derive(Debug)]
@@ -74,6 +75,7 @@ impl Updater {
             Status::Available { version, .. } | Status::LinkOnly { version } => (format!("Update to {version}"), true),
             Status::Downloading { version } => (format!("Downloading {version}…"), false),
             Status::Ready { .. } => ("Restart to update".to_string(), true),
+            Status::Packaged { .. } => ("Update with your package manager".to_string(), false),
         };
         Footer { text, clickable }
     }
@@ -159,6 +161,8 @@ mod tests {
         assert_eq!((f.text.as_str(), f.clickable), ("Restart to update", true));
         let f = with(Status::LinkOnly { version: "1.0.0".into() }).footer();
         assert_eq!((f.text.as_str(), f.clickable), ("Update to 1.0.0", true));
+        let f = with(Status::Packaged { version: "1.0.0".into() }).footer();
+        assert_eq!((f.text.as_str(), f.clickable), ("Update with your package manager", false));
     }
 
     #[test]

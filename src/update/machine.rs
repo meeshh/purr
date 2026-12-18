@@ -1,19 +1,40 @@
 //! The updater's state transitions, free of I/O.
 
+use std::path::Path;
+
 use super::Status;
 use super::release::Release;
+
+/// How this copy of purr was installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    Release,
+    Source,
+    Packaged,
+}
+
+/// Picks the channel: a package-managed install never updates itself.
+pub fn channel_for(exe: &Path, plist_channel: Option<&str>, packaged_flag: Option<&str>) -> Channel {
+    if packaged_flag.is_some_and(|f| !f.is_empty()) || exe.starts_with("/usr/bin/") {
+        Channel::Packaged
+    } else if plist_channel == Some("release") {
+        Channel::Release
+    } else {
+        Channel::Source
+    }
+}
 
 /// What this install allows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Eligibility {
-    pub channel_release: bool,
+    pub channel: Channel,
     pub in_applications: bool,
     pub writable: bool,
 }
 
 impl Eligibility {
     pub fn can_install(&self, has_sig: bool, has_key: bool) -> bool {
-        self.channel_release && self.in_applications && self.writable && has_sig && has_key
+        self.channel == Channel::Release && self.in_applications && self.writable && has_sig && has_key
     }
 }
 
@@ -28,6 +49,9 @@ pub fn on_checked(status: Status, release: Option<Release>, eligible: Eligibilit
     }
     let Some(release) = release else { return Status::Current };
     let version = release.version;
+    if eligible.channel == Channel::Packaged {
+        return Status::Packaged { version };
+    }
     match (release.zip, release.sig) {
         (Some(zip), Some(sig)) if eligible.can_install(true, has_key) => Status::Available { version, zip, sig },
         _ => Status::LinkOnly { version },
@@ -50,7 +74,7 @@ pub fn on_downloaded(status: Status, result: Result<String, String>, available: 
 mod tests {
     use super::*;
 
-    const YES: Eligibility = Eligibility { channel_release: true, in_applications: true, writable: true };
+    const YES: Eligibility = Eligibility { channel: Channel::Release, in_applications: true, writable: true };
 
     fn rel(zip: bool, sig: bool) -> Option<Release> {
         Some(Release { version: "0.2.0".into(), zip: zip.then(|| "z".to_string()), sig: sig.then(|| "s".to_string()) })
@@ -65,7 +89,8 @@ mod tests {
         assert!(YES.can_install(true, true));
         assert!(!YES.can_install(false, true));
         assert!(!YES.can_install(true, false));
-        assert!(!Eligibility { channel_release: false, ..YES }.can_install(true, true));
+        assert!(!Eligibility { channel: Channel::Source, ..YES }.can_install(true, true));
+        assert!(!Eligibility { channel: Channel::Packaged, ..YES }.can_install(true, true));
         assert!(!Eligibility { in_applications: false, ..YES }.can_install(true, true));
         assert!(!Eligibility { writable: false, ..YES }.can_install(true, true));
     }
@@ -81,8 +106,26 @@ mod tests {
         assert_eq!(on_checked(Status::Current, rel(true, false), YES, true), link);
         assert_eq!(on_checked(Status::Current, rel(false, true), YES, true), link);
         assert_eq!(on_checked(Status::Current, rel(true, true), YES, false), link);
-        let source = Eligibility { channel_release: false, ..YES };
+        let source = Eligibility { channel: Channel::Source, ..YES };
         assert_eq!(on_checked(Status::Current, rel(true, true), source, true), link);
+    }
+
+    #[test]
+    fn checked_packaged() {
+        let packaged = Eligibility { channel: Channel::Packaged, ..YES };
+        let want = Status::Packaged { version: "0.2.0".into() };
+        assert_eq!(on_checked(Status::Current, rel(true, true), packaged, true), want);
+        assert_eq!(on_checked(Status::Current, None, packaged, true), Status::Current);
+    }
+
+    #[test]
+    fn channel_cases() {
+        let at = |p: &str, plist, flag| channel_for(Path::new(p), plist, flag);
+        assert_eq!(at("/usr/bin/purr", None, None), Channel::Packaged);
+        assert_eq!(at("/opt/purr", Some("release"), Some("deb")), Channel::Packaged);
+        assert_eq!(at("/opt/purr", None, Some("")), Channel::Source);
+        assert_eq!(at("/Applications/purr.app/Contents/MacOS/purr", Some("release"), None), Channel::Release);
+        assert_eq!(at("/home/me/purr", None, None), Channel::Source);
     }
 
     #[test]
