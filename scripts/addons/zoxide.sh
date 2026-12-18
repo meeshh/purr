@@ -37,6 +37,11 @@ zoxide_install() {
     brew install zoxide
   elif have cargo; then
     cargo install zoxide --locked
+  elif [ "$(os)" = Linux ]; then
+    cmd=$(distro_install zoxide)
+    warn "cargo isn't here${cmd:+, so install zoxide with your package manager: $cmd}"
+    note "or see https://github.com/ajeetdsouza/zoxide#installation"
+    return 1
   else
     warn "neither Homebrew nor cargo is here: see https://github.com/ajeetdsouza/zoxide#installation"
     return 1
@@ -68,7 +73,7 @@ zoxide_apply() {
 
 # Terminals on macOS open login shells, and bash reads ~/.bash_profile then, not ~/.bashrc.
 zoxide_bash_profile_hint() {
-  [ "$1" = bash ] || return 0
+  [ "$1" = bash ] && [ "$(os)" = Darwin ] || return 0
   grep -qs 'bashrc' "$HOME/.bash_profile" && return 0
   warn "bash login shells read ~/.bash_profile, which doesn't load ~/.bashrc. Add this to ~/.bash_profile:"
   note '[ -f ~/.bashrc ] && . ~/.bashrc'

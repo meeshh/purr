@@ -122,8 +122,8 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   Start the query with `>` for commands only, or `?` (or "Show keyboard shortcuts") for every shortcut; enter runs it.
 - **Hooks.** `purr hooks install claude` and `purr hooks install codex` add purr's hook to `~/.claude/settings.json`
   and `~/.codex/config.toml` (backups: `<file>.purr-bak-<time>`) for exact states and session ids. Gemini isn't supported yet.
-- **CLI.** Every pane gets `PURR_SOCKET` and `PURR_PANE`, so the `purr` command works inside purr. `./install.sh` links it into
-  `~/.local/bin`; outside purr everything but `purr agent on|off` and `purr ws new` works.
+- **CLI.** Every pane gets `PURR_SOCKET` and `PURR_PANE`, so the `purr` command works inside purr. `./install.sh` puts it in
+  `~/.local/bin` (a link to the app on macOS, the binary itself on Linux); outside purr everything but `purr agent on|off` and `purr ws new` works.
 - **Panes from the command line.** `purr pane` lets a script, or an agent in one pane, drive the others:
   - `purr pane list` prints one line per pane, tab-separated: id, workspace, tab number, state, agent (`-` for
     none), title and folder. `PURR_PANE` is the id of the pane you're in.
@@ -228,7 +228,9 @@ of hanging; use an SSH agent or a credential helper.
 ## Addons
 
 `./install.sh` ends by offering tools that go well with purr. Each is optional and stays its own tool: purr only
-installs it (with Homebrew, or cargo or Go without it) and never manages it afterwards.
+installs it (with Homebrew, or cargo or Go without it) and never manages it afterwards. On Linux, the font goes to
+`~/.local/share/fonts/purr` (it needs `curl`, `tar` and `fc-cache`), and zoxide is installed with cargo; without cargo,
+purr prints your distro's package command instead.
 
 | Addon | What purr does |
 | --- | --- |
@@ -278,7 +280,8 @@ The command palette has the same entry (`Update purr to 0.2.0`, `Restart to upda
 something to do, so it works outside agent mode too.
 
 Only a release build in a writable `/Applications/purr.app` updates itself. A build from source, or one installed
-elsewhere, shows `Update to 0.2.0` and a click opens the release page instead.
+elsewhere, shows `Update to 0.2.0` and a click opens the release page instead. On Linux purr never updates itself:
+it always shows the link to the new release.
 
 The download is checked against purr's signing key before anything is unpacked or installed; a file that fails the
 check is thrown away and nothing changes.

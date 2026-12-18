@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  A small, fast GPU terminal for macOS, with kitty's tabs, windows and layouts<br>
+  A small, fast GPU terminal for macOS and Linux, with kitty's tabs, windows and layouts<br>
   and an agent mode for Claude Code, Codex and friends.
 </p>
 
@@ -21,7 +21,7 @@
 purr started as my own terminal setup turned into an app. For years I ran [kitty](https://sw.kovidgoyal.net/kitty/)
 with a carefully tuned config and [lazygit](https://github.com/jesseduffield/lazygit) for git. More recently I took up
 [herdr](https://github.com/herdrdev/herdr) on its own, for the way it keeps coding agents in workspaces and sessions.
-purr puts all of that into one native macOS app that works straight away, with no config file to copy around:
+purr puts all of that into one native macOS and Linux app that works straight away, with no config file to copy around:
 
 - **From my kitty config:** the layouts, the shortcuts, the slanted powerline tab bar, the translucent blurred
   window and Catppuccin Mocha.
@@ -50,7 +50,7 @@ purr puts all of that into one native macOS app that works straight away, with n
 
 ## Installation
 
-purr runs on macOS 11 or later, on Apple silicon and Intel.
+purr runs on macOS 11 or later, on Apple silicon and Intel, and on Linux (see [Linux](#linux)). Homebrew is macOS only.
 
 ### Homebrew
 
@@ -92,6 +92,34 @@ the rest.
 
 Run `./install.sh` again to update after a `git pull`. `./install.sh --uninstall` removes the app and the command.
 It leaves your settings in `~/Library/Application Support/purr`, any agent hooks and the addons in place.
+
+### Linux
+
+purr needs a Wayland or X11 session with a GPU driver for Vulkan or OpenGL, on x86_64 or aarch64.
+
+**Download.** Each release has `purr-<version>-linux-x86_64.tar.gz` and `purr-<version>-linux-aarch64.tar.gz`
+(with a `.sha256` each). Unpack one and put the files in place:
+
+```sh
+tar xzf purr-<version>-linux-x86_64.tar.gz && cd purr-<version>-linux-x86_64
+install -Dm755 purr ~/.local/bin/purr
+sed "s|^Exec=.*|Exec=$HOME/.local/bin/purr|" purr.desktop > ~/.local/share/applications/purr.desktop
+install -Dm644 purr.svg ~/.local/share/icons/hicolor/scalable/apps/purr.svg
+```
+
+**From source.** You need [Rust](https://rustup.rs) 1.88 or newer, a C compiler, `pkg-config`, and the fontconfig and
+FreeType development files:
+
+```sh
+sudo apt install build-essential pkg-config libfontconfig1-dev libfreetype6-dev    # Debian, Ubuntu
+sudo dnf install gcc pkgconf-pkg-config fontconfig-devel freetype-devel            # Fedora
+sudo pacman -S --needed base-devel pkgconf fontconfig freetype2                    # Arch
+```
+
+Then `./install.sh` installs `~/.local/bin/purr`, `~/.local/share/applications/purr.desktop` and
+`~/.local/share/icons/hicolor/scalable/apps/purr.svg`, so purr shows up in your app launcher, and offers the addons.
+`./install.sh --uninstall` removes those three files and leaves your settings in `~/.local/state/purr` and
+`~/.config/purr`. purr doesn't update itself on Linux: it shows a link to the new release instead.
 
 ## Getting around
 

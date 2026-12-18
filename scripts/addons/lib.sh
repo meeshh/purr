@@ -31,9 +31,23 @@ ask() {
 
 # The account's login shell, which is what purr runs, falling back to $SHELL.
 login_shell() {
-  shell=$(dscl . -read "/Users/$(id -un)" UserShell 2>/dev/null | sed 's/^UserShell: //')
+  if [ "$(os)" = Darwin ]; then
+    shell=$(dscl . -read "/Users/$(id -un)" UserShell 2>/dev/null | sed 's/^UserShell: //')
+  else
+    shell=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7)
+  fi
   [ -n "$shell" ] || shell="${SHELL:-}"
   basename "$shell"
+}
+
+os() { uname -s; }
+
+# distro_install pkg: the command that installs a package with this system's package manager, or nothing.
+distro_install() {
+  if have apt-get; then echo "sudo apt install $1"
+  elif have dnf; then echo "sudo dnf install $1"
+  elif have pacman; then echo "sudo pacman -S $1"
+  fi
 }
 
 # The startup file a shell reads in every interactive session, or nothing for shells purr doesn't know.
