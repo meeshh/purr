@@ -26,14 +26,17 @@ Debug builds understand a few environment variables that help with testing witho
 
 ## Before you open a pull request
 
-CI runs these checks, and so should you:
+CI runs these checks on your pull request, and so should you:
 
 ```sh
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-scripts/check-file-size.sh
+scripts/check.sh
 ```
+
+It runs `cargo fmt --check`, `cargo clippy --all-targets` with warnings as errors, `scripts/check-file-size.sh`,
+`cargo test` and a build on the minimum Rust version.
+
+Branches of this repository (the maintainer's and Lisa's) skip that CI job: the checks run on the maintainer's
+Mac before the push instead, through `scripts/pre-push` (registration steps at the top of that file).
 
 - **Keep it small and focused.** One change per pull request, with tests for logic that can be tested without
   a window (parsing, state machines, layouts, encodings).
