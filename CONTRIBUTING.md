@@ -124,7 +124,9 @@ By hand:
 The [Release workflow](.github/workflows/release.yml) checks that the tag matches `Cargo.toml`, builds a universal
 `purr.app` with `macos/release.sh`, publishes a GitHub release with generated notes (or adds the build to the release when one was made first), and writes the cask in
 [meeshh/homebrew-tap](https://github.com/meeshh/homebrew-tap) with `macos/cask.sh`. Signing, notarization and the tap
-update each run only when their secrets are set; the workflow file lists them. `macos/release.sh` also runs locally
+update each run only when their secrets are set; the workflow file lists them. The `flatpak` job adds the
+Flatpak bundles to the release, and `flathub` opens a pull request on `flathub/io.github.meeshh.purr` when
+`FLATHUB_TOKEN` is set (a fine-grained token with contents and pull requests write access on that repository). `macos/release.sh` also runs locally
 and leaves the zip in `dist/`.
 
 ### Update signing

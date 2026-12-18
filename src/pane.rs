@@ -18,8 +18,8 @@ use winit::event_loop::EventLoopProxy;
 
 use crate::agents::Tracker;
 use crate::config::{MARK_SLACK, SCROLLBACK_LINES};
-use crate::marks::{Marks, SharedMarks};
-use crate::tap::{TapPty, TapReader};
+use crate::marks::SharedMarks;
+use crate::tap::{Shared, SharedCwd, TapPty, TapReader};
 
 pub type PaneId = u64;
 
@@ -115,6 +115,8 @@ pub struct Pane {
     pub program: Program,
     /// OSC 133 prompt marks. Lock order: `term`, then this.
     pub marks: SharedMarks,
+    /// The folder the shell last reported with OSC 7.
+    reported_cwd: SharedCwd,
     size: WindowSize,
 }
 
@@ -131,7 +133,8 @@ impl Pane {
         let cwd = cwd.or_else(|| std::env::var_os("HOME").map(PathBuf::from));
         let shell = match program {
             Program::GitCommit => crate::editor_commit::prepare(&mut env),
-            Program::Shell => None,
+            // In a Flatpak the shell runs on the host, through `flatpak-spawn`.
+            Program::Shell => crate::flatpak::shell_option(cwd.as_deref(), &env),
         };
         let title = match program {
             Program::GitCommit => "git commit",
@@ -141,8 +144,9 @@ impl Pane {
         let pty = tty::new(&options, size, id)?;
         let master_fd = pty.file().as_raw_fd();
         let shell_pid = pty.child().id();
-        let marks = Marks::shared();
-        let reader = TapReader::new(pty.file().try_clone()?, &listener, term.clone(), marks.clone())?;
+        let shared = Shared::default();
+        let (marks, reported_cwd) = (shared.marks.clone(), shared.cwd.clone());
+        let reader = TapReader::new(pty.file().try_clone()?, &listener, term.clone(), shared)?;
         let pty = TapPty { inner: pty, reader };
 
         let event_loop = EventLoop::new(term.clone(), listener, pty, false, false)?;
@@ -162,6 +166,7 @@ impl Pane {
             saw_output: false,
             program,
             marks,
+            reported_cwd,
             size,
         })
     }
@@ -206,8 +211,16 @@ impl Pane {
     }
 
     /// The working directory of the program in the foreground, so new
-    /// windows and tabs open where you are.
+    /// windows and tabs open where you are. Where the process can't be looked up (a Flatpak's
+    /// host shell), the folder the shell reported with OSC 7.
     pub fn cwd(&self) -> Option<PathBuf> {
+        self.process_cwd().or_else(|| self.reported_cwd.lock().unwrap_or_else(PoisonError::into_inner).clone().filter(|p| p.is_dir()))
+    }
+
+    fn process_cwd(&self) -> Option<PathBuf> {
+        if crate::flatpak::is_flatpak() {
+            return None;
+        }
         // SAFETY: `master_fd` is the PTY's open master, owned by the pane's event loop while the pane lives.
         let pgid = unsafe { libc::tcgetpgrp(self.master_fd) };
         if pgid <= 0 {
@@ -216,8 +229,12 @@ impl Pane {
         crate::process::cwd(pgid)
     }
 
-    /// The foreground process group of the PTY, and whether that is the shell itself.
+    /// The foreground process group of the PTY, and whether that is the shell itself. `None` in a
+    /// Flatpak: the host's pids are outside the sandbox's pid namespace.
     pub fn foreground(&self) -> Option<(libc::pid_t, bool)> {
+        if crate::flatpak::is_flatpak() {
+            return None;
+        }
         // SAFETY: as in `cwd`.
         let pgid = unsafe { libc::tcgetpgrp(self.master_fd) };
         (pgid > 0).then_some((pgid, pgid as u32 == self.shell_pid))

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.meeshh.purr</id>
+  <name>purr</name>
+  <summary>A small, fast terminal with kitty-style tabs, windows and layouts</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.meeshh">
+    <name>meeshh</name>
+  </developer>
+  <description>
+    <p>purr is a terminal that works straight away, with no config file to copy around. It has kitty-style windows, tabs and layouts, a slanted powerline tab bar and Catppuccin Mocha.</p>
+    <p>Agent mode keeps coding agents in named workspaces and sessions, shows which one is working, waiting or done, and nudges you when one needs you. The git view has lazygit-style sections for files, branches, commits, stash and diffs, drawn like the rest of purr.</p>
+    <p>In Flatpak the shell runs on the host through flatpak-spawn. The current folder is tracked through OSC 7, agent detection needs "purr hooks install", and updates come through flatpak update.</p>
+  </description>
+  <launchable type="desktop-id">io.github.meeshh.purr.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Agent mode with workspaces and sessions</caption>
+      <image>https://raw.githubusercontent.com/meeshh/purr/main/assets/agent-mode.png</image>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/meeshh/purr</url>
+  <url type="bugtracker">https://github.com/meeshh/purr/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

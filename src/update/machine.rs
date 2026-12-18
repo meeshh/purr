@@ -13,9 +13,9 @@ pub enum Channel {
     Packaged,
 }
 
-/// Picks the channel: a package-managed install never updates itself.
-pub fn channel_for(exe: &Path, plist_channel: Option<&str>, packaged_flag: Option<&str>) -> Channel {
-    if packaged_flag.is_some_and(|f| !f.is_empty()) || exe.starts_with("/usr/bin/") {
+/// Picks the channel: a package-managed install, or a Flatpak, never updates itself.
+pub fn channel_for(exe: &Path, plist_channel: Option<&str>, packaged_flag: Option<&str>, flatpak: bool) -> Channel {
+    if flatpak || packaged_flag.is_some_and(|f| !f.is_empty()) || exe.starts_with("/usr/bin/") {
         Channel::Packaged
     } else if plist_channel == Some("release") {
         Channel::Release
@@ -120,7 +120,8 @@ mod tests {
 
     #[test]
     fn channel_cases() {
-        let at = |p: &str, plist, flag| channel_for(Path::new(p), plist, flag);
+        let at = |p: &str, plist, flag| channel_for(Path::new(p), plist, flag, false);
+        assert_eq!(channel_for(Path::new("/app/bin/purr"), None, None, true), Channel::Packaged);
         assert_eq!(at("/usr/bin/purr", None, None), Channel::Packaged);
         assert_eq!(at("/opt/purr", Some("release"), Some("deb")), Channel::Packaged);
         assert_eq!(at("/opt/purr", None, Some("")), Channel::Source);

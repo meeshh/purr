@@ -207,8 +207,17 @@ pub fn parse(line: &str) -> Result<Command, String> {
 /// The longest request line accepted. Most are well under 1 KiB; `purr pane send` carries a prompt.
 pub const MAX_REQUEST: u64 = 256 * 1024;
 
-/// `$TMPDIR/purr-<pid>.sock`. On macOS `$TMPDIR` is private to the user.
+/// `$TMPDIR/purr-<pid>.sock`. On macOS `$TMPDIR` is private to the user. In a Flatpak it is in
+/// `$XDG_RUNTIME_DIR/app/<app id>/`, where the host sees it too; the sandbox's pids are not unique
+/// across instances, so the name carries the time as well.
 pub fn socket_path() -> PathBuf {
+    if crate::flatpak::is_flatpak()
+        && let Some(dir) = crate::flatpak::socket_dir()
+        && std::fs::create_dir_all(&dir).is_ok()
+    {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+        return dir.join(format!("purr-{}-{nanos}.sock", std::process::id()));
+    }
     let dir = std::env::var_os("TMPDIR").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
     dir.join(format!("purr-{}.sock", std::process::id()))
 }

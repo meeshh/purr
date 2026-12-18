@@ -178,8 +178,12 @@ fn parse_codex_hook(arg: &str) -> Option<(HookEvent, Option<String>)> {
 // ---- hooks install ----
 
 fn install(which: &str) -> Result<String, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let exe = exe.to_string_lossy().into_owned();
+    let exe = if crate::flatpak::is_flatpak() {
+        // The agent runs on the host, where the binary's path inside the sandbox means nothing.
+        crate::flatpak::HOOK_COMMAND.to_string()
+    } else {
+        std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned()
+    };
     let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?);
     match which {
         "claude" => install_claude(&home.join(".claude/settings.json"), &exe),
@@ -228,9 +232,10 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// The hook command for Claude Code, with the binary's path quoted.
+/// The hook command for Claude Code, with the binary's path quoted. The Flatpak's `flatpak run <id>`
+/// is a command with arguments, not a path, and is left as it is.
 fn claude_hook_command(exe: &str) -> String {
-    format!("{} hook claude", shell_quote(exe))
+    if exe == crate::flatpak::HOOK_COMMAND { format!("{exe} hook claude") } else { format!("{} hook claude", shell_quote(exe)) }
 }
 
 /// Adds purr's hook to each event, keeping whatever is already there. Idempotent.
@@ -288,7 +293,8 @@ fn install_codex(path: &Path, exe: &str) -> Result<String, String> {
 
 fn codex_notify_line(exe: &str) -> String {
     let quoted = |s: &str| serde_json::to_string(s).expect("string");
-    format!("notify = [{}, \"hook\", \"codex\"]", quoted(exe))
+    let program = if exe == crate::flatpak::HOOK_COMMAND { exe.split(' ').map(quoted).collect() } else { vec![quoted(exe)] };
+    format!("notify = [{}, \"hook\", \"codex\"]", program.join(", "))
 }
 
 #[cfg(test)]
@@ -318,6 +324,15 @@ mod tests {
     fn hook_path_is_shell_quoted() {
         assert_eq!(claude_hook_command("/Users/J Smith/bin/purr"), "'/Users/J Smith/bin/purr' hook claude");
         assert_eq!(claude_hook_command("/a/it's;x/purr"), r"'/a/it'\''s;x/purr' hook claude");
+    }
+
+    #[test]
+    fn flatpak_hook_command_is_not_quoted_as_one_program() {
+        let run = crate::flatpak::HOOK_COMMAND;
+        assert_eq!(claude_hook_command(run), "flatpak run io.github.meeshh.purr hook claude");
+        let t: toml::Table = codex_notify_line(run).parse().unwrap();
+        let argv: Vec<&str> = t["notify"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+        assert_eq!(argv, ["flatpak", "run", "io.github.meeshh.purr", "hook", "codex"]);
     }
 
     #[test]
