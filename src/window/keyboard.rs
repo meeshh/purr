@@ -47,13 +47,11 @@ impl OsWindow {
             };
         }
         if self.paste_confirm.is_some() {
-            return match action {
-                Some(a @ Action::Quit) => self.perform(a, spawner, clipboard),
-                _ => {
-                    self.paste_confirm_key(&event);
-                    None
-                }
-            };
+            if let Some(a @ Action::Quit) = action {
+                return self.perform(a, spawner, clipboard);
+            }
+            self.paste_confirm_key(&event);
+            return None;
         }
         if matches!(event.logical_key, Key::Named(NamedKey::Escape)) && self.dismiss_notice() {
             return None;
