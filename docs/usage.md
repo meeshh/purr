@@ -23,7 +23,7 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+shift+h` / `cmd+shift+s` | horizontal / stack layout |
 | `cmd+shift+enter` | zoom the window to fill the tab; again restores the layout (the tab shows 🔍; a new or closed window unzooms) |
 | `cmd+n` / `cmd+shift+w` / `cmd+q` | new OS window / close OS window / quit |
-| `cmd+c` / `cmd+v` | copy / paste (bracketed when the program asks; otherwise a paste with line breaks asks first) |
+| `cmd+c` / `cmd+v` | copy / paste (bracketed when the program asks; otherwise a paste with line breaks asks first in a prompt in the window: `enter` pastes, `esc` cancels) |
 | `cmd+plus` / `cmd+minus` / `cmd+0` | font size |
 | `cmd+up/down`, `cmd+page up/down`, `cmd+home/end` | scrollback |
 | `cmd+f` | search the scrollback: type to highlight, `enter` / `shift+enter` previous / next match, `cmd+r` regex, `cmd+i` case, `esc` closes and goes back to the bottom |
@@ -43,7 +43,7 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+left/right`, `opt+left/right` | line start/end, word back/forward |
 | `shift+enter`, `opt+enter` | a new line in line editors such as Claude Code's (`CSI 13;2u` with the kitty keyboard protocol, otherwise `ESC CR`) |
 
-**On Linux**, `cmd` becomes `ctrl+shift`, `cmd+shift` becomes `ctrl+shift+alt` and `ctrl+cmd` becomes `ctrl+alt`.
+**On Linux**, Hide minimizes the window and background blur is macOS only. Also, `cmd` becomes `ctrl+shift`, `cmd+shift` becomes `ctrl+shift+alt` and `ctrl+cmd` becomes `ctrl+alt`.
 Close tab and move split forward / back are `ctrl+shift+alt+q` / `f` / `b`, because `ctrl+shift+q` and `ctrl+shift+f`
 quit and search there. The `cmd` readline keys (`cmd+w`, `cmd+backspace` / `cmd+delete`, `cmd+left/right`), `cmd+h` and
 `cmd+opt+page up/down` don't exist on Linux. Plain `ctrl` keys (`ctrl+c`, …) go to the shell.
@@ -109,6 +109,9 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
 - **Alerts.** When a pane starts waiting or finishes and you aren't looking at it, purr plays a sound (Glass / Pop)
   and shows a banner titled with the agent (and workspace), with the pane's title below; clicking it jumps to the pane. `purr sound on|off` and `purr banner on|off` mute them.
   macOS asks for notification permission on the first banner (banners need the installed `purr.app`).
+  On Linux, banners are desktop notifications (freedesktop, so any desktop with a notification server), and
+  clicking one jumps to the pane. Sounds come from the freedesktop sound theme through `canberra-gtk-play` or
+  `paplay`, and are silent if neither is installed.
   Any command that runs 10 s or more and ends in a pane you aren't looking at plays Pop (Basso if it failed) and
   shows "<command> finished" or "<command> failed" with the exit code, workspace and branch. This needs shell
   integration (re-source it after updating: it now also marks where the command line starts) and works without agent

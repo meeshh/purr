@@ -12,6 +12,7 @@ mod notice;
 mod palette_view;
 mod pane_info;
 mod panes;
+mod paste_confirm;
 mod prompts;
 mod search_view;
 mod sidebar;
@@ -151,6 +152,7 @@ pub struct OsWindow {
     pub slot: u32,
     agent_mode: bool,
     palette: Option<PaletteState>,
+    paste_confirm: Option<paste_confirm::PasteConfirm>,
     /// The scrollback search, open on one pane.
     search: Option<search_view::PaneSearch>,
     /// The "updated to vX" notice in the corner, until clicked, dismissed or expired.
@@ -218,6 +220,7 @@ impl OsWindow {
             slot: 0,
             agent_mode: false,
             palette: None,
+            paste_confirm: None,
             search: None,
             notice: None,
             sidebar_hits: Vec::new(),

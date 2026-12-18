@@ -100,7 +100,7 @@ pub fn set_blur(window: &Window, radius: i32) {
     }
 }
 
-pub fn hide_app() {
+pub fn hide_app(_window: &winit::window::Window) {
     let app = shared_app();
     if !app.is_null() {
         // SAFETY: `hide:` takes an optional sender object; nil is allowed.
@@ -152,13 +152,8 @@ fn spawn_open(args: &[&OsStr]) {
     }
 }
 
-/// Asks a yes/no question in a modal alert; true when `confirm` is chosen.
+/// Asks a yes/no question in a modal alert; true when `confirm` is chosen, false for `cancel`.
 /// Return confirms and Escape cancels, as in any macOS alert.
-pub fn ask(message: &str, detail: &str, confirm: &str) -> bool {
-    ask_with(message, detail, confirm, "Cancel")
-}
-
-/// Like `ask`, with the second button named `cancel`.
 pub fn ask_with(message: &str, detail: &str, confirm: &str, cancel: &str) -> bool {
     /// `NSAlertFirstButtonReturn`.
     const FIRST_BUTTON: isize = 1000;
