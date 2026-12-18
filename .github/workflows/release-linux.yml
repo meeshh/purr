@@ -1,0 +1,64 @@
+name: Release (Linux)
+
+# Adds purr-<version>-linux-{x86_64,aarch64}.tar.gz (and .sha256) to a release, after the Release workflow
+# (macOS) has published it. Kept apart from release.yml so a Linux failure never fails the macOS release:
+# re-run this workflow, or start it by hand with the tag, to retry only the Linux side.
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build, e.g. v0.2.0"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux tarball (${{ matrix.target }})
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+    env:
+      TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+    steps:
+      - name: Check the tag
+        run: |
+          case "$TAG" in
+            v[0-9]*) echo "PURR_VERSION=${TAG#v}" >> "$GITHUB_ENV" ;;
+            *) echo "::error::$TAG is not a release tag"; exit 1 ;;
+          esac
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - name: Install the build libraries
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libfontconfig1-dev libfreetype6-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Build the tarball
+        id: tarball
+        env:
+          TARGET: ${{ matrix.target }}
+        run: echo "path=$(linux/release.sh | tail -n 1)" >> "$GITHUB_OUTPUT"
+      - name: Add it to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARBALL: ${{ steps.tarball.outputs.path }}
+        run: gh release upload "$TAG" "$TARBALL" "$TARBALL.sha256" --clobber
