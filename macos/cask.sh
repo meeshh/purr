@@ -26,9 +26,6 @@ cask "purr" do
   # macOS 11 (Big Sur), purr's minimum, is also the oldest release Homebrew runs on.
   depends_on :macos
 
-  # purr updates itself, so Homebrew needn't upgrade it.
-  auto_updates true
-
   app "purr.app"
   binary "#{appdir}/purr.app/Contents/MacOS/purr"
 EOF
@@ -45,8 +42,9 @@ fi
 
 cat <<'EOF'
 
-  uninstall quit: "dev.purr.terminal"
-
-  zap trash: "~/Library/Application Support/purr"
+  # brew upgrade runs `uninstall quit:` and would close purr mid-upgrade, so it has none.
+  # zap runs only on `brew uninstall --zap`.
+  zap quit:  "dev.purr.terminal",
+      trash: "~/Library/Application Support/purr"
 end
 EOF

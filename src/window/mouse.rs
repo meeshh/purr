@@ -111,7 +111,7 @@ impl OsWindow {
             return None;
         }
         let left_press = state == ElementState::Pressed && button == MouseButton::Left;
-        if left_press && self.update_footer_hit(x, y) {
+        if left_press && self.watermark_hit(x, y) {
             return Some(AppRequest::Update);
         }
         if left_press && self.chrome_click(x, y) {

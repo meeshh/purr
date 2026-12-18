@@ -25,7 +25,7 @@ done
 lipo -create -output target/release/purr-universal \
   target/aarch64-apple-darwin/release/purr target/x86_64-apple-darwin/release/purr
 
-PURR_BIN=target/release/purr-universal PURR_VERSION="$version" PURR_CHANNEL=release macos/bundle.sh
+PURR_BIN=target/release/purr-universal PURR_VERSION="$version" macos/bundle.sh
 app=target/release/purr.app
 
 mkdir -p dist

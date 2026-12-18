@@ -267,24 +267,22 @@ links. Panes also get `PURR_SOCKET` and `PURR_PANE` for the `purr` command (see 
 
 ## Updates
 
-purr looks for a newer release at launch and then once a day. In agent mode the line under the Sessions box shows
-where it stands:
+purr checks for a newer release at launch and then once a day. The version sits faint under the logo in the top-right
+corner. When an update is pending, the logo lights up over the text with a label:
 
-- `purr 0.1.9`: up to date (not clickable).
-- `Update to 0.2.0`: click to download it.
-- `Downloading 0.2.0…`: wait; nothing to click.
-- `Restart to update`: click to restart now. purr asks first and says what a restart closes (every shell, and the
-  programs and agents running in them). Choose **Later** and the update installs when you quit purr.
+- `Update to 0.2.0`: a Homebrew install runs `brew upgrade --cask purr` in the background; other installs open the
+  release page.
+- `Updating…`: brew is working; nothing to click.
+- `Restart`: click to restart now. purr asks first and says what a restart closes (every shell, and the programs and
+  agents running in them).
+- `Update failed`: the details are in `~/Library/Application Support/purr/update/brew.log`; click to retry.
 
-The command palette has the same entry (`Update purr to 0.2.0`, `Restart to update purr`) whenever there is
-something to do, so it works outside agent mode too.
+On Linux packages show the package manager's text instead (purr never updates itself there).
 
-Only a release build in a writable `/Applications/purr.app` updates itself. A build from source, or one installed
-elsewhere, shows `Update to 0.2.0` and a click opens the release page instead. On Linux purr never updates itself:
-it always shows the link to the new release.
+The command palette has the same entries (`Update purr to 0.2.0`, `Restart to update purr`, `Retry the purr update`)
+whenever there is something to do, so it works outside agent mode too.
 
-The download is checked against purr's signing key before anything is unpacked or installed; a file that fails the
-check is thrown away and nothing changes.
+Clicks pass through the faint logo: only the label, once it lights up, takes a click.
 
 To turn the daily check off, set `update_check = false` in `state.toml` (in `~/Library/Application Support/purr/` on macOS, `$XDG_STATE_HOME/purr/` on Linux, default `~/.local/state/purr/`).
 

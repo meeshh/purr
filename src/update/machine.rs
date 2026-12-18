@@ -7,66 +7,56 @@ use super::release::Release;
 
 /// How this copy of purr was installed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Channel {
-    Release,
-    Source,
+pub enum Install {
+    /// Homebrew's cask: purr can upgrade itself through `brew`.
+    Brew,
+    /// Anything else: purr can only point at the release page.
+    Link,
+    /// A package manager or Flatpak owns updates.
     Packaged,
 }
 
-/// Picks the channel: a package-managed install, or a Flatpak, never updates itself.
-pub fn channel_for(exe: &Path, plist_channel: Option<&str>, packaged_flag: Option<&str>, flatpak: bool) -> Channel {
+/// Picks the install kind: a package-managed install, or a Flatpak, is never updated by purr.
+pub fn install_for(exe: &Path, packaged_flag: Option<&str>, flatpak: bool, brew: bool) -> Install {
     if flatpak || packaged_flag.is_some_and(|f| !f.is_empty()) || exe.starts_with("/usr/bin/") {
-        Channel::Packaged
-    } else if plist_channel == Some("release") {
-        Channel::Release
+        Install::Packaged
+    } else if brew {
+        Install::Brew
     } else {
-        Channel::Source
-    }
-}
-
-/// What this install allows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Eligibility {
-    pub channel: Channel,
-    pub in_applications: bool,
-    pub writable: bool,
-}
-
-impl Eligibility {
-    pub fn can_install(&self, has_sig: bool, has_key: bool) -> bool {
-        self.channel == Channel::Release && self.in_applications && self.writable && has_sig && has_key
+        Install::Link
     }
 }
 
 fn busy(status: &Status) -> bool {
-    matches!(status, Status::Downloading { .. } | Status::Ready { .. })
+    matches!(status, Status::Updating { .. } | Status::Ready { .. } | Status::Failed { .. })
 }
 
 /// A check finished.
-pub fn on_checked(status: Status, release: Option<Release>, eligible: Eligibility, has_key: bool) -> Status {
+pub fn on_checked(status: Status, release: Option<Release>, install: Install) -> Status {
     if busy(&status) {
         return status;
     }
-    let Some(release) = release else { return Status::Current };
-    let version = release.version;
-    if eligible.channel == Channel::Packaged {
-        return Status::Packaged { version };
-    }
-    match (release.zip, release.sig) {
-        (Some(zip), Some(sig)) if eligible.can_install(true, has_key) => Status::Available { version, zip, sig },
-        _ => Status::LinkOnly { version },
+    let Some(Release { version }) = release else { return Status::Current };
+    match install {
+        Install::Packaged => Status::Packaged { version },
+        Install::Brew => Status::Available { version },
+        Install::Link => Status::LinkOnly { version },
     }
 }
 
-/// A download finished (or failed).
-pub fn on_downloaded(status: Status, result: Result<String, String>, available: Option<Status>) -> Status {
-    match (status, result) {
-        (Status::Downloading { .. }, Ok(version)) => Status::Ready { version },
-        (Status::Downloading { .. }, Err(e)) => {
-            eprintln!("purr: update download failed: {e}");
-            available.unwrap_or(Status::Current)
+/// `brew upgrade` finished (or failed); `installed` says whether the new version is in the Caskroom.
+pub fn on_upgraded(status: Status, result: Result<(), String>, installed: bool) -> Status {
+    let Status::Updating { version } = status else { return status };
+    match result {
+        Ok(()) if installed => Status::Ready { version },
+        Ok(()) => {
+            eprintln!("purr: brew had no newer purr yet");
+            Status::Failed { version }
         }
-        (other, _) => other,
+        Err(e) => {
+            eprintln!("purr: update failed: {e}");
+            Status::Failed { version }
+        }
     }
 }
 
@@ -74,89 +64,63 @@ pub fn on_downloaded(status: Status, result: Result<String, String>, available: 
 mod tests {
     use super::*;
 
-    const YES: Eligibility = Eligibility { channel: Channel::Release, in_applications: true, writable: true };
-
-    fn rel(zip: bool, sig: bool) -> Option<Release> {
-        Some(Release { version: "0.2.0".into(), zip: zip.then(|| "z".to_string()), sig: sig.then(|| "s".to_string()) })
+    fn rel() -> Option<Release> {
+        Some(Release { version: "0.2.0".into() })
     }
 
-    fn available() -> Status {
-        Status::Available { version: "0.2.0".into(), zip: "z".into(), sig: "s".into() }
-    }
-
-    #[test]
-    fn eligibility_cases() {
-        assert!(YES.can_install(true, true));
-        assert!(!YES.can_install(false, true));
-        assert!(!YES.can_install(true, false));
-        assert!(!Eligibility { channel: Channel::Source, ..YES }.can_install(true, true));
-        assert!(!Eligibility { channel: Channel::Packaged, ..YES }.can_install(true, true));
-        assert!(!Eligibility { in_applications: false, ..YES }.can_install(true, true));
-        assert!(!Eligibility { writable: false, ..YES }.can_install(true, true));
+    fn v() -> String {
+        "0.2.0".into()
     }
 
     #[test]
-    fn checked_available() {
-        assert_eq!(on_checked(Status::Current, rel(true, true), YES, true), available());
+    fn install_cases() {
+        let at = |p: &str, flag, brew| install_for(Path::new(p), flag, false, brew);
+        assert_eq!(install_for(Path::new("/app/bin/purr"), None, true, true), Install::Packaged);
+        assert_eq!(at("/usr/bin/purr", None, true), Install::Packaged);
+        assert_eq!(at("/opt/purr", Some("deb"), true), Install::Packaged);
+        assert_eq!(at("/opt/purr", Some(""), false), Install::Link);
+        assert_eq!(at("/Applications/purr.app/Contents/MacOS/purr", None, true), Install::Brew);
+        assert_eq!(at("/home/me/purr", None, false), Install::Link);
     }
 
     #[test]
-    fn checked_link_only() {
-        let link = Status::LinkOnly { version: "0.2.0".into() };
-        assert_eq!(on_checked(Status::Current, rel(true, false), YES, true), link);
-        assert_eq!(on_checked(Status::Current, rel(false, true), YES, true), link);
-        assert_eq!(on_checked(Status::Current, rel(true, true), YES, false), link);
-        let source = Eligibility { channel: Channel::Source, ..YES };
-        assert_eq!(on_checked(Status::Current, rel(true, true), source, true), link);
-    }
-
-    #[test]
-    fn checked_packaged() {
-        let packaged = Eligibility { channel: Channel::Packaged, ..YES };
-        let want = Status::Packaged { version: "0.2.0".into() };
-        assert_eq!(on_checked(Status::Current, rel(true, true), packaged, true), want);
-        assert_eq!(on_checked(Status::Current, None, packaged, true), Status::Current);
-    }
-
-    #[test]
-    fn channel_cases() {
-        let at = |p: &str, plist, flag| channel_for(Path::new(p), plist, flag, false);
-        assert_eq!(channel_for(Path::new("/app/bin/purr"), None, None, true), Channel::Packaged);
-        assert_eq!(at("/usr/bin/purr", None, None), Channel::Packaged);
-        assert_eq!(at("/opt/purr", Some("release"), Some("deb")), Channel::Packaged);
-        assert_eq!(at("/opt/purr", None, Some("")), Channel::Source);
-        assert_eq!(at("/Applications/purr.app/Contents/MacOS/purr", Some("release"), None), Channel::Release);
-        assert_eq!(at("/home/me/purr", None, None), Channel::Source);
+    fn checked_by_install() {
+        assert_eq!(on_checked(Status::Current, rel(), Install::Brew), Status::Available { version: v() });
+        assert_eq!(on_checked(Status::Current, rel(), Install::Link), Status::LinkOnly { version: v() });
+        assert_eq!(on_checked(Status::Current, rel(), Install::Packaged), Status::Packaged { version: v() });
     }
 
     #[test]
     fn checked_nothing_new() {
-        assert_eq!(on_checked(Status::Current, None, YES, true), Status::Current);
-        assert_eq!(on_checked(available(), None, YES, true), Status::Current);
+        assert_eq!(on_checked(Status::Current, None, Install::Brew), Status::Current);
+        assert_eq!(on_checked(Status::Available { version: v() }, None, Install::Brew), Status::Current);
     }
 
     #[test]
-    fn check_leaves_downloading_and_ready() {
-        let d = Status::Downloading { version: "0.2.0".into() };
-        let r = Status::Ready { version: "0.2.0".into() };
-        assert_eq!(on_checked(d.clone(), rel(true, true), YES, true), d);
-        assert_eq!(on_checked(r.clone(), None, YES, true), r);
+    fn check_leaves_busy_statuses() {
+        for s in [Status::Updating { version: v() }, Status::Ready { version: v() }, Status::Failed { version: v() }] {
+            assert_eq!(on_checked(s.clone(), rel(), Install::Brew), s);
+            assert_eq!(on_checked(s.clone(), None, Install::Brew), s);
+        }
     }
 
     #[test]
-    fn downloaded_ok_is_ready() {
-        let d = Status::Downloading { version: "0.2.0".into() };
-        assert_eq!(on_downloaded(d, Ok("0.2.0".into()), None), Status::Ready { version: "0.2.0".into() });
+    fn upgraded_ok_is_ready() {
+        assert_eq!(on_upgraded(Status::Updating { version: v() }, Ok(()), true), Status::Ready { version: v() });
     }
 
     #[test]
-    fn downloaded_error_goes_back() {
-        let d = Status::Downloading { version: "0.2.0".into() };
-        assert_eq!(on_downloaded(d, Err("x".into()), Some(available())), available());
+    fn upgraded_ok_but_not_installed_fails() {
+        assert_eq!(on_upgraded(Status::Updating { version: v() }, Ok(()), false), Status::Failed { version: v() });
     }
 
     #[test]
-    fn stray_download_is_ignored() {
-        assert_eq!(on_downloaded(Status::Current, Ok("0.2.0".into()), None), Status::Current);
+    fn upgraded_error_fails() {
+        assert_eq!(on_upgraded(Status::Updating { version: v() }, Err("x".into()), true), Status::Failed { version: v() });
+    }
+
+    #[test]
+    fn stray_upgrade_is_ignored() {
+        assert_eq!(on_upgraded(Status::Current, Ok(()), true), Status::Current);
     }
 }

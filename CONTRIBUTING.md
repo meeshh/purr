@@ -104,7 +104,7 @@ feat(palette): search sessions by git branch
 | `src/config.rs` | the look: fonts, sizes and the Catppuccin Mocha colours |
 | `src/git/` | running git and reading its output: status, branches, commits, partial patches, rebase todo edits |
 | `src/gitview/` | the git view: sections, keys, dialogs and a worker thread, rendered as a frame of cells (`window/git_tab.rs` draws it) |
-| `src/update/`, `src/whats_new.rs` | updating purr: checking for a release, downloading it, verifying its signature and installing it; and the notice that offers the release notes after an update |
+| `src/update/`, `src/whats_new.rs` | updating purr: checking for a release and upgrading through Homebrew; and the notice that offers the release notes after an update |
 | `install.sh`, `scripts/addons.sh`, `scripts/addons/` | building and installing, and the optional addons (one file each) |
 | `macos/` | the app bundle: `Info.plist`, entitlements, the icon, and the bundle, release and cask scripts |
 
@@ -129,23 +129,16 @@ update each run only when their secrets are set; the workflow file lists them. O
 apart, so a Linux failure never fails the macOS release, and it can be re-run or started by hand with the tag.
 `macos/release.sh` also runs locally and leaves the zip in `dist/`.
 
-### Update signing
+### Code signing
 
-Release builds update themselves from the latest GitHub release, and only a zip with a valid signature is installed.
-Set this up once:
+purr updates through the Homebrew tap, so the `HOMEBREW_TAP_TOKEN` secret must be set, or the release never reaches
+the tap. Set up code signing once:
 
-1. Make the key pair: `cargo run --example sign_release -- keygen`. It prints a private and a public key (64 hex
-   characters each).
-2. Put the private key in the `UPDATE_SIGNING_KEY` repository secret. Put the public key in `src/update/mod.rs` as
-   `PUBLIC_KEY_HEX`. Builds with an empty key never install updates.
-3. Make a self-signed code-signing certificate in Keychain Access: Certificate Assistant → Create a Certificate, with
+1. Make a self-signed code-signing certificate in Keychain Access: Certificate Assistant → Create a Certificate, with
    identity type "Self Signed Root" and certificate type "Code Signing". Export it as a `.p12` with a password, then
    base64 it into the `MACOS_CERTIFICATE` secret (`base64 -i cert.p12`) and the password into
    `MACOS_CERTIFICATE_PASSWORD`. Keep using the same certificate: the signature on the app is part of its designated
    requirement, and macOS privacy grants (Calendars, Reminders…) follow that requirement across updates.
-
-The release workflow signs each zip with `UPDATE_SIGNING_KEY` and publishes `purr-<version>-macos-universal.zip.sig`
-next to it.
 
 Release notes need no hand work. [PR labels](.github/workflows/pr-labels.yml) labels each pull request from its
 title's type (`feat` → `enhancement`, `fix` → `bug`, `perf` → `performance`, `!` → `breaking change`, anything else
