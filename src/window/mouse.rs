@@ -140,14 +140,14 @@ impl OsWindow {
         };
         let pressed = state == ElementState::Pressed;
 
-        // cmd+click opens a link before anything else sees the click, even a program that tracks the mouse,
+        // cmd+click (ctrl+click on Linux) opens a link before anything else sees the click, even a program that tracks the mouse,
         // which doesn't get the release either.
         if btn == input::MouseButton::Left {
             if !pressed && std::mem::take(&mut self.mouse.opened_link) {
                 return;
             }
             if pressed
-                && self.modifiers.super_key()
+                && crate::bindings::link_modifier_held(self.modifiers)
                 && let Some(target) = link_target(pane, point)
             {
                 crate::platform::open_link(&target);
@@ -219,10 +219,10 @@ impl OsWindow {
         (*pane == id).then(|| span.clone())
     }
 
-    /// Underlines the link under the mouse, and shows a pointing hand over it while cmd is held.
+    /// Underlines the link under the mouse, and shows a pointing hand over it while cmd (ctrl on Linux) is held.
     pub(super) fn update_link_hover(&mut self) {
         let link = self.hovered_link();
-        let pointer = link.is_some() && self.modifiers.super_key();
+        let pointer = link.is_some() && crate::bindings::link_modifier_held(self.modifiers);
         if pointer != self.mouse.pointer {
             self.window.set_cursor(if pointer { CursorIcon::Pointer } else { CursorIcon::Text });
             self.mouse.pointer = pointer;

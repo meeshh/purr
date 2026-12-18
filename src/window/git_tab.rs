@@ -217,7 +217,7 @@ impl OsWindow {
 /// A winit key press as the git view's key: ctrl+letter, a named key, or the typed character.
 fn translate(event: &KeyEvent, id: &KeyId, mods: ModifiersState) -> Option<gitview::Key> {
     use gitview::Key;
-    if mods.super_key() {
+    if mods.super_key() || crate::bindings::primary_held(mods) {
         return None;
     }
     if mods.control_key() {

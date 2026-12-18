@@ -43,13 +43,18 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+left/right`, `opt+left/right` | line start/end, word back/forward |
 | `shift+enter`, `opt+enter` | a new line in line editors such as Claude Code's (`CSI 13;2u` with the kitty keyboard protocol, otherwise `ESC CR`) |
 
+**On Linux**, `cmd` becomes `ctrl+shift`, `cmd+shift` becomes `ctrl+shift+alt` and `ctrl+cmd` becomes `ctrl+alt`.
+Close tab and move split forward / back are `ctrl+shift+alt+q` / `f` / `b`, because `ctrl+shift+q` and `ctrl+shift+f`
+quit and search there. The `cmd` readline keys (`cmd+w`, `cmd+backspace` / `cmd+delete`, `cmd+left/right`), `cmd+h` and
+`cmd+opt+page up/down` don't exist on Linux. Plain `ctrl` keys (`ctrl+c`, …) go to the shell.
+
 The search is plain text, and case-insensitive unless the query has a capital letter. In the search bar, `cmd+r`
 switches to a regular expression (a pattern that doesn't compile shows "bad pattern"), and `cmd+i` goes from that smart
-case to matching case, to ignoring it, and back. The bar shows the options that are on and where you are among the
+case to matching case, to ignoring it, and back (`ctrl+shift+r` / `ctrl+shift+i` on Linux). The bar shows the options that are on and where you are among the
 matches (`3/17`); a search stops counting at 10,000 matches.
 
 Mouse: click to focus a window or tab, drag to select (double-click word, triple-click line,
-shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` opens a web or mail link in your browser, including OSC 8 links such as `ls --hyperlink` and URLs that wrap onto the next row, and it works in programs that use the mouse too (an agent, vim, htop). A local `file://` link opens in its default app, except that folders, executables and scripts or app files are revealed in Finder. The link under the mouse is underlined, and holding `cmd` over it shows a pointing hand.
+shift to select inside mouse-aware programs), wheel scrolls, `cmd+click` (`ctrl+click` on Linux) opens a web or mail link in your browser, including OSC 8 links such as `ls --hyperlink` and URLs that wrap onto the next row, and it works in programs that use the mouse too (an agent, vim, htop). A local `file://` link opens in its default app, except that folders, executables and scripts or app files are revealed in Finder. The link under the mouse is underlined, and holding `cmd` over it shows a pointing hand.
 
 Drag and drop: dropping files on a window types their paths into the pane you are typing in, each followed by a
 space, with spaces and other characters the shell treats specially escaped by a backslash (as Terminal.app does). They

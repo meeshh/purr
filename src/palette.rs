@@ -5,7 +5,7 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::time::Instant;
 
-use crate::bindings::{Action, SHORTCUTS, keys_for};
+use crate::bindings::{Action, keys_for};
 use crate::state::State;
 
 #[derive(Clone, Debug)]
@@ -126,9 +126,8 @@ pub fn snippet_commands(snippets: &[crate::snippets::Snippet]) -> Vec<Command> {
 
 /// The `?` list: every shortcut, each runnable.
 pub fn shortcuts() -> Vec<Command> {
-    SHORTCUTS
-        .iter()
-        .map(|(keys, what, action)| Command { label: what.to_string(), keys: keys.to_string(), action: PaletteAction::Window(*action) })
+    crate::bindings::shortcuts()
+        .map(|(keys, what, action)| Command { label: what.to_string(), keys: keys.to_string(), action: PaletteAction::Window(action) })
         .collect()
 }
 
