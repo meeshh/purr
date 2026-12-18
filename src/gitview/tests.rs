@@ -9,8 +9,29 @@ use super::{GitView, Key, Section};
 /// A repository in a fresh temporary folder, removed afterwards.
 struct TempRepo(PathBuf);
 
-/// Keeps the user's global git config (hooks, signing, templates) out of the test repositories, for the git
-/// these tests run and the git the view runs.
+/// What git exports to hooks (`git rev-parse --local-env-vars`). Run from a hook, the tests' `git -C <temp>`
+/// would follow these to the real repository: its `git init` set `core.bare`, and commits landed on its branch.
+const REPOSITORY_VARS: [&str; 16] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_INTERNAL_SUPER_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+];
+
+/// Keeps the user's global git config (hooks, signing, templates) and any repository git points at through
+/// the environment out of the test repositories, for the git these tests run and the git the view runs.
 fn isolate() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -19,6 +40,9 @@ fn isolate() {
         unsafe {
             std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
             std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+            for var in REPOSITORY_VARS {
+                std::env::remove_var(var);
+            }
         }
     });
 }
