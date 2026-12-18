@@ -5,7 +5,7 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::time::Instant;
 
-use crate::bindings::{Action, SHORTCUTS, keys_for};
+use crate::bindings::{Action, keys_for};
 use crate::state::State;
 
 #[derive(Clone, Debug)]
@@ -126,9 +126,8 @@ pub fn snippet_commands(snippets: &[crate::snippets::Snippet]) -> Vec<Command> {
 
 /// The `?` list: every shortcut, each runnable.
 pub fn shortcuts() -> Vec<Command> {
-    SHORTCUTS
-        .iter()
-        .map(|(keys, what, action)| Command { label: what.to_string(), keys: keys.to_string(), action: PaletteAction::Window(*action) })
+    crate::bindings::shortcuts()
+        .map(|(keys, what, action)| Command { label: what.to_string(), keys: keys.to_string(), action: PaletteAction::Window(action) })
         .collect()
 }
 
@@ -235,6 +234,11 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
+    /// The key label purr shows on the platform the tests run on.
+    fn keys(mac: &'static str, linux: &'static str) -> &'static str {
+        if crate::bindings::Platform::current() == crate::bindings::Platform::Mac { mac } else { linux }
+    }
+
     fn entry(pane: u64, hay: &str, waiting: bool, t: Instant) -> Entry {
         Entry { pane, label: hay.into(), detail: String::new(), haystack: hay.into(), waiting, last_active: t }
     }
@@ -282,7 +286,7 @@ mod tests {
         assert_eq!(list[hit[0]].action, PaletteAction::Reopen(4));
         assert_eq!(rank_commands(&list, "").len(), list.len());
         let toggle = list.iter().find(|c| c.action == PaletteAction::ToggleAgentMode).unwrap();
-        assert_eq!(toggle.keys, "cmd+shift+a");
+        assert_eq!(toggle.keys, keys("cmd+shift+a", "ctrl+shift+alt+a"));
         let off = actions(false, &State { agent_default: true, sound: false, banner: false, ..State::default() }, &parked);
         assert!(off.iter().any(|c| c.action == PaletteAction::Sound(true)));
         assert!(!off.iter().any(|c| matches!(c.action, PaletteAction::Reopen(_) | PaletteAction::NewWorkspace)));
@@ -299,7 +303,7 @@ mod tests {
         assert_eq!(rank_all(&entries, &commands, ""), vec![Pick::Pane(1), Pick::Pane(0), Pick::Command(0), Pick::Command(1)]);
         assert_eq!(rank_all(&entries, &commands, "new tab")[0], Pick::Command(0));
         assert_eq!(rank_all(&entries, &commands, "codex"), vec![Pick::Pane(1)]);
-        assert_eq!(commands[0].keys, "cmd+t");
+        assert_eq!(commands[0].keys, keys("cmd+t", "ctrl+shift+t"));
     }
 
     #[test]
@@ -307,7 +311,7 @@ mod tests {
         let list = shortcuts();
         let hit = rank_commands(&list, "fullscreen");
         assert_eq!(list[hit[0]].action, PaletteAction::Window(Action::ToggleFullscreen));
-        assert_eq!(list[rank_commands(&list, "cmd+t")[0]].label, "New tab");
+        assert_eq!(list[rank_commands(&list, keys("cmd+t", "ctrl+shift+t"))[0]].label, "New tab");
     }
 
     #[test]

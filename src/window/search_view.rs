@@ -105,11 +105,15 @@ impl OsWindow {
                 s.backspace();
                 requery(s, term);
             }),
-            Key::Character(c) if self.modifiers.super_key() && !self.modifiers.control_key() => match c.to_lowercase().as_str() {
-                "r" => self.with_search(Search::toggle_regex),
-                "i" => self.with_search(Search::cycle_case),
-                _ => {}
-            },
+            Key::Character(c)
+                if crate::bindings::primary_held(self.modifiers) && !(self.modifiers.super_key() && self.modifiers.control_key()) =>
+            {
+                match c.to_lowercase().as_str() {
+                    "r" => self.with_search(Search::toggle_regex),
+                    "i" => self.with_search(Search::cycle_case),
+                    _ => {}
+                }
+            }
             _ => {
                 let mods = self.modifiers;
                 if !mods.super_key()
