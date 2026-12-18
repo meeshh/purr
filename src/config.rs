@@ -35,6 +35,9 @@ pub const LOGO_HEIGHT: f32 = 36.0;
 pub const LOGO_INSET: f32 = 18.0;
 pub const LOGO_ALPHA: f32 = 0.14;
 pub const WORDMARK_ALPHA: f32 = 0.10;
+/// How much of the foreground the version label under the logo keeps, in per cent (a bit above the
+/// wordmark so the small text stays readable).
+pub const VERSION_LABEL_PERCENT: u16 = 30;
 
 pub const SCROLLBACK_LINES: usize = 10_000;
 /// History lines the terminal may hold beyond `SCROLLBACK_LINES`. The marks trim the history
@@ -156,6 +159,11 @@ pub mod theme {
     /// The frame of the pane (or git panel) you type into in workspace `index`: its colour.
     pub fn active_border(index: usize) -> Rgb {
         workspace_color(index)
+    }
+
+    /// `percent` per cent of `c` over the background: a colour that sits quietly on it.
+    pub fn faint(c: Rgb, percent: u16) -> Rgb {
+        mix(c, BACKGROUND, percent)
     }
 
     /// `percent_a` per cent of `a` over `b`, per channel.

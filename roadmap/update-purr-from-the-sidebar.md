@@ -1,13 +1,13 @@
 ---
 title: Update purr from the sidebar
-status: planned
+status: superseded
 priority: medium
 area: sidebar
 origin: idea
 summary: Show purr's version under the Sessions panel, offer new releases there, and install them on restart or on the next quit. Updates are checked with a free ed25519 signature, and purr always asks before interrupting work.
 tags: [sidebar, updates, release, macos]
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # Update purr from the sidebar

@@ -5,8 +5,6 @@
 # For releases (macos/release.sh):
 #   PURR_BIN=path      bundle this binary instead of building one (e.g. a universal one)
 #   PURR_VERSION=x.y.z write this version into Info.plist
-#   PURR_CHANNEL=release  write this update channel into Info.plist (PurrChannel; "source" otherwise).
-#                      Only release builds update themselves.
 #   PURR_SIGN_IDENTITY a "Developer ID Application: …" identity also gets the hardened runtime,
 #                      a secure timestamp and macos/purr.entitlements, as notarization requires;
 #                      "-" signs ad hoc even when a "purr Code Signing" certificate is installed
@@ -27,9 +25,6 @@ if [ -n "${PURR_VERSION:-}" ]; then
   for key in CFBundleVersion CFBundleShortVersionString; do
     /usr/libexec/PlistBuddy -c "Set :$key $PURR_VERSION" "$app/Contents/Info.plist"
   done
-fi
-if [ -n "${PURR_CHANNEL:-}" ]; then
-  /usr/libexec/PlistBuddy -c "Set :PurrChannel $PURR_CHANNEL" "$app/Contents/Info.plist"
 fi
 [ -f macos/purr.icns ] && cp macos/purr.icns "$app/Contents/Resources/purr.icns"
 # A fixed identity keeps the designated requirement stable, so macOS privacy grants (Calendars…)

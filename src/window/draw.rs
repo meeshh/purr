@@ -1,5 +1,4 @@
-//! Turning the window's state into GPU instances. This file draws the panes, their frames and cursors and the
-//! logo; the tab bar and sidebar are in `chrome.rs` and the palette in `palette_view.rs`.
+//! Turning the window's state into GPU instances. This file draws the panes, their frames and cursors; the tab bar and sidebar are in `chrome.rs` and the palette in `palette_view.rs`.
 
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::grid::Dimensions;
@@ -13,7 +12,7 @@ use winit::event::{ElementState, MouseButton};
 use crate::bindings::Panel;
 use crate::config::{self, theme, theme::Rgb};
 use crate::glyphs::{FontStyle, Glyph};
-use crate::gpu::{Gpu, Instance, LOGO, WORDMARK};
+use crate::gpu::{Gpu, Instance};
 use crate::layout::Rect;
 use crate::pane::PaneId;
 
@@ -84,7 +83,7 @@ impl OsWindow {
             let area = Rect::new(left, 0.0, size.width as f32 - left, size.height as f32);
             p.back.push(Instance::rect(area, rgba(theme::BACKGROUND, lift)));
         }
-        self.draw_logo(&mut p.back);
+        self.draw_watermark_back(&mut p);
         let ids: Vec<PaneId> = self.geometry.keys().copied().collect();
         for id in ids {
             self.draw_pane(&mut p, id);
@@ -96,6 +95,8 @@ impl OsWindow {
         self.draw_search_bar(&mut p);
         p.raise();
         self.draw_notice(&mut p);
+        p.raise();
+        self.draw_watermark_overlay(&mut p);
         p.raise();
         self.draw_palette(&mut p);
         p.raise();
@@ -116,19 +117,6 @@ impl OsWindow {
             self.mouse_input(ElementState::Released, MouseButton::Left);
             self.window.request_redraw();
         }
-    }
-
-    /// The purr logo, faint, in the top-right corner, under the text and any cell backgrounds.
-    /// Its 272×110-unit box has the drawing within x 14..268 and y 10.6..106, so that is what gets aligned.
-    fn draw_logo(&self, back: &mut Vec<Instance>) {
-        let s = self.scale();
-        let unit = config::LOGO_HEIGHT * s / 110.0;
-        let inset = config::LOGO_INSET * s;
-        let x = (self.window.inner_size().width as f32 - inset - 268.0 * unit).round();
-        let y = (inset - 10.6 * unit).round();
-        let area = Rect::new(x, y, 272.0 * unit, 110.0 * unit);
-        back.push(Instance::shape(LOGO, area, rgba(theme::LOGO, config::LOGO_ALPHA)));
-        back.push(Instance::shape(WORDMARK, area, rgba(theme::FOREGROUND, config::WORDMARK_ALPHA)));
     }
 
     /// One pane: its frame when there is more than one (or in agent mode), then its cells and cursor.

@@ -122,7 +122,7 @@ impl App {
                 }
                 w.relayout();
                 self.windows.insert(w.id(), w);
-                self.push_footer();
+                self.push_badge();
                 if self.agent_mode {
                     self.saver.mark(Instant::now());
                 }

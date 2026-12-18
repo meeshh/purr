@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use alacritty_terminal::term::TermMode;
 
+use crate::agents::AgentState;
 use crate::bindings::Panel;
 use crate::layout::Layout;
 use crate::pane::{PaneId, Program};
@@ -191,5 +192,19 @@ impl OsWindow {
         ws.tabs.swap(ws.active_tab, to);
         ws.active_tab = to;
         self.window.request_redraw();
+    }
+
+    /// (programs, agents) running in this window: agents are the panes with an agent in them, programs the
+    /// other panes with something besides their shell in front.
+    pub fn busy_counts(&self) -> (usize, usize) {
+        let mut counts = (0, 0);
+        for pane in self.panes.values() {
+            if pane.agent.kind.is_some() && pane.agent.state != AgentState::Shell {
+                counts.1 += 1;
+            } else if matches!(pane.foreground(), Some((_, false))) {
+                counts.0 += 1;
+            }
+        }
+        counts
     }
 }

@@ -82,8 +82,7 @@ impl ApplicationHandler<UserEvent> for App {
             self.save_now();
         }
         let _ = std::fs::remove_file(&self.socket);
-        let swapped = self.updater.install_on_exit();
-        if swapped && self.relaunch {
+        if self.relaunch {
             crate::update::relaunch_after_exit();
         }
     }

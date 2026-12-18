@@ -5,23 +5,23 @@ use std::time::Instant;
 use winit::event_loop::ActiveEventLoop;
 
 use crate::palette::{Command, PaletteAction};
-use crate::update::{Event, Footer, Status};
+use crate::update::{Event, Status};
 use crate::{platform, whats_new};
 
 use super::App;
 
 impl App {
-    /// Shows the updater's current line in every window.
-    pub(super) fn push_footer(&mut self) {
-        let footer = self.updater.footer();
+    /// Shows the updater's current badge in every window.
+    pub(super) fn push_badge(&mut self) {
+        let badge = self.updater.badge();
         for w in self.windows.values_mut() {
-            w.set_update_footer(Footer { text: footer.text.clone(), clickable: footer.clickable });
+            w.set_update_badge(badge.clone());
         }
     }
 
     pub(super) fn update_event(&mut self, event: Event) {
         if self.updater.on_event(event) {
-            self.push_footer();
+            self.push_badge();
         }
     }
 
@@ -34,20 +34,15 @@ impl App {
 
     /// The palette's entry for the update, when there is something to do.
     pub(super) fn update_command(&self) -> Option<Command> {
-        match self.updater.status() {
-            Status::Available { .. } | Status::LinkOnly { .. } | Status::Ready { .. } => {
-                Some(Command::new(self.updater.footer().text, PaletteAction::Update))
-            }
-            _ => None,
-        }
+        self.updater.command_text().map(|text| Command::new(text, PaletteAction::Update))
     }
 
     /// The line (or its palette entry) was clicked.
     pub(super) fn update_clicked(&mut self, event_loop: &ActiveEventLoop) {
         match self.updater.status() {
-            Status::Available { .. } => {
-                self.updater.start_download(&self.spawner.proxy);
-                self.push_footer();
+            Status::Available { .. } | Status::Failed { .. } => {
+                self.updater.start_upgrade(&self.spawner.proxy);
+                self.push_badge();
             }
             Status::LinkOnly { version } => platform::open_url(&whats_new::release_url(version)),
             Status::Ready { version } => {

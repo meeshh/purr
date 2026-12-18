@@ -16,7 +16,6 @@ alacritty_terminal = "0.26.0"
 arboard = { version = "3.7.0", default-features = false }
 bytemuck = { version = "1.25.2", features = ["derive"] }
 crossfont = "0.9.0"
-ed25519-dalek = "3"
 libc = "0.2.191"
 nucleo-matcher = "0.3.1"
 polling = "3.12.0"
