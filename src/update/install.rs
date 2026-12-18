@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::machine::Eligibility;
+use super::machine::{Channel, Eligibility, channel_for};
 use super::{PUBLIC_KEY_HEX, verify};
 use crate::whats_new::{self, VERSION};
 
@@ -94,13 +94,14 @@ fn access_w(path: &str) -> bool {
 /// What the running copy of purr allows.
 pub fn eligibility() -> Eligibility {
     let Ok(exe) = std::env::current_exe() else {
-        return Eligibility { channel_release: false, in_applications: false, writable: false };
+        return Eligibility { channel: Channel::Source, in_applications: false, writable: false };
     };
     let in_applications = exe.starts_with(format!("{APP}/"));
     let plist = exe.parent().and_then(Path::parent).map(|contents| contents.join("Info.plist"));
-    let channel_release = plist.and_then(|p| plist_value(&p, "PurrChannel")).is_some_and(|c| c == "release");
+    let plist_channel = plist.and_then(|p| plist_value(&p, "PurrChannel"));
+    let channel = channel_for(&exe, plist_channel.as_deref(), option_env!("PURR_PACKAGED"));
     let writable = in_applications && access_w("/Applications") && access_w(APP);
-    Eligibility { channel_release, in_applications, writable }
+    Eligibility { channel, in_applications, writable }
 }
 
 /// Replaces the installed app with the staged one. Puts the old one back on failure.
