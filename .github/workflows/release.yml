@@ -222,7 +222,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Generate cargo-sources.json from Cargo.lock
         env:
-          FCG_COMMIT: REPLACE_WITH_PINNED_FLATPAK_BUILDER_TOOLS_COMMIT
+          FCG_COMMIT: 9d86d336a39b9af38b86f114b6ce5820fe260f91 # flatpak-builder-tools master, 2026-10-25
         run: |
           git clone https://github.com/flatpak/flatpak-builder-tools.git "$RUNNER_TEMP/fbt"
           git -C "$RUNNER_TEMP/fbt" checkout "$FCG_COMMIT"
@@ -255,7 +255,7 @@ jobs:
       - name: Open a pull request on flathub/io.github.meeshh.purr
         env:
           FLATHUB_TOKEN: ${{ secrets.FLATHUB_TOKEN }}
-          FCG_COMMIT: REPLACE_WITH_PINNED_FLATPAK_BUILDER_TOOLS_COMMIT
+          FCG_COMMIT: 9d86d336a39b9af38b86f114b6ce5820fe260f91 # flatpak-builder-tools master, 2026-10-25
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           if [ -z "$FLATHUB_TOKEN" ]; then
