@@ -4,6 +4,8 @@ A macOS terminal in Rust. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: its cod
 functions, cognitive complexity 15, 4 arguments, 400-line files) are enforced by clippy and
 `scripts/check-file-size.sh`, and `#[allow(...)]` for them isn't accepted. Restructure instead.
 
+- Clippy runs only locally (`scripts/check.sh` and the pre-push hook), not in CI, so run `scripts/check.sh` before
+  pushing; nothing after the push will catch a clippy failure.
 - Checks: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`,
   `scripts/check-file-size.sh`. CI builds with `RUSTFLAGS=-D warnings`, so a warning fails it.
 - Don't `cargo run` or `./install.sh` from an automated session: purr is a GUI app, and a debug run reads and writes

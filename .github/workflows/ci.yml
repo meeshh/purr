@@ -17,6 +17,8 @@ env:
 
 jobs:
   check:
+    # The name is a required check in the "Protect main" ruleset, so it keeps "clippy" although clippy now runs only
+    # on developers' machines (scripts/pre-push); rename it together with the ruleset.
     name: fmt, clippy, file size and tests
     # This repository's own branches run these checks on the owner's Mac before they are pushed
     # (scripts/pre-push, and Lisa's checks step), so their pull requests skip this job; GitHub counts a skipped
@@ -28,14 +30,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt
       # The self-hosted Mac keeps target/ between runs; uploading it to GitHub's cache only slows the job down.
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
-      - run: scripts/check.sh
+      - run: scripts/check.sh --no-clippy
 
   linux:
-    name: "Linux: fmt, clippy and tests"
+    name: "Linux: fmt and tests"
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -45,10 +47,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libwayland-dev libx11-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked
       - run: cargo test --locked
 
   audit:
