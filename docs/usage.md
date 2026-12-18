@@ -283,34 +283,10 @@ Only a release build in a writable `/Applications/purr.app` updates itself. A bu
 elsewhere, shows `Update to 0.2.0` and a click opens the release page instead. On Linux purr never updates itself:
 it always shows the link to the new release.
 
-In Flatpak purr never updates itself either; run `flatpak update`, and the footer says so.
-
 The download is checked against purr's signing key before anything is unpacked or installed; a file that fails the
 check is thrown away and nothing changes.
 
 To turn the daily check off, set `update_check = false` in `state.toml` (in `~/Library/Application Support/purr/` on macOS, `$XDG_STATE_HOME/purr/` on Linux, default `~/.local/state/purr/`).
-
-## Flatpak
-
-Install a release bundle and start purr:
-
-```sh
-flatpak install --user purr-<version>-x86_64.flatpak     # or -aarch64
-flatpak run io.github.meeshh.purr
-```
-
-Flathub is coming. Update with `flatpak update`. For agent hooks, run `flatpak run io.github.meeshh.purr hooks
-install claude` (or `codex`); the hooks then call `flatpak run io.github.meeshh.purr`, and agents on the host reach
-the running purr through `$XDG_RUNTIME_DIR/app/io.github.meeshh.purr/`.
-
-### Limits in Flatpak
-
-- The shell runs on the host (through `flatpak-spawn --host`), not in the sandbox. It is your account's login shell.
-- The current folder (for new tabs and splits, and the title) comes from OSC 7 only, which the shell has to send.
-  Without it, new panes open in your home folder. purr can't read a host process's folder from inside the sandbox.
-- Agent detection needs `purr hooks install`; purr doesn't scan processes, so agents without hooks aren't noticed.
-- The git view and the git commit editor use the git bundled in the Flatpak and only see repositories under `$HOME`.
-- Self-update is off; use `flatpak update`.
 
 ## Debugging
 
