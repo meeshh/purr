@@ -1,5 +1,5 @@
 //! Snippets: saved commands and prompts that the palette types into the active pane. `purr snippet` keeps them in
-//! `snippets.toml` next to `state.toml`; the app only reads that file, each time the palette opens.
+//! `snippets.toml` in purr's config directory; the app only reads that file, each time the palette opens.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -25,7 +25,7 @@ struct File {
 }
 
 fn path() -> Option<PathBuf> {
-    crate::state::path().map(|p| p.with_file_name("snippets.toml"))
+    crate::dirs::config_dir().map(|d| d.join("snippets.toml"))
 }
 
 /// The saved snippets, by name. A missing or broken file has none.

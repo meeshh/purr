@@ -3,6 +3,12 @@
 //! (The state file, state.toml, holds settings and workspaces; it is not config.)
 
 pub const FONT_FAMILY: &str = "FiraCode Nerd Font Mono";
+/// Used when `FONT_FAMILY` isn't installed.
+#[cfg(target_os = "macos")]
+pub const FALLBACK_FONT_FAMILY: &str = "Menlo";
+/// The fontconfig alias for the system's default monospace font.
+#[cfg(not(target_os = "macos"))]
+pub const FALLBACK_FONT_FAMILY: &str = "monospace";
 pub const FONT_SIZE: f32 = 14.0;
 pub const FONT_SIZE_STEP: f32 = 2.0;
 pub const FONT_SIZE_MIN: f32 = 6.0;

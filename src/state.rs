@@ -82,8 +82,7 @@ pub struct SavedPane {
 }
 
 pub fn path() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join("Library/Application Support/purr/state.toml"))
+    Some(crate::dirs::state_dir()?.join("state.toml"))
 }
 
 /// Whether a state file exists; without one this is a fresh install.
