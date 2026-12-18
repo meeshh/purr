@@ -26,20 +26,22 @@ Debug builds understand a few environment variables that help with testing witho
 
 ## Before you open a pull request
 
-CI runs these checks on your pull request, and so should you:
+Run the checks before you push:
 
 ```sh
 scripts/check.sh
 ```
 
 It runs `cargo fmt --check`, `cargo clippy --all-targets` with warnings as errors, `scripts/check-file-size.sh`,
-`cargo test` and a build on the minimum Rust version.
+`cargo test` and a build on the minimum Rust version. CI runs the same script without clippy (`--no-clippy`):
+clippy runs only on your machine, so register the pre-push hook (steps at the top of `scripts/pre-push`) to have it
+run before every push.
 
 Branches of this repository (the maintainer's and Lisa's) skip that CI job: the checks run on the maintainer's
 Mac before the push instead, through `scripts/pre-push` (registration steps at the top of that file).
 
-purr also builds on Linux (x86_64 and aarch64), and CI checks it there on every pull request, this repository's
-branches included. On Debian or Ubuntu, install the build dependencies first: `sudo apt-get install
+purr also builds on Linux (x86_64 and aarch64), and CI builds and tests it there on every pull request, this
+repository's branches included. On Debian or Ubuntu, install the build dependencies first: `sudo apt-get install
 libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libwayland-dev libx11-dev pkg-config`.
 
 - **Keep it small and focused.** One change per pull request, with tests for logic that can be tested without
