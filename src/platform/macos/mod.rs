@@ -35,6 +35,27 @@ unsafe extern "C" {
 #[link(name = "UserNotifications", kind = "framework")]
 unsafe extern "C" {}
 
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn EnableSecureEventInput() -> i32;
+    fn DisableSecureEventInput() -> i32;
+}
+
+/// Secure event input through Carbon.
+pub struct Carbon;
+
+impl crate::secure_input::Backend for Carbon {
+    fn enable(&mut self) {
+        // SAFETY: takes no arguments; the system counts calls, and `SecureInput` keeps them balanced.
+        unsafe { EnableSecureEventInput() };
+    }
+
+    fn disable(&mut self) {
+        // SAFETY: as in `enable`.
+        unsafe { DisableSecureEventInput() };
+    }
+}
+
 /// Where notification clicks and menu choices are sent.
 pub(super) static PROXY: Mutex<Option<EventLoopProxy<UserEvent>>> = Mutex::new(None);
 

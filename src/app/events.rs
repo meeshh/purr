@@ -73,7 +73,8 @@ impl ApplicationHandler<UserEvent> for App {
             self.save_now();
         }
         self.check_for_update(now);
-        let tick = (self.agent_mode || self.saver.is_dirty()).then_some(now + TICK);
+        self.update_secure_input();
+        let tick = self.wants_tick().then_some(now + TICK);
         match [tick, self.notice_wake(now), self.updater.next_check()].into_iter().flatten().min() {
             Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
             None => event_loop.set_control_flow(ControlFlow::Wait),
@@ -81,6 +82,7 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.secure.set(false);
         if self.agent_mode {
             self.save_for_quit();
         }

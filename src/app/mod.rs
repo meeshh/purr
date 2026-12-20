@@ -20,6 +20,7 @@ use winit::window::WindowId;
 
 use crate::gpu::Gpu;
 use crate::pane::{PaneId, UserEvent};
+use crate::secure_input::{self, SecureInput};
 use crate::state::{Saver, State};
 use crate::window::{Clipboard, OsWindow, Spawner};
 use crate::{menu, platform, state, whats_new, window};
@@ -53,6 +54,8 @@ pub struct App {
     merged_busy: Arc<AtomicBool>,
     /// Permission requests waiting on a banner's answer.
     permissions: crate::permission::Requests,
+    /// macOS secure keyboard entry, on at password prompts.
+    secure: SecureInput<platform::Carbon>,
     /// Whether the quit-time save (with scrollback) already ran.
     quit_saved: bool,
 }
@@ -117,7 +120,24 @@ impl App {
             last_merged_check: Instant::now().checked_sub(worktrees::MERGED_INTERVAL).unwrap_or_else(Instant::now),
             merged_busy: Arc::new(AtomicBool::new(false)),
             permissions: crate::permission::Requests::default(),
+            secure: SecureInput::new(platform::Carbon),
             quit_saved: false,
+        }
+    }
+
+    /// Whether the loop wakes every `TICK`: agent mode, a save waiting, or a focused window (for secure input).
+    fn wants_tick(&self) -> bool {
+        self.agent_mode || self.saver.is_dirty() || self.windows.values().any(OsWindow::is_focused)
+    }
+
+    /// Turns secure input on or off, and shows the 🔒 in the focused window while it is on.
+    fn update_secure_input(&mut self) {
+        let prompt = self.windows.values().any(OsWindow::wants_secure_input);
+        self.secure.set(secure_input::wanted(platform::app_is_active(), [self.state.secure_keyboard.0, prompt]));
+        let on = self.secure.is_on();
+        for w in self.windows.values_mut() {
+            let focused = w.is_focused();
+            w.set_secure_lock(on && focused);
         }
     }
 
@@ -299,6 +319,7 @@ impl App {
                 menu::Setting::AgentDefault => self.state.agent_default,
                 menu::Setting::Sound => self.state.sound,
                 menu::Setting::Banner => self.state.banner,
+                menu::Setting::SecureKeyboard => self.state.secure_keyboard.0,
             };
             platform::set_menu_checked(*tag, on);
         }

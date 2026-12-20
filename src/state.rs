@@ -27,6 +27,8 @@ pub struct State {
     pub sound: bool,
     #[serde(default = "yes")]
     pub banner: bool,
+    /// Keep macOS secure keyboard entry on whenever purr is focused, not only at password prompts.
+    pub secure_keyboard: On,
     /// Whether to look for a newer release once a day (`update_check = false` turns it off).
     #[serde(default = "on")]
     pub update_check: On,
@@ -42,6 +44,7 @@ impl Default for State {
             agent_default: false,
             sound: true,
             banner: true,
+            secure_keyboard: On(false),
             update_check: on(),
             next_workspace_id: 0,
             workspaces: Vec::new(),
@@ -174,6 +177,7 @@ mod tests {
             agent_default: true,
             sound: false,
             banner: true,
+            secure_keyboard: On(true),
             update_check: On(false),
             next_workspace_id: 7,
             last_seen_version: Some("0.1.9".into()),

@@ -257,6 +257,15 @@ impl Pane {
         let pgid = unsafe { libc::tcgetpgrp(self.master_fd) };
         (pgid > 0).then_some((pgid, pgid as u32 == self.shell_pid))
     }
+
+    /// Whether the PTY is in canonical mode with echo off: a program is asking for a password.
+    pub fn at_password_prompt(&self) -> bool {
+        // SAFETY: an all-zero `termios` is a valid value of a plain C struct.
+        let mut t: libc::termios = unsafe { std::mem::zeroed() };
+        // SAFETY: as in `cwd`, and `t` is a valid, writable termios.
+        let rc = unsafe { libc::tcgetattr(self.master_fd, &raw mut t) };
+        rc == 0 && crate::secure_input::at_password_prompt(t.c_lflag)
+    }
 }
 
 impl Drop for Pane {

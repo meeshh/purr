@@ -8,8 +8,12 @@ use crate::layout::Layout;
 use crate::pane::{Pane, PaneId, Program};
 use crate::state::{SavedPane, SavedTab, SavedWorkspace};
 
-use super::{OsWindow, Spawner, Tab, Workspace, dir_name};
+use super::{OsWindow, Spawner, Tab, Workspace};
 use crate::git::worktree::Worktree;
+
+fn dir_name(path: &Path) -> String {
+    path.file_name().map_or_else(|| String::from("~"), |n| n.to_string_lossy().into_owned())
+}
 
 /// What a new workspace starts with.
 pub struct WorkspaceSpec {
