@@ -63,6 +63,25 @@ pub enum PaletteAction {
         text: String,
         run: bool,
     },
+    /// Asks for a branch name, then makes an agent workspace in a new git worktree.
+    AskAgentBranch,
+    /// Makes the agent workspace and its worktree on this branch.
+    AgentWorkspace(String),
+    /// Removes the active workspace's worktree and branch, after checking for unsaved work.
+    RemoveWorktree,
+    /// Removes the worktree of this workspace (id) without asking again.
+    ForceRemoveWorktree(u64),
+    /// Closes the palette and does nothing.
+    Dismiss,
+}
+
+/// What a palette that isn't a search is asking.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    /// A branch name, typed into the query line.
+    Branch,
+    /// A question (the message), answered by choosing one of the commands.
+    Confirm(String),
 }
 
 /// A row of the palette that does something: its label, its shortcut if it has one, and what it runs.
@@ -92,6 +111,7 @@ pub fn actions(agent_mode: bool, settings: &State, parked: &[(u64, String)]) -> 
     let mut out = Vec::new();
     if agent_mode {
         out.push(Command::new("New workspace", NewWorkspace));
+        out.push(Command::new("New agent workspace", AskAgentBranch));
         out.push(Command::new("Close workspace", CloseWorkspace));
     }
     out.push(Command::new(if agent_mode { "Turn agent mode off" } else { "Turn agent mode on" }, ToggleAgentMode));
@@ -186,12 +206,18 @@ pub enum Mode {
     Commands,
     /// `?`: every keyboard shortcut.
     Shortcuts,
+    /// A branch name is being typed.
+    Input,
+    /// A question with choices.
+    Confirm,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Palette {
     pub query: String,
     pub selected: usize,
+    /// Set while the palette asks something instead of searching.
+    pub ask: Option<Ask>,
 }
 
 impl Palette {
@@ -215,6 +241,11 @@ impl Palette {
     }
 
     pub fn mode(&self) -> Mode {
+        match self.ask {
+            Some(Ask::Branch) => return Mode::Input,
+            Some(Ask::Confirm(_)) => return Mode::Confirm,
+            None => {}
+        }
         match self.query.trim_start().chars().next() {
             Some('>') => Mode::Commands,
             Some('?') => Mode::Shortcuts,
@@ -335,5 +366,24 @@ mod tests {
         assert_eq!(p.selected, 0);
         p.move_selection(1, 0);
         assert_eq!(p.selected, 0);
+    }
+
+    #[test]
+    fn asking_overrides_the_query_prefix() {
+        let mut p = Palette { query: ">x".into(), ..Palette::default() };
+        assert_eq!(p.mode(), Mode::Commands);
+        p.ask = Some(Ask::Branch);
+        assert_eq!(p.mode(), Mode::Input);
+        p.ask = Some(Ask::Confirm("sure?".into()));
+        p.query = "?".into();
+        assert_eq!(p.mode(), Mode::Confirm);
+    }
+
+    #[test]
+    fn agent_workspace_is_listed_in_agent_mode_only() {
+        let on = actions(true, &State::default(), &[]);
+        let pos = |l: &[Command], a: PaletteAction| l.iter().position(|c| c.action == a);
+        assert_eq!(pos(&on, PaletteAction::AskAgentBranch), pos(&on, PaletteAction::NewWorkspace).map(|i| i + 1));
+        assert_eq!(pos(&actions(false, &State::default(), &[]), PaletteAction::AskAgentBranch), None);
     }
 }

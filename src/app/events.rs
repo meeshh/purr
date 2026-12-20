@@ -61,6 +61,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.alert(alert);
             }
             self.collect_closed();
+            self.merged_tick(now);
             if now.duration_since(self.last_periodic) >= PERIODIC_SAVE {
                 self.last_periodic = now;
                 self.saver.mark(now);
@@ -165,6 +166,7 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::NotificationClicked(pane_id) => self.jump(pane_id),
             UserEvent::Menu(tag) => self.menu_command(event_loop, tag),
             UserEvent::Update(e) => self.update_event(e),
+            UserEvent::Worktree(done) => self.worktree_event(event_loop, done),
             UserEvent::GitWake => {
                 for w in self.windows.values_mut() {
                     if w.poll_git() {

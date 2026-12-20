@@ -88,6 +88,16 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
 - **Workspaces.** Each window holds named workspaces, each with its own tabs and windows. `purr ws new <name> [dir]`
   (or "New workspace" in the palette) makes one; `ctrl+cmd+1..9` and `ctrl+cmd+]` / `[` switch. Closing a workspace
   or its last tab deletes it; closing an OS window parks its workspaces, and the palette offers "Reopen workspace <name>".
+- **Agent worktrees.** "New agent workspace" in the palette asks for a branch name; `purr ws agent <branch> [--agent claude]`
+  does the same from a shell inside purr. Either makes a git worktree for the branch of the repository you are in, at
+  `<repo's parent>/worktrees/<repo>/<last part of the branch>`, never inside the repo. The branch starts from
+  `origin/<default branch>` (fetched first, best effort) with no upstream, so a plain `git push` can't go to the default
+  branch. A workspace opens in it and the agent's command (`claude` by default) is typed but not run. The sidebar shows
+  a green "merged" note on the workspace once its branch has been merged into `origin/<default>` (or its upstream is
+  gone, as after a squash merge and branch deletion on the remote). That is checked every 2 minutes, after a fetch.
+  "Remove worktree" (palette, while the workspace is active) asks first if there are uncommitted changes or the branch
+  isn't merged; then it closes the workspace and removes the folder and the branch. Worktrees are saved with their
+  workspace, so they come back after a relaunch.
 - **Sidebar.** Two framed panels on the left, on the terminal's background but a little more see-through
   (`SIDEBAR_OPACITY`, 0.80 against the terminal's 0.95). **[1] Workspaces** lists the window's
   workspaces (number, name, git branch, and a `●`: yellow when a pane is waiting for you, green when an agent finished
@@ -123,7 +133,7 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
 - **Hooks.** `purr hooks install claude` and `purr hooks install codex` add purr's hook to `~/.claude/settings.json`
   and `~/.codex/config.toml` (backups: `<file>.purr-bak-<time>`) for exact states and session ids. Gemini isn't supported yet.
 - **CLI.** Every pane gets `PURR_SOCKET` and `PURR_PANE`, so the `purr` command works inside purr. `./install.sh` puts it in
-  `~/.local/bin` (a link to the app on macOS, the binary itself on Linux); outside purr everything but `purr agent on|off` and `purr ws new` works.
+  `~/.local/bin` (a link to the app on macOS, the binary itself on Linux); outside purr everything but `purr agent on|off`, `purr ws new` and `purr ws agent` works.
 - **Panes from the command line.** `purr pane` lets a script, or an agent in one pane, drive the others:
   - `purr pane list` prints one line per pane, tab-separated: id, workspace, tab number, state, agent (`-` for
     none), title and folder. `PURR_PANE` is the id of the pane you're in.

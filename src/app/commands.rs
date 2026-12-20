@@ -8,10 +8,11 @@ use winit::window::WindowId;
 
 use crate::agents::{AgentState, Signal};
 use crate::finished::CommandAlert;
+use crate::git::worktree::Worktree;
 use crate::ipc::Command;
 use crate::palette::PaletteAction;
 use crate::pane::PaneId;
-use crate::window::{Alert, AppRequest, OsWindow};
+use crate::window::{Alert, AppRequest, OsWindow, WorkspaceSpec};
 use crate::{agents, bindings, config, menu, palette, platform, whats_new};
 
 use super::App;
@@ -105,9 +106,14 @@ impl App {
             PaletteAction::NewWorkspace => {
                 if let Some(w) = self.windows.get_mut(&id) {
                     let root = w.active_cwd().or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("/"));
-                    w.new_workspace(&mut self.spawner, None, root);
+                    w.new_workspace(&mut self.spawner, WorkspaceSpec::plain(None, root));
                 }
             }
+            PaletteAction::AskAgentBranch => return self.ask_branch(id),
+            PaletteAction::AgentWorkspace(branch) => return self.start_create(id, branch),
+            PaletteAction::RemoveWorktree => return self.start_remove(id),
+            PaletteAction::ForceRemoveWorktree(ws) => return self.remove_now(event_loop, ws, true),
+            PaletteAction::Dismiss => return,
             PaletteAction::CloseWorkspace => {
                 if let Some(w) = self.windows.get_mut(&id) {
                     w.close_workspace();
@@ -184,6 +190,27 @@ impl App {
         }
     }
 
+    /// The window holding `from_pane`, else the focused one, else any.
+    fn target_window(&self, from_pane: Option<u64>) -> Option<WindowId> {
+        let holding = from_pane.and_then(|p| self.windows.iter().find(|(_, w)| w.has_pane(p)).map(|(id, _)| *id));
+        holding
+            .or_else(|| self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id))
+            .or_else(|| self.windows.keys().next().copied())
+    }
+
+    /// Opens a workspace for a control command and answers it.
+    fn open_workspace(&mut self, from_pane: Option<u64>, spec: WorkspaceSpec) -> String {
+        let Some(w) = self.target_window(from_pane).and_then(|id| self.windows.get_mut(&id)) else {
+            return String::from("error\tno window");
+        };
+        if w.new_workspace(&mut self.spawner, spec) {
+            self.saver.mark(Instant::now());
+            String::from("ok")
+        } else {
+            String::from("error\tcould not start a shell")
+        }
+    }
+
     /// A command from the `purr` CLI or an agent's hook; the reply goes back over the socket.
     pub(super) fn control(&mut self, command: Command) -> String {
         let ok = String::from("ok");
@@ -211,18 +238,21 @@ impl App {
                 if !self.agent_mode {
                     return String::from("error\tagent mode is off: run `purr agent on`");
                 }
-                let target = from_pane.and_then(|p| self.windows.iter().find(|(_, w)| w.has_pane(p)).map(|(id, _)| *id));
-                let target = target
-                    .or_else(|| self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id))
-                    .or_else(|| self.windows.keys().next().copied());
-                let Some(w) = target.and_then(|id| self.windows.get_mut(&id)) else { return String::from("error\tno window") };
                 let name = Some(name).filter(|n| !n.is_empty());
-                if w.new_workspace(&mut self.spawner, name, dir) {
-                    self.saver.mark(Instant::now());
-                    ok
-                } else {
-                    String::from("error\tcould not start a shell")
+                self.open_workspace(from_pane, WorkspaceSpec::plain(name, dir))
+            }
+            Command::AgentWorkspace { branch, dir, repo, base, agent, from_pane } => {
+                if !self.agent_mode {
+                    return String::from("error\tagent mode is off: run `purr agent on`");
                 }
+                if agents::by_key(&agent).is_none() {
+                    return format!("error\tunknown agent {agent}");
+                }
+                let worktree = Worktree { path: dir.clone(), branch: branch.clone(), repo, base };
+                self.open_workspace(
+                    from_pane,
+                    WorkspaceSpec { name: Some(branch), root: dir, prefill: Some(agent), worktree: Some(worktree) },
+                )
             }
             Command::PaneList | Command::PaneRead { .. } | Command::PaneSend { .. } | Command::PaneState { .. } => {
                 self.pane_command(command)
