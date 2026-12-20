@@ -192,6 +192,7 @@ fn palette_entry(ws: &Workspace, id: PaneId, pane: &Pane) -> Entry {
         haystack: format!("{} {} {} {} {}", ws.name, branch, agent, pane.title, cwd),
         waiting: pane.agent.state == AgentState::Waiting,
         last_active: pane.agent.last_active,
+        since: pane.agent.since,
     }
 }
 

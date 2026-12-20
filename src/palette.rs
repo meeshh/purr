@@ -17,6 +17,8 @@ pub struct Entry {
     pub haystack: String,
     pub waiting: bool,
     pub last_active: Instant,
+    /// When its agent entered its current state.
+    pub since: Instant,
 }
 
 /// Scores of `items` against `query`, `None` where it doesn't match.
@@ -27,7 +29,7 @@ fn scores<'a>(items: impl Iterator<Item = &'a str>, query: &str) -> Vec<Option<u
     items.map(|s| pattern.score(Utf32Str::new(s, &mut buf), &mut matcher)).collect()
 }
 
-/// Indices into `entries`, best first. Waiting panes lead; an empty query
+/// Indices into `entries`, best first. Waiting panes lead, longest-waiting first; an empty query
 /// orders by recent activity, otherwise by match score.
 pub fn rank(entries: &[Entry], query: &str) -> Vec<usize> {
     let mut hits: Vec<(usize, u32)> = if query.trim().is_empty() {
@@ -36,7 +38,12 @@ pub fn rank(entries: &[Entry], query: &str) -> Vec<usize> {
         scores(entries.iter().map(|e| e.haystack.as_str()), query).into_iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s))).collect()
     };
     hits.sort_by(|&(a, sa), &(b, sb)| {
-        entries[b].waiting.cmp(&entries[a].waiting).then(sb.cmp(&sa)).then(entries[b].last_active.cmp(&entries[a].last_active))
+        let lead = entries[b].waiting.cmp(&entries[a].waiting).then(sb.cmp(&sa));
+        if entries[a].waiting && entries[b].waiting {
+            lead.then(entries[a].since.cmp(&entries[b].since))
+        } else {
+            lead.then(entries[b].last_active.cmp(&entries[a].last_active))
+        }
     });
     hits.into_iter().map(|(i, _)| i).collect()
 }
@@ -271,7 +278,19 @@ mod tests {
     }
 
     fn entry(pane: u64, hay: &str, waiting: bool, t: Instant) -> Entry {
-        Entry { pane, label: hay.into(), detail: String::new(), haystack: hay.into(), waiting, last_active: t }
+        Entry { pane, label: hay.into(), detail: String::new(), haystack: hay.into(), waiting, last_active: t, since: t }
+    }
+
+    #[test]
+    fn longest_waiting_leads() {
+        let t = Instant::now() + Duration::from_secs(1000);
+        let mut recent = entry(1, "recent", true, t);
+        recent.since = t - Duration::from_secs(60);
+        let mut old = entry(2, "old", true, t - Duration::from_secs(5));
+        old.since = t - Duration::from_secs(660);
+        let list = vec![recent, old];
+        let order: Vec<u64> = rank(&list, "").into_iter().map(|i| list[i].pane).collect();
+        assert_eq!(order, vec![2, 1]);
     }
 
     #[test]

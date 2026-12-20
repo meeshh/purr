@@ -146,6 +146,8 @@ pub struct Tracker {
     pub turns: u64,
     pub last_output: Instant,
     pub last_active: Instant,
+    /// When the current state began.
+    pub since: Instant,
     /// Waiting/Done state entered at this time and not yet alerted.
     pending: Option<Instant>,
     last_alert: Option<Instant>,
@@ -176,6 +178,7 @@ impl Tracker {
             turns: 0,
             last_output: now,
             last_active: now,
+            since: now,
             pending: None,
             last_alert: None,
             base: None,
@@ -214,6 +217,7 @@ impl Tracker {
             self.turns += 1;
         }
         self.last_active = now;
+        self.since = now;
         self.pending = matches!(state, AgentState::Waiting | AgentState::Done).then_some(now);
         true
     }
@@ -298,6 +302,32 @@ impl Tracker {
     }
 }
 
+/// A short age: whole seconds, minutes, hours or days, rounded down.
+pub fn compact_duration(d: Duration) -> String {
+    let s = d.as_secs();
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m", s / 60),
+        3600..86400 => format!("{}h", s / 3600),
+        _ => format!("{}d", s / 86400),
+    }
+}
+
+/// "2 waiting · 3 working" over the given states; empty when none is either.
+pub fn summary(states: impl IntoIterator<Item = AgentState>) -> String {
+    let (mut waiting, mut working) = (0, 0);
+    for s in states {
+        match s {
+            AgentState::Waiting => waiting += 1,
+            AgentState::Working => working += 1,
+            _ => {}
+        }
+    }
+    let parts: Vec<String> =
+        [(waiting, "waiting"), (working, "working")].iter().filter(|(n, _)| *n > 0).map(|(n, l)| format!("{n} {l}")).collect();
+    parts.join(" · ")
+}
+
 /// What a folder is part of, for naming a workspace: the git repository holding it, or the
 /// folder itself. A repository at the home folder (dotfiles) doesn't count as a project.
 pub fn project_name(dir: &Path) -> String {
@@ -359,6 +389,43 @@ mod tests {
 
     fn claude() -> &'static AgentKind {
         by_key("claude").unwrap()
+    }
+
+    #[test]
+    fn since_moves_with_the_state_only() {
+        let t0 = Instant::now();
+        let mut t = Tracker::new(t0);
+        let t1 = t0 + Duration::from_secs(5);
+        assert!(t.on(Signal::Foreground(Foreground::Agent(claude())), t1));
+        assert_eq!(t.since, t1);
+        let t2 = t1 + Duration::from_secs(5);
+        assert!(!t.on(Signal::Output, t2));
+        assert_eq!(t.since, t1);
+        let t3 = t2 + Duration::from_secs(5);
+        assert!(t.on(Signal::Hook(HookEvent::Done, None), t3));
+        assert_eq!(t.since, t3);
+        assert!(!t.on(Signal::Input, t3 + Duration::from_secs(5)));
+        assert_eq!(t.since, t3);
+    }
+
+    #[test]
+    fn durations_round_down() {
+        let c = |s| compact_duration(Duration::from_secs(s));
+        assert_eq!(c(0), "0s");
+        assert_eq!(c(59), "59s");
+        assert_eq!(c(60), "1m");
+        assert_eq!(c(3599), "59m");
+        assert_eq!(c(3600), "1h");
+        assert_eq!(c(86400), "1d");
+    }
+
+    #[test]
+    fn summary_counts_waiting_and_working() {
+        use AgentState::{Done, Shell, Waiting, Working};
+        assert_eq!(summary([Waiting, Working, Waiting, Done, Working, Working]), "2 waiting · 3 working");
+        assert_eq!(summary([Working, Shell]), "1 working");
+        assert_eq!(summary([Done, Shell]), "");
+        assert_eq!(summary([]), "");
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use winit::window::UserAttentionType;
 
-use crate::agents::{self, Foreground, Signal};
+use crate::agents::{self, AgentState, Foreground, Signal};
 use crate::finished::{CommandAlert, Ended, Verdict, command_label, should_alert};
 use crate::pane::{Pane, PaneId};
 
@@ -40,9 +40,23 @@ impl OsWindow {
             self.last_branch = now;
             changed |= self.refresh_projects();
         }
+        changed |= self.age_clock(now);
         if changed {
             self.window.request_redraw();
         }
+    }
+
+    /// True about once a second while a session's age is on show, so the sidebar's counters move.
+    fn age_clock(&mut self, now: Instant) -> bool {
+        if now.duration_since(self.last_clock) < Duration::from_secs(1) {
+            return false;
+        }
+        let aged =
+            self.session_panes().into_iter().any(|(_, _, id)| self.panes.get(&id).is_some_and(|p| p.agent.state != AgentState::Shell));
+        if aged {
+            self.last_clock = now;
+        }
+        aged
     }
 
     /// Updates what runs in a pane and types a restored session's resume command once the shell is ready.

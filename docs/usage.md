@@ -103,7 +103,9 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   workspaces (number, name, git branch, and a `●`: yellow when a pane is waiting for you, green when an agent finished
   and you haven't looked at it yet) with the active one's tabs
   nested under it. **[2] Sessions** lists the active workspace's panes with their tab and state, each running agent under
-  the title it gave its terminal when that names its task (Claude Code's does), or else the agent's name. Click to jump.
+  the title it gave its terminal when that names its task (Claude Code's does), or else the agent's name, and how long
+  it has been in its state (`waiting 12m`, `working 3m`, `done 1h`), with a `2 waiting · 3 working` summary on the
+  panel's title line. Click to jump.
   Each workspace has a colour. A bar at the left of its rows (workspace, tabs, sessions) shows it at full strength for
   the active workspace and faint for the others, and the active tab and the frame of the pane you type into are in
   the active workspace's colour. Colours follow the workspace's position, so they shift when an earlier workspace closes. Other workspaces'
@@ -132,7 +134,7 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   shows "<command> finished" or "<command> failed" with the exit code, workspace and branch. This needs shell
   integration (re-source it after updating: it now also marks where the command line starts) and works without agent
   mode. Agents and full-screen programs are skipped; `purr sound` and `purr banner` apply.
-- **Palette.** `cmd+k` searches sessions and commands together: every pane across windows (waiting ones first,
+- **Palette.** `cmd+k` searches sessions and commands together: every pane across windows (waiting ones first, longest-waiting first,
   fuzzy-matched on workspace, branch, agent, title and folder), then commands with their shortcut: go to a workspace
   or tab, new workspace or tab, splits, layouts, panels, font size, agent mode settings, reopening a workspace, ….
   Start the query with `>` for commands only, or `?` (or "Show keyboard shortcuts") for every shortcut; enter runs it.
