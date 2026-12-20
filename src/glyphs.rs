@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use crossfont::{BitmapBuffer, FontDesc, FontKey, GlyphKey, Rasterize, Rasterizer, Size, Slant, Style, Weight};
 
+use crate::blocks;
 use crate::config::{FALLBACK_FONT_FAMILY, FONT_FAMILY};
 
 pub const ATLAS_SIZE: u32 = 2048;
@@ -23,6 +24,15 @@ pub struct Glyph {
     pub left: f32,
     pub top: f32,
     pub colored: bool,
+}
+
+/// A rasterized glyph on its way into the atlas: RGBA pixels, `size` wide and high, and its bearings.
+struct Bitmap {
+    size: (u32, u32),
+    rgba: Vec<u8>,
+    left: f32,
+    top: f32,
+    colored: bool,
 }
 
 pub struct Metrics {
@@ -115,6 +125,13 @@ impl GlyphCache {
     }
 
     fn rasterize(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, (c, style): (char, FontStyle)) -> Option<Glyph> {
+        let (cw, ch) = (self.metrics.cell_w as u32, self.metrics.cell_h as u32);
+        if let Some(alpha) = blocks::coverage(c, cw, ch) {
+            let rgba: Vec<u8> = alpha.iter().flat_map(|&a| [255, 255, 255, a]).collect();
+            // `top` is the baseline, so the block's top edge sits on the cell's.
+            let bitmap = Bitmap { size: (cw, ch), rgba, left: 0.0, top: self.metrics.baseline, colored: false };
+            return self.upload(queue, atlas, &bitmap);
+        }
         let key = GlyphKey { character: c, font_key: self.fonts[style as usize], size: self.size };
         let raster = self.rasterizer.get_glyph(key).ok()?;
         let (w, h) = (raster.width as u32, raster.height as u32);
@@ -133,7 +150,12 @@ impl GlyphCache {
             }
             BitmapBuffer::Rgba(rgba) => (rgba.clone(), true),
         };
+        let bitmap = Bitmap { size: (w, h), rgba, left: raster.left as f32, top: raster.top as f32, colored };
+        self.upload(queue, atlas, &bitmap)
+    }
 
+    fn upload(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, bitmap: &Bitmap) -> Option<Glyph> {
+        let (w, h) = bitmap.size;
         let (x, y) = self.allocate(w, h)?;
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -142,11 +164,12 @@ impl GlyphCache {
                 origin: wgpu::Origin3d { x, y, z: 0 },
                 aspect: wgpu::TextureAspect::All,
             },
-            &rgba,
+            &bitmap.rgba,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
-        Some(Glyph { uv: [x as f32, y as f32, w as f32, h as f32], left: raster.left as f32, top: raster.top as f32, colored })
+        let uv = [x as f32, y as f32, w as f32, h as f32];
+        Some(Glyph { uv, left: bitmap.left, top: bitmap.top, colored: bitmap.colored })
     }
 
     fn allocate(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {

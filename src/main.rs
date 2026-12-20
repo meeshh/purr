@@ -3,6 +3,7 @@
 mod agents;
 mod app;
 mod bindings;
+mod blocks;
 mod cli;
 mod cli_pane;
 mod config;

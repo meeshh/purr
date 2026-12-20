@@ -295,6 +295,10 @@ Every pane's shell gets `TERM_PROGRAM=purr` and `TERM_PROGRAM_VERSION` (so tools
 purr, whatever terminal launched the app), `COLORTERM=truecolor`, and `FORCE_HYPERLINK=1`, since purr opens OSC 8
 links. Panes also get `PURR_SOCKET` and `PURR_PANE` for the `purr` command (see [Agent mode](#agent-mode)).
 
+purr draws block elements (`▀ ▄ █ ▌ ░`, quadrants and eighths) itself, filling the whole cell, so the QR codes that
+tools like `npx expo start` print have no gaps between rows and a phone camera can read them. Inline images (the kitty
+graphics protocol, sixel) aren't supported.
+
 ## Updates
 
 purr checks for a newer release at launch and then once a day. The version sits faint under the logo in the top-right
