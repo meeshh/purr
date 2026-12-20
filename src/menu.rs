@@ -30,6 +30,7 @@ pub enum Setting {
     AgentDefault,
     Sound,
     Banner,
+    SecureKeyboard,
 }
 
 pub const WEBSITE: &str = "https://github.com/meeshh/purr";
@@ -80,6 +81,8 @@ impl Builder {
             self.item("Agent Mode at Launch", MenuCommand::Toggle(Setting::AgentDefault), NO_KEYS),
             self.item("Sounds", MenuCommand::Toggle(Setting::Sound), NO_KEYS),
             self.item("Banners", MenuCommand::Toggle(Setting::Banner), NO_KEYS),
+            Separator,
+            self.item("Secure Keyboard Entry", MenuCommand::Toggle(Setting::SecureKeyboard), NO_KEYS),
             Separator,
             native("Hide purr", c"hide:", ("h", CMD)),
             native("Hide Others", c"hideOtherApplications:", ("h", CMD | crate::platform::ALT)),
@@ -229,6 +232,6 @@ mod tests {
         tags.sort_unstable();
         assert_eq!(tags, (0..built.commands.len()).collect::<Vec<_>>());
         let settings: Vec<Setting> = built.checks.iter().map(|(_, s)| *s).collect();
-        assert_eq!(settings, vec![Setting::AgentMode, Setting::AgentDefault, Setting::Sound, Setting::Banner]);
+        assert_eq!(settings, vec![Setting::AgentMode, Setting::AgentDefault, Setting::Sound, Setting::Banner, Setting::SecureKeyboard]);
     }
 }

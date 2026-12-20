@@ -32,6 +32,7 @@ mod platform;
 mod process;
 mod scrollback;
 mod search;
+mod secure_input;
 mod snippets;
 mod state;
 mod tap;

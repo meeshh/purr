@@ -34,6 +34,14 @@ pub fn app_is_active() -> bool {
     true
 }
 
+/// Linux has no secure event input; does nothing.
+pub struct Carbon;
+
+impl crate::secure_input::Backend for Carbon {
+    fn enable(&mut self) {}
+    fn disable(&mut self) {}
+}
+
 /// No dialogs on Linux yet; answers no.
 pub fn ask_with(_message: &str, _detail: &str, _confirm: &str, _cancel: &str) -> bool {
     false

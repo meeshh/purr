@@ -13,6 +13,13 @@ reproduce it and the purr version (`purr --version`).
 You'll get a reply within a week. Once a fix is out, the advisory is published with credit to you, unless you'd
 rather stay anonymous.
 
+## Secure keyboard entry
+
+purr turns on macOS secure input while the focused pane asks for a password (echo off, canonical mode, as with
+`sudo`, `ssh` and `gpg`), and shows a 🔒 at the bottom right. It turns off when the prompt ends or purr loses focus.
+The **Secure Keyboard Entry** menu item keeps it on whenever purr is focused. While it is on, other apps can't read
+keystrokes through event taps. If purr exits, macOS clears it.
+
 ## Supported versions
 
 Only the latest release and the `main` branch get security fixes.

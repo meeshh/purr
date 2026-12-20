@@ -8,7 +8,7 @@ use crate::config::{self, theme, theme::Rgb};
 use crate::glyphs::FontStyle;
 use crate::gpu::{Instance, TRIANGLE_LOWER_RIGHT, TRIANGLE_UPPER_LEFT};
 use crate::layout::Rect;
-use crate::pane::PaneId;
+use crate::pane::{Pane, PaneId};
 
 use super::draw::{Painter, RowSpot, Text};
 use super::sidebar::SidebarHit;
@@ -57,6 +57,7 @@ impl OsWindow {
     pub(super) fn draw_tab_bar(&mut self, p: &mut Painter) {
         self.tab_hits.clear();
         let h = self.tab_bar_height();
+        self.draw_secure_lock(p);
         if h == 0.0 {
             return;
         }
@@ -89,6 +90,33 @@ impl OsWindow {
             // Tabs overlap at their slants, like kitty's.
             x -= cw * 0.5;
         }
+    }
+
+    /// Whether the focused window's active pane asks for a password.
+    pub fn wants_secure_input(&self) -> bool {
+        self.focused && self.active_pane().is_some_and(Pane::at_password_prompt)
+    }
+
+    pub fn set_secure_lock(&mut self, on: bool) {
+        if self.secure_lock.0 != on {
+            self.secure_lock.0 = on;
+            self.window.request_redraw();
+        }
+    }
+
+    /// A 🔒 at the right end of the tab bar, or over the last row when the bar is hidden.
+    fn draw_secure_lock(&mut self, p: &mut Painter) {
+        if !self.secure_lock.0 {
+            return;
+        }
+        let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
+        let size = self.window.inner_size();
+        let bar = self.tab_bar_height();
+        let at = [size.width as f32 - cw * 3.0, size.height as f32 - if bar > 0.0 { bar } else { ch }];
+        if bar == 0.0 {
+            p.back.push(Instance::rect(Rect::new(at[0], at[1], cw * 2.0, ch), rgba(theme::TAB_BAR_BG, config::BACKGROUND_OPACITY)));
+        }
+        self.draw_text(p, &Text { at, text: "🔒", color: theme::ACTIVE_TAB_FG, style: FontStyle::Regular, max_cols: 2 });
     }
 
     /// What a tab is called: "git" for the git view, else its active pane's title.

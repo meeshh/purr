@@ -39,6 +39,10 @@ impl App {
                     self.state.banner = !self.state.banner;
                     self.settings_changed();
                 }
+                menu::Setting::SecureKeyboard => {
+                    self.state.secure_keyboard.0 = !self.state.secure_keyboard.0;
+                    self.settings_changed();
+                }
             },
             // With every window closed, only a new one makes sense.
             menu::MenuCommand::Action(bindings::Action::NewOsWindow) if target.is_none() => self.open_window(event_loop, None, None),

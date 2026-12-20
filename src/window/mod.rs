@@ -173,16 +173,14 @@ pub struct OsWindow {
     modifiers: ModifiersState,
     preedit: bool,
     focused: bool,
+    /// Whether secure keyboard entry is on, for the 🔒 in the corner.
+    secure_lock: crate::state::On,
     proc_cache: HashMap<libc::pid_t, Option<(String, Vec<String>)>>,
     last_branch: Instant,
     last_clock: Instant,
     /// Where the git tab drew its cells last frame, for mouse hits.
     git_text: Option<Rect>,
     watermark: watermark::WatermarkUi,
-}
-
-fn dir_name(path: &std::path::Path) -> String {
-    path.file_name().map_or_else(|| String::from("~"), |n| n.to_string_lossy().into_owned())
 }
 
 fn clip(s: &str, cols: usize) -> String {
@@ -237,6 +235,7 @@ impl OsWindow {
             modifiers: ModifiersState::empty(),
             preedit: false,
             focused: true,
+            secure_lock: crate::state::On(false),
             proc_cache: HashMap::new(),
             last_branch: Instant::now(),
             last_clock: Instant::now(),
