@@ -80,7 +80,7 @@ fn parse_flag(s: Option<&str>) -> Result<bool, String> {
 
 fn event_name(e: &HookEvent) -> &'static str {
     match e {
-        HookEvent::Started => "started",
+        HookEvent::Idle => "idle",
         HookEvent::Working => "working",
         HookEvent::Waiting => "waiting",
         HookEvent::Done => "done",
@@ -89,7 +89,7 @@ fn event_name(e: &HookEvent) -> &'static str {
 
 fn parse_event(s: &str) -> Result<HookEvent, String> {
     match s {
-        "started" => Ok(HookEvent::Started),
+        "idle" => Ok(HookEvent::Idle),
         "working" => Ok(HookEvent::Working),
         "waiting" => Ok(HookEvent::Waiting),
         "done" => Ok(HookEvent::Done),
