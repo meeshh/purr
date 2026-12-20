@@ -123,6 +123,7 @@ pub fn help() -> Modal {
         "everywhere   1-5 sections · h/l or tab switch · j/k move · J/K scroll [0]",
         "             f fetch · p pull · P push · ctrl+r refresh · m continue/abort",
         "             q back · cmd+g back and forth · cmd+shift+d close",
+        "             F show everything again after a session review",
         "             click selects · wheel scrolls · / search (n/N next/previous)",
         "files        space stage/unstage · a all · c commit · C commit in $EDITOR",
         "             A amend · d discard · s stash · enter stage lines or open folder",

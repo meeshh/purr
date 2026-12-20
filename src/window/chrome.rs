@@ -9,7 +9,8 @@ use crate::layout::Rect;
 use crate::pane::PaneId;
 
 use super::draw::{Painter, RowSpot, Text};
-use super::{OsWindow, SidebarHit, rgba};
+use super::sidebar::SidebarHit;
+use super::{OsWindow, rgba};
 
 /// One row of a sidebar panel: its text, a short note on the right in its own colour, and whether it is the
 /// workspace, tab or session you are in.
@@ -170,7 +171,7 @@ impl OsWindow {
                     let branch = Some(tab_branch(t, ws.tabs.len()));
                     (tab_text(t + 1, title), note(&[&tab.panes]), t == ws.active_tab, self.active_ws, branch)
                 }
-                SidebarHit::Pane(_) => return None,
+                SidebarHit::Pane(_) | SidebarHit::Review(_) => return None,
             };
             Some(PanelRow { hit, text, note, note_color, current, workspace: Some(workspace), branch })
         };
@@ -246,9 +247,23 @@ impl OsWindow {
                 let bar = Rect::new(r.x + bw + 2.0, y, r.w - 2.0 * bw - 4.0, ch);
                 p.back.push(Instance::rect(bar, rgba(theme::ACTIVE_TAB_BG, 1.0)));
             }
-            self.draw_panel_row(p, &row, &RowSpot { at: [x, y], cols, selected });
+            let spot = RowSpot { at: [x, y], cols, selected };
+            self.draw_panel_row(p, &row, &spot);
+            // A session with a recorded start: its status opens the review. Found first, so it wins the click.
+            if let Some(hit) = self.review_spot(&row, &spot, r.x + r.w) {
+                self.sidebar_hits.push(hit);
+            }
             self.sidebar_hits.push((Rect::new(r.x, y, r.w, ch), row.hit));
         }
+    }
+
+    /// Where a session row's note is, when clicking it reviews the session's changes.
+    fn review_spot(&self, row: &PanelRow, spot: &RowSpot, right: f32) -> Option<(Rect, SidebarHit)> {
+        let SidebarHit::Pane(id) = row.hit else { return None };
+        self.panes.get(&id).filter(|p| p.agent.base.is_some())?;
+        let cw = self.glyphs.metrics.cell_w;
+        let from = spot.at[0] + (spot.cols - row.note.chars().count().min(spot.cols)) as f32 * cw;
+        Some((Rect::new(from, spot.at[1], right - from, self.glyphs.metrics.cell_h), SidebarHit::Review(id)))
     }
 
     /// One row's text, and its note against the right edge.

@@ -168,6 +168,12 @@ impl App {
                 }
             }
             AppRequest::Jump(pane) => self.jump(pane),
+            AppRequest::Review(pane) => {
+                if let Some(w) = self.windows.values_mut().find(|w| w.has_pane(pane)) {
+                    w.review_changes(pane, &self.spawner);
+                    w.window.request_redraw();
+                }
+            }
             AppRequest::Palette(action) => self.apply_palette_action(event_loop, id, action),
             AppRequest::ToggleAgentMode => self.set_agent_mode(!self.agent_mode),
             AppRequest::Update => self.update_clicked(event_loop),
@@ -264,6 +270,7 @@ impl App {
                         p.agent.kind = agents::by_key(&agent);
                     }
                     p.agent.on(Signal::Hook(event, session), Instant::now());
+                    p.note_session_start();
                 }
                 w.window.request_redraw();
                 if self.agent_mode {

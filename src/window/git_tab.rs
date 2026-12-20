@@ -1,6 +1,8 @@
 //! The git view's tab: opening it on cmd+g (and going back), feeding it keys, and drawing its frame of cells
 //! with purr's own text, bars and hairlines.
 
+use std::path::{Path, PathBuf};
+
 use winit::event::KeyEvent;
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
 
@@ -11,10 +13,18 @@ use crate::gitview::{self, GitView, Outcome};
 use crate::glyphs::FontStyle;
 use crate::gpu::Instance;
 use crate::layout::{Layout, Rect};
-use crate::pane::{Program, UserEvent};
+use crate::pane::{PaneId, Program, UserEvent};
 
 use super::draw::{Painter, Text};
 use super::{OsWindow, Spawner, Tab, rgba};
+
+/// What a git view's worker calls to wake the window's event loop.
+fn git_wake(spawner: &Spawner) -> gitview::Wake {
+    let proxy = spawner.proxy.clone();
+    Box::new(move || {
+        let _ = proxy.send_event(UserEvent::GitWake);
+    })
+}
 
 impl OsWindow {
     /// cmd+g. In the git tab it goes back to the pane you came from; anywhere else it goes to the workspace's
@@ -39,22 +49,49 @@ impl OsWindow {
             return;
         }
         ws.return_to = here;
-        if let Some(i) = git_tab {
-            self.focus_tab(i);
-            return;
+        let i = self.ensure_git_tab(cwd.unwrap_or_else(|| PathBuf::from("/")), spawner);
+        self.focus_tab(i);
+    }
+
+    /// The index of the workspace's git tab, inserting one after the active tab, for `dir`'s repository, when
+    /// there is none.
+    pub(super) fn ensure_git_tab(&mut self, dir: PathBuf, spawner: &Spawner) -> usize {
+        let Some(ws) = self.workspaces.get_mut(self.active_ws) else { return 0 };
+        if let Some(i) = ws.tabs.iter().position(|t| t.git.is_some()) {
+            return i;
         }
-        let proxy = spawner.proxy.clone();
-        let wake: gitview::Wake = Box::new(move || {
-            let _ = proxy.send_event(UserEvent::GitWake);
-        });
-        let dir = cwd.unwrap_or_else(|| std::path::PathBuf::from("/"));
-        let view = GitView::open(&dir, wake);
-        let insert_at = ws.active_tab + 1;
-        ws.tabs.insert(
-            insert_at.min(ws.tabs.len()),
-            Tab { panes: Vec::new(), active: 0, layout: Layout::Stack, git: Some(Box::new(view)), zoomed_from: None },
-        );
-        self.focus_tab(insert_at.min(self.tab_count() - 1));
+        let at = (ws.active_tab + 1).min(ws.tabs.len());
+        let view = GitView::open(&dir, git_wake(spawner));
+        ws.tabs.insert(at, Tab { panes: Vec::new(), active: 0, layout: Layout::Stack, git: Some(Box::new(view)), zoomed_from: None });
+        at
+    }
+
+    /// "Review changes" on a session: the git view, filtered to what changed since the session started, with
+    /// the keyboard back on the terminal and cmd+g leading back to the session's pane. Without a recorded
+    /// start it is the plain git view.
+    pub fn review_changes(&mut self, pane: PaneId, spawner: &Spawner) {
+        let Some(p) = self.panes.get(&pane) else { return };
+        let (base, cwd) = (p.agent.base.clone(), p.cwd());
+        self.jump_to(pane);
+        let Some(ws) = self.workspaces.get_mut(self.active_ws) else { return };
+        ws.return_to = Some(pane);
+        let dir = cwd.unwrap_or_else(|| ws.root.clone());
+        let i = self.ensure_git_tab(dir.clone(), spawner);
+        self.reopen_for(i, &dir, spawner);
+        self.focus_tab(i);
+        if let Some(view) = self.git_view() {
+            view.set_base(base);
+        }
+        self.focus_panel(Panel::Terminal);
+    }
+
+    /// Points the git tab `i` at the repository `dir` is in, when it shows another one.
+    fn reopen_for(&mut self, i: usize, dir: &Path, spawner: &Spawner) {
+        let want = crate::git::Repo::discover(dir).map(|r| r.root);
+        let Some(tab) = self.workspaces.get_mut(self.active_ws).and_then(|w| w.tabs.get_mut(i)) else { return };
+        if tab.git.as_ref().is_some_and(|v| v.root() != want.as_deref()) {
+            tab.git = Some(Box::new(GitView::open(dir, git_wake(spawner))));
+        }
     }
 
     /// cmd+shift+d in the git tab: closes it and goes back to the pane you came from.

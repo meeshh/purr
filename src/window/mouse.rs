@@ -114,6 +114,9 @@ impl OsWindow {
         if left_press && self.watermark_hit(x, y) {
             return Some(AppRequest::Update);
         }
+        if left_press && let Some(pane) = self.review_click(x, y) {
+            return Some(AppRequest::Review(pane));
+        }
         if left_press && self.chrome_click(x, y) {
             return None;
         }

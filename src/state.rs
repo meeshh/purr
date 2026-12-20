@@ -81,6 +81,8 @@ pub struct SavedPane {
     /// Registry key of the agent that was running.
     pub agent: Option<String>,
     pub session_id: Option<String>,
+    /// The commit the folder was at when the session started, for "review changes".
+    pub session_base: Option<String>,
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -177,7 +179,12 @@ mod tests {
                         layout: "grid".into(),
                         active: 1,
                         panes: vec![
-                            SavedPane { cwd: Some("/tmp/api".into()), agent: Some("claude".into()), session_id: Some("abc".into()) },
+                            SavedPane {
+                                cwd: Some("/tmp/api".into()),
+                                agent: Some("claude".into()),
+                                session_id: Some("abc".into()),
+                                session_base: Some("a".repeat(40)),
+                            },
                             SavedPane::default(),
                         ],
                     },

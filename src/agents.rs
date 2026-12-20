@@ -149,6 +149,12 @@ pub struct Tracker {
     /// Waiting/Done state entered at this time and not yet alerted.
     pending: Option<Instant>,
     last_alert: Option<Instant>,
+    /// The commit the folder was at when the session started: what "review changes" compares against.
+    pub base: Option<String>,
+    /// The agent just left the shell and nobody has recorded its base yet.
+    started: bool,
+    /// The base came from a saved state: the first start is a resume and keeps it.
+    keep_base: bool,
 }
 
 impl Tracker {
@@ -164,12 +170,29 @@ impl Tracker {
             last_active: now,
             pending: None,
             last_alert: None,
+            base: None,
+            started: false,
+            keep_base: false,
         }
+    }
+
+    /// True once per session start (the tracker left the shell state).
+    pub fn take_start(&mut self) -> bool {
+        std::mem::take(&mut self.started)
+    }
+
+    /// Adopt the base saved with a pane; it survives the first start, which is the resume.
+    pub fn restore_base(&mut self, base: Option<String>) {
+        self.base = base.filter(|b| crate::git::is_commit_hash(b));
+        self.keep_base = self.base.is_some();
     }
 
     fn set(&mut self, state: AgentState, now: Instant) -> bool {
         if self.state == state {
             return false;
+        }
+        if self.state == AgentState::Shell {
+            self.started = !std::mem::take(&mut self.keep_base);
         }
         self.state = state;
         self.unseen = state == AgentState::Done;
@@ -322,6 +345,39 @@ mod tests {
 
     fn claude() -> &'static AgentKind {
         by_key("claude").unwrap()
+    }
+
+    #[test]
+    fn a_session_start_is_reported_once() {
+        let now = Instant::now();
+        let mut t = Tracker::new(now);
+        assert!(t.on(Signal::Foreground(Foreground::Agent(claude())), now));
+        assert!(t.take_start());
+        assert!(!t.take_start());
+        let mut h = Tracker::new(now);
+        h.on(Signal::Hook(HookEvent::Started, None), now);
+        assert!(h.take_start());
+    }
+
+    #[test]
+    fn a_restored_base_survives_the_resume_only() {
+        let now = Instant::now();
+        let hash = "a".repeat(40);
+        let mut t = Tracker::new(now);
+        t.restore_base(Some(hash.clone()));
+        t.on(Signal::Foreground(Foreground::Agent(claude())), now);
+        assert!(!t.take_start());
+        assert_eq!(t.base.as_deref(), Some(hash.as_str()));
+        t.on(Signal::Foreground(Foreground::Shell), now);
+        t.on(Signal::Foreground(Foreground::Agent(claude())), now);
+        assert!(t.take_start());
+    }
+
+    #[test]
+    fn an_invalid_base_is_dropped() {
+        let mut t = Tracker::new(Instant::now());
+        t.restore_base(Some("--output=x".into()));
+        assert_eq!(t.base, None);
     }
 
     #[test]

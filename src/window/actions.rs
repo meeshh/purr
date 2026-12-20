@@ -85,6 +85,11 @@ impl OsWindow {
             FocusWindow(i) => self.focus_pane(i),
             NewTab => self.new_tab(spawner, self.active_cwd()),
             GitView => self.toggle_git(spawner),
+            ReviewChanges => {
+                if let Some(p) = self.active_pane_id() {
+                    self.review_changes(p, spawner);
+                }
+            }
             CloseTab => self.close_tab(),
             NextTab => self.focus_tab((self.active_tab() + 1) % self.tab_count().max(1)),
             PrevTab => self.focus_tab((self.active_tab() + self.tab_count().max(1) - 1) % self.tab_count().max(1)),
@@ -261,6 +266,7 @@ fn changes_structure(action: Action) -> bool {
             | FocusWindow(_)
             | NewTab
             | GitView
+            | ReviewChanges
             | CloseTab
             | NextTab
             | PrevTab

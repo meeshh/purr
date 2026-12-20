@@ -69,9 +69,11 @@ pub fn remote_branches(repo: &Repo) -> Result<Vec<String>, String> {
 }
 
 /// The commits behind HEAD, newest first; empty in a repository with no commits.
-pub fn commits(repo: &Repo, has_upstream: bool) -> Result<Vec<Commit>, String> {
+/// With a `base`, only the commits after it (`base..HEAD`).
+pub fn commits(repo: &Repo, has_upstream: bool, base: Option<&str>) -> Result<Vec<Commit>, String> {
     let limit = format!("-n{LOG_LIMIT}");
-    let out = match repo.git(&["log", &limit, "--format=%H%x00%h%x00%an%x00%ar%x00%s%x00%P%x1e", "HEAD"]) {
+    let rev = base.map_or_else(|| "HEAD".to_string(), |b| format!("{b}..HEAD"));
+    let out = match repo.git(&["log", &limit, "--format=%H%x00%h%x00%an%x00%ar%x00%s%x00%P%x1e", &rev]) {
         Ok(out) => out,
         Err(e) if e.contains("does not have any commits") || e.contains("unknown revision") => return Ok(Vec::new()),
         Err(e) => return Err(e),

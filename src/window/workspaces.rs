@@ -62,6 +62,7 @@ impl OsWindow {
                 if let Some(key) = sp.agent.as_deref() {
                     pane.agent.kind = agents::by_key(key);
                     pane.agent.session_id = sp.session_id.clone();
+                    pane.agent.restore_base(sp.session_base.clone());
                     pane.prefill = agents::resume_command(key, sp.session_id.as_deref());
                 }
                 panes.push(pane.id);
@@ -123,6 +124,7 @@ impl OsWindow {
                                 cwd: p.cwd(),
                                 agent: p.agent.kind.map(|k| k.key.to_string()),
                                 session_id: p.agent.session_id.clone(),
+                                session_base: p.agent.base.clone(),
                             })
                             .collect(),
                     })
