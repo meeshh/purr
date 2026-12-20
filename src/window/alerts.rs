@@ -79,13 +79,18 @@ impl OsWindow {
         if seen {
             return None;
         }
-        let agent = pane.agent.kind.map_or("purr", |k| k.label);
+        let title = pane.title.clone();
+        Some(Alert { pane: id, state, source: self.alert_source(id), title })
+    }
+
+    /// A banner's title for a pane: its agent, and its workspace when there are several.
+    pub fn alert_source(&self, id: PaneId) -> String {
+        let agent = self.panes.get(&id).and_then(|p| p.agent.kind).map_or("purr", |k| k.label);
         let workspace = self.workspaces.iter().find(|ws| ws.tabs.iter().any(|t| t.panes.contains(&id)));
-        let source = match workspace {
+        match workspace {
             Some(ws) if self.workspaces.len() > 1 => format!("{agent} · {}", ws.name),
             _ => agent.to_string(),
-        };
-        Some(Alert { pane: id, state, source, title: pane.title.clone() })
+        }
     }
 
     /// Clears the "done, not seen" mark of the pane you are looking at. Returns whether it had one.
@@ -98,7 +103,7 @@ impl OsWindow {
     }
 
     /// Whether you are looking right at a pane: it is the active one in a focused window of the active app.
-    fn seen(&self, id: PaneId) -> bool {
+    pub fn seen(&self, id: PaneId) -> bool {
         self.active_pane_id() == Some(id) && self.focused && crate::platform::app_is_active()
     }
 

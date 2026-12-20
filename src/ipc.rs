@@ -12,6 +12,7 @@ use winit::event_loop::EventLoopProxy;
 
 use crate::agents::HookEvent;
 use crate::pane::UserEvent;
+use crate::permission;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -55,6 +56,13 @@ pub enum Command {
     /// A pane's agent state and how many turns it has started.
     PaneState {
         pane: u64,
+    },
+    /// An agent asks to use a tool. The reply (`allow`, `deny` or `ok`) may take up to `permission::WAIT`.
+    Permission {
+        pane: u64,
+        agent: String,
+        tool: String,
+        detail: String,
     },
 }
 
@@ -182,6 +190,7 @@ pub fn format(cmd: &Command) -> String {
         Command::Hook { pane, agent, event, session } => {
             format!("hook\t{pane}\t{}\t{}\t{}", clean(agent), event_name(event), session.as_deref().map(clean).unwrap_or_default())
         }
+        Command::Permission { pane, agent, tool, detail } => format!("perm\t{pane}\t{}\t{}\t{}", clean(agent), clean(tool), clean(detail)),
         _ => unreachable!("pane commands are formatted by format_pane"),
     }
 }
@@ -228,6 +237,13 @@ pub fn parse(line: &str) -> Result<Command, String> {
             let event = parse_event(f.next().unwrap_or(""))?;
             let session = f.next().filter(|s| !s.is_empty()).map(str::to_string);
             Ok(Command::Hook { pane, agent, event, session })
+        }
+        "perm" => {
+            let pane = parse_pane(f.next())?;
+            let agent = f.next().filter(|a| !a.is_empty()).ok_or("missing agent")?.to_string();
+            let tool = f.next().unwrap_or("").to_string();
+            let detail = f.next().unwrap_or("").to_string();
+            Ok(Command::Permission { pane, agent, tool, detail })
         }
         other => Err(format!("unknown command {other:?}")),
     }
@@ -318,11 +334,16 @@ fn handle(mut stream: UnixStream, proxy: EventLoopProxy<UserEvent>) {
         Ok(_) if !line.ends_with('\n') => "error\trequest too long or incomplete".to_string(),
         Ok(_) => match parse(&line) {
             Ok(cmd) => {
+                let wait = if matches!(cmd, Command::Permission { .. }) {
+                    permission::WAIT + Duration::from_secs(2)
+                } else {
+                    Duration::from_secs(2)
+                };
                 let (tx, rx) = mpsc::channel();
                 if proxy.send_event(UserEvent::Control(cmd, tx)).is_err() {
                     "error\tpurr is shutting down".to_string()
                 } else {
-                    rx.recv_timeout(Duration::from_secs(2)).unwrap_or_else(|_| "error\ttimed out".to_string())
+                    rx.recv_timeout(wait).unwrap_or_else(|_| "error\ttimed out".to_string())
                 }
             }
             Err(msg) => format!("error\t{msg}"),
@@ -334,8 +355,13 @@ fn handle(mut stream: UnixStream, proxy: EventLoopProxy<UserEvent>) {
 
 /// Sends one command and returns the reply line (`ok` or `error\t…`).
 pub fn send(path: &Path, cmd: &Command) -> io::Result<String> {
+    send_timeout(path, cmd, Duration::from_secs(3))
+}
+
+/// Like `send`, waiting up to `timeout` for the reply.
+pub fn send_timeout(path: &Path, cmd: &Command, timeout: Duration) -> io::Result<String> {
     let mut stream = UnixStream::connect(path)?;
-    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
     writeln!(stream, "{}", format(cmd))?;
     let mut reply = String::new();
@@ -380,6 +406,8 @@ mod tests {
             Command::PaneSend { pane: 5, text: "fix it\n\tthen \\n test".into(), enter: true },
             Command::PaneSend { pane: 5, text: String::new(), enter: false },
             Command::PaneState { pane: 9 },
+            Command::Permission { pane: 4, agent: "claude".into(), tool: "Bash".into(), detail: "rm -rf /tmp/x".into() },
+            Command::Permission { pane: 4, agent: "claude".into(), tool: "Task".into(), detail: String::new() },
         ];
         for cmd in cmds {
             assert_eq!(parse(&format(&cmd)), Ok(cmd));

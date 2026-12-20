@@ -138,6 +138,12 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   Start the query with `>` for commands only, or `?` (or "Show keyboard shortcuts") for every shortcut; enter runs it.
 - **Hooks.** `purr hooks install claude` and `purr hooks install codex` add purr's hook to `~/.claude/settings.json`
   and `~/.codex/config.toml` (backups: `<file>.purr-bak-<time>`) for exact states and session ids. Gemini isn't supported yet.
+- **Allow or deny from the banner.** With the Claude hooks installed, agent mode on and banners on, a Claude Code
+  permission request in a pane you aren't looking at shows a banner with **Allow** and **Deny** buttons (the tool and
+  its command, file or address below the agent's name). Allow or Deny answers Claude without opening purr. Looking at
+  the pane, clicking the banner (which also jumps to the pane), dismissing it, or waiting 60 s leaves the decision to
+  Claude, which then shows its usual prompt. A command too long to read in a banner gets **Deny** only: open purr to
+  review it. Re-run `purr hooks install claude` once to add the `PermissionRequest` event to existing installs.
 - **CLI.** Every pane gets `PURR_SOCKET` and `PURR_PANE`, so the `purr` command works inside purr. `./install.sh` puts it in
   `~/.local/bin` (a link to the app on macOS, the binary itself on Linux); outside purr everything but `purr agent on|off`, `purr ws new` and `purr ws agent` works.
 - **Panes from the command line.** `purr pane` lets a script, or an agent in one pane, drive the others:
