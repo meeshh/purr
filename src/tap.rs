@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::event::{OnResize, WindowSize};
+use alacritty_terminal::event::{Event, OnResize, WindowSize};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::sync::FairMutex;
@@ -27,8 +27,9 @@ use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite};
 use polling::{Event as PollEvent, PollMode, Poller};
 
 use crate::finished::Run;
+use crate::graphics::{Cursor, GraphicsTap, Images, Outcome, PlaceRequest, SharedImages};
 use crate::marks::{self, AbsPoint, Marks, SharedMarks};
-use crate::osc::{Mark, OscScanner};
+use crate::osc::{Mark, OscScanner, Step};
 use crate::pane::{EventProxy, PaneId, UserEvent};
 
 /// How long a mark waits for the terminal to parse the bytes before it, before it is dropped.
@@ -42,11 +43,12 @@ pub type SharedCwd = Arc<Mutex<Option<PathBuf>>>;
 pub struct Shared {
     pub marks: SharedMarks,
     pub cwd: SharedCwd,
+    pub images: SharedImages,
 }
 
 impl Default for Shared {
     fn default() -> Self {
-        Self { marks: Marks::shared(), cwd: SharedCwd::default() }
+        Self { marks: Marks::shared(), cwd: SharedCwd::default(), images: Images::shared() }
     }
 }
 
@@ -62,8 +64,9 @@ pub struct TapReader {
     parsed: Arc<AtomicBool>,
     /// Bytes read after a mark, handed out once the mark is recorded.
     leftover: Vec<u8>,
-    /// A mark cut out of the stream, and when, waiting for `parsed`.
-    pending: Option<(Mark, Instant)>,
+    /// A mark or image cut out of the stream, and when, waiting for `parsed`.
+    pending: Option<(Cut, Instant)>,
+    gfx: GraphicsTap,
     /// Registered with the poller; readable while there is something left for `read` to do.
     wake: (UnixStream, UnixStream),
     woken: bool,
@@ -85,6 +88,7 @@ impl TapReader {
             parsed: listener.parsed.clone(),
             leftover: Vec::new(),
             pending: None,
+            gfx: GraphicsTap::new(shared.images),
             wake,
             woken: false,
         })
@@ -92,15 +96,17 @@ impl TapReader {
 
     /// Whether a pending mark may be left behind: false while the terminal is still parsing.
     fn settle_pending(&mut self) -> bool {
-        let Some((mark, since)) = self.pending else { return true };
+        let Some((cut, since)) = self.pending.take() else { return true };
         if self.parsed.load(Ordering::Acquire) {
-            self.pending = None;
-            self.capture(mark, since);
+            match cut {
+                Cut::Mark(mark) => self.capture(mark, since),
+                Cut::Place(request) => self.capture_place(request),
+            }
             true
         } else if since.elapsed() < PARSE_WAIT {
+            self.pending = Some((cut, since));
             false
         } else {
-            self.pending = None;
             true
         }
     }
@@ -157,19 +163,89 @@ impl TapReader {
             return Err(ErrorKind::WouldBlock.into());
         }
         let n = self.fill(buf)?;
-        let scan = self.scanner.feed(&buf[..n]);
+        let scan = scan_chunk(&mut self.scanner, &mut self.gfx, &buf[..n]);
         if scan.notifications > 0 {
             let _ = self.proxy.send_event(UserEvent::Attention(self.pane));
         }
         if let Some(path) = scan.cwd {
             *self.cwd.lock().unwrap_or_else(PoisonError::into_inner) = Some(path);
         }
-        let Some((mark, end)) = scan.mark else { return Ok(n) };
+        for reply in scan.replies {
+            self.reply(reply);
+        }
+        let Some((cut, end)) = scan.cut else { return Ok(n) };
         stash_after_mark(&mut self.leftover, &buf[end..n]);
-        self.pending = Some((mark, Instant::now()));
+        self.pending = Some((cut, Instant::now()));
         self.parsed.store(false, Ordering::Release);
         Ok(end)
     }
+
+    /// Writes `reply` to the shell, through the pane's event handler.
+    fn reply(&self, reply: String) {
+        let _ = self.proxy.send_event(UserEvent::Term(self.pane, Event::PtyWrite(reply)));
+    }
+
+    /// Places an image at the cursor, once the terminal has parsed everything before it, and
+    /// queues the cursor movement that steps past it ahead of the bytes still to come.
+    fn capture_place(&mut self, request: PlaceRequest) {
+        let placed = {
+            let mut term = self.term.lock_unfair();
+            let alt = term.mode().contains(TermMode::ALT_SCREEN);
+            let mut marks = self.marks.lock().unwrap_or_else(PoisonError::into_inner);
+            marks::sync(&mut marks, &mut term);
+            let cursor = term.grid().cursor.point;
+            let line = if alt { i64::from(cursor.line.0) } else { marks.abs(term.grid().history_size(), cursor.line.0) as i64 };
+            self.gfx.place(request, Cursor { line, col: cursor.column.0, alt })
+        };
+        if let Some(reply) = placed.reply {
+            self.reply(reply);
+        }
+        if let Some(moved) = placed.moved {
+            stash_after_mark(&mut self.leftover, &moved);
+        }
+    }
+}
+
+/// Where a chunk is cut: at a prompt mark, or after an image's APC, for the cursor it lands at.
+enum Cut {
+    Mark(Mark),
+    Place(PlaceRequest),
+}
+
+/// What `scan_chunk` found in a chunk.
+#[derive(Default)]
+struct ChunkScan {
+    notifications: usize,
+    cwd: Option<PathBuf>,
+    /// Answers to graphics commands that need no cursor.
+    replies: Vec<String>,
+    /// The first mark or image placement, and the index just past its terminator.
+    cut: Option<(Cut, usize)>,
+}
+
+/// Steps every byte through the OSC and graphics scanners, stopping after the first cut.
+fn scan_chunk(osc: &mut OscScanner, gfx: &mut GraphicsTap, bytes: &[u8]) -> ChunkScan {
+    let mut scan = ChunkScan::default();
+    for (i, &b) in bytes.iter().enumerate() {
+        match gfx.step(b) {
+            Some(Outcome::Reply(reply)) => scan.replies.push(reply),
+            Some(Outcome::Place(request)) => {
+                scan.cut = Some((Cut::Place(request), i + 1));
+                break;
+            }
+            None => {}
+        }
+        match osc.step(b) {
+            Step::Nothing => {}
+            Step::Notification => scan.notifications += 1,
+            Step::Cwd(path) => scan.cwd = Some(path),
+            Step::Mark(mark) => {
+                scan.cut = Some((Cut::Mark(mark), i + 1));
+                break;
+            }
+        }
+    }
+    scan
 }
 
 impl Read for TapReader {
@@ -292,6 +368,47 @@ mod tests {
         let (third, mark) = step(&mut scanner, &mut leftover, &[], 64);
         assert_eq!((third.as_slice(), mark), (&b"ef"[..], None));
         assert!(leftover.is_empty());
+    }
+
+    #[test]
+    fn cuts_after_a_placing_apc_and_loses_nothing() {
+        // One valid transparent RGBA pixel: "AAAA" alone is not a PNG and would not place.
+        let input = b"a\x1b_Ga=T,f=32,s=1,v=1;AAAAAA==\x1b\\b\x1b]133;A\x07";
+        let mut osc = OscScanner::default();
+        let mut gfx = GraphicsTap::new(Images::shared());
+        let scan = scan_chunk(&mut osc, &mut gfx, input);
+        let (cut, end) = scan.cut.expect("a cut");
+        assert!(matches!(cut, Cut::Place(_)));
+        assert_eq!(&input[end..], b"b\x1b]133;A\x07");
+        // The rest, rescanned as the next read would, still ends at the mark.
+        let scan = scan_chunk(&mut osc, &mut gfx, &input[end..]);
+        assert!(matches!(scan.cut, Some((Cut::Mark(Mark::Prompt), _))));
+    }
+
+    struct Size;
+    impl Dimensions for Size {
+        fn total_lines(&self) -> usize {
+            3
+        }
+        fn screen_lines(&self) -> usize {
+            3
+        }
+        fn columns(&self) -> usize {
+            10
+        }
+    }
+
+    #[test]
+    fn the_terminal_ignores_a_graphics_apc() {
+        use alacritty_terminal::event::VoidListener;
+        use alacritty_terminal::term::Config;
+        use alacritty_terminal::vte::ansi::Processor;
+        let mut term = Term::new(Config::default(), &Size, VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, b"a\x1b_Ga=T,f=100;AAAA\x1b\\b");
+        let row = &term.grid()[Line(0)];
+        let text: String = (0..3).map(|c| row[Column(c)].c).collect();
+        assert_eq!(text.trim_end(), "ab");
     }
 
     #[test]

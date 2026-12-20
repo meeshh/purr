@@ -4,6 +4,7 @@ use std::sync::PoisonError;
 use std::time::Instant;
 
 use alacritty_terminal::event::Event as TermEvent;
+use alacritty_terminal::term::TermMode;
 use alacritty_terminal::vte::ansi::Rgb;
 use winit::application::ApplicationHandler;
 use winit::event::{Ime, WindowEvent};
@@ -11,6 +12,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::WindowId;
 
 use crate::agents::Signal;
+use crate::graphics::Timeline;
 use crate::ipc::Command;
 use crate::pane::{PaneId, UserEvent};
 use crate::window::{AppRequest, OsWindow};
@@ -204,8 +206,12 @@ impl App {
                 if let Some(pane) = win.pane_mut(pane_id) {
                     pane.saw_output = true;
                     let mut term = pane.term.lock();
-                    marks::sync(&mut pane.marks.lock().unwrap_or_else(PoisonError::into_inner), &mut term);
-                    drop(term);
+                    let mut marks = pane.marks.lock().unwrap_or_else(PoisonError::into_inner);
+                    marks::sync(&mut marks, &mut term);
+                    let alt = term.mode().contains(TermMode::ALT_SCREEN);
+                    let timeline = Timeline { trimmed: marks.trimmed(), epoch: marks.epoch(), alt };
+                    pane.images.lock().unwrap_or_else(PoisonError::into_inner).sync(timeline);
+                    drop((marks, term));
                     pane.agent.on(Signal::Output, Instant::now());
                 }
                 win.window.request_redraw();

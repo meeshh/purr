@@ -17,6 +17,8 @@ mod git;
 mod gitview;
 mod glyphs;
 mod gpu;
+mod gpu_images;
+mod graphics;
 mod hooks;
 mod input;
 mod ipc;

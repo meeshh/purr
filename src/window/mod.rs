@@ -7,6 +7,7 @@ mod broadcast;
 mod chrome;
 mod draw;
 mod git_tab;
+mod images;
 mod keyboard;
 mod mouse;
 mod notice;

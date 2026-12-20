@@ -41,6 +41,8 @@ pub struct Marks {
     commands: VecDeque<Command>,
     /// Lines trimmed off the top of the history so far.
     trimmed: u64,
+    /// Goes up by one each time the marks are cleared: the lines they pointed at may have moved.
+    epoch: u64,
     last_history: usize,
     /// Where the command line started (`133;B`), until the command runs.
     input: Option<AbsPoint>,
@@ -117,6 +119,17 @@ impl Marks {
 
     pub fn clear(&mut self) {
         self.commands.clear();
+        self.epoch += 1;
+    }
+
+    /// Lines trimmed off the top of the history so far.
+    pub fn trimmed(&self) -> u64 {
+        self.trimmed
+    }
+
+    /// How many times the marks have been cleared.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
     }
 
     /// Takes `history` as the new baseline after a resize, which moves lines between the history
@@ -239,6 +252,17 @@ mod tests {
         command(&mut m, 90, 95, None);
         assert_eq!(m.observe(100 + MARK_SLACK, 100), MARK_SLACK);
         assert!(m.commands.is_empty());
+    }
+
+    #[test]
+    fn clearing_bumps_the_epoch() {
+        let mut m = Marks::default();
+        assert_eq!((m.epoch(), m.trimmed()), (0, 0));
+        m.clear();
+        assert_eq!(m.epoch(), 1);
+        m.observe(10, 100);
+        m.observe(5, 100);
+        assert_eq!(m.epoch(), 2);
     }
 
     #[test]

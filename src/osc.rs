@@ -14,6 +14,7 @@ pub enum Mark {
 }
 
 /// What one `feed` found.
+#[cfg(test)]
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Scan {
     /// Notification sequences that started before the mark (or in all the bytes, with no mark).
@@ -98,7 +99,7 @@ impl OscKind {
 }
 
 /// What one byte did.
-enum Step {
+pub enum Step {
     Nothing,
     Notification,
     Mark(Mark),
@@ -107,6 +108,7 @@ enum Step {
 
 impl OscScanner {
     /// Scans `bytes`, stopping after the first mark so the caller can cut the chunk there.
+    #[cfg(test)]
     pub fn feed(&mut self, bytes: &[u8]) -> Scan {
         let mut scan = Scan::default();
         for (i, &b) in bytes.iter().enumerate() {
@@ -123,7 +125,8 @@ impl OscScanner {
         scan
     }
 
-    fn step(&mut self, b: u8) -> Step {
+    /// Steps one byte; the state survives between calls, so a caller can scan a stream its own way.
+    pub fn step(&mut self, b: u8) -> Step {
         match (self.state, b) {
             (ScanState::Mark | ScanState::MarkEsc, CAN | SUB) => self.state = ScanState::Ground,
             (ScanState::Mark | ScanState::MarkEsc, _) => return self.mark_byte(b),

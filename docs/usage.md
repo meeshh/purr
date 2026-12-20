@@ -304,6 +304,23 @@ and adds one line to your startup file that sources it.
 Marks are kept for the scrollback and cleared by `cmd+shift+k`, by `clear` and when the window's width in columns
 changes. Programs on the alternate screen (vim, less) don't get marks, and the jump and select shortcuts do nothing there.
 
+## Kitty graphics
+
+purr shows inline images sent with the kitty graphics protocol (`kitten icat`, `chafa -f kitty`, `timg -pk` and the
+like): PNG (`f=100`) and raw RGB or RGBA (`f=24`, `f=32`, with `s` and `v`), optionally zlib-compressed (`o=z`),
+sent directly (`t=d`, in chunks with `m=1`) or by file (`t=f`). Query (`a=q`), transmit (`a=t`), display (`a=p`,
+`a=T`) and delete (`a=d`) work, with image and placement ids, a source rectangle (`x`, `y`, `w`, `h`), a size in
+cells (`c`, `r`), a pixel offset (`X`, `Y`) and `C=1` to leave the cursor where it is. Images are drawn under the text,
+and the cursor moves past them as the protocol says.
+
+- `t=f` reads absolute paths to local regular files only. `t=t` and `t=s` (temporary files, shared memory) are not
+  supported and answer `EINVAL`.
+- Caps: 64 MiB per transfer, 8192 pixels per side, 128 MiB per decoded image, 256 MiB and 1000 images per pane, and
+  4096 placements. Past the quota the oldest images go first.
+- Images are cleared by `clear` and `cmd+shift+k`, scroll away with the scrollback, and are dropped when the window's
+  width in columns changes. An image shown on the alternate screen is gone when the program leaves it.
+- Unicode placeholders, animation and relative placements are not supported.
+
 ## Environment
 
 Every pane's shell gets `TERM_PROGRAM=purr` and `TERM_PROGRAM_VERSION` (so tools and prompts can tell they run in
