@@ -40,11 +40,23 @@ impl Spawner {
     }
 
     pub(super) fn spawn_program(&mut self, size: WindowSize, cwd: Option<PathBuf>, program: Program) -> Option<Pane> {
+        self.launch(size, Launch { cwd, env: HashMap::new(), program, history: None })
+    }
+
+    /// A shell that starts with `history` (saved scrollback, already sanitized) above its prompt.
+    pub(super) fn spawn_restored(&mut self, size: WindowSize, cwd: Option<PathBuf>, history: Option<Vec<u8>>) -> Option<Pane> {
+        self.launch(size, Launch { cwd, env: HashMap::new(), program: Program::Shell, history })
+    }
+
+    /// Fills in the environment every pane gets and starts it.
+    fn launch(&mut self, size: WindowSize, mut launch: Launch) -> Option<Pane> {
         self.next_id += 1;
         let mut env = terminal_env();
         env.insert("PURR_SOCKET".to_string(), self.socket.to_string_lossy().into_owned());
         env.insert("PURR_PANE".to_string(), self.next_id.to_string());
-        match Pane::spawn(EventProxy::new(self.proxy.clone(), self.next_id), size, Launch { cwd, env, program }) {
+        launch.env = env;
+        let program = launch.program;
+        match Pane::spawn(EventProxy::new(self.proxy.clone(), self.next_id), size, launch) {
             Ok(pane) => Some(pane),
             Err(e) => {
                 eprintln!("[purr] could not start {program:?}: {e}");

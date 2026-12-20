@@ -1,11 +1,11 @@
 //! A window's workspaces: making, restoring, saving, closing and switching between them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::agents;
 use crate::bindings::Panel;
 use crate::layout::Layout;
-use crate::pane::{PaneId, Program};
+use crate::pane::{Pane, PaneId, Program};
 use crate::state::{SavedPane, SavedTab, SavedWorkspace};
 
 use super::{OsWindow, Spawner, Tab, Workspace, dir_name};
@@ -50,6 +50,21 @@ impl OsWindow {
         (!w.workspaces.is_empty()).then_some(w)
     }
 
+    /// A fresh shell for a saved pane: in its folder, with its saved output above the prompt
+    /// (consumed from disk) and its agent's resume command ready to run.
+    fn spawn_saved(&self, spawner: &mut Spawner, sp: &SavedPane, root: &Path) -> Option<Pane> {
+        let cwd = sp.cwd.clone().filter(|p| p.is_dir()).or_else(|| Some(root.to_path_buf()).filter(|p| p.is_dir()));
+        let history = sp.scrollback.as_deref().and_then(crate::scrollback::take);
+        let mut pane = spawner.spawn_restored(self.provisional_size(), cwd, history)?;
+        if let Some(key) = sp.agent.as_deref() {
+            pane.agent.kind = agents::by_key(key);
+            pane.agent.session_id = sp.session_id.clone();
+            pane.agent.restore_base(sp.session_base.clone());
+            pane.prefill = agents::resume_command(key, sp.session_id.as_deref());
+        }
+        Some(pane)
+    }
+
     /// Adds a saved workspace and shows it. False if none of its panes could start.
     pub fn add_saved(&mut self, spawner: &mut Spawner, saved: &SavedWorkspace) -> bool {
         spawner.next_workspace = spawner.next_workspace.max(saved.id + 1);
@@ -57,14 +72,7 @@ impl OsWindow {
         for st in &saved.tabs {
             let mut panes = Vec::new();
             for sp in &st.panes {
-                let cwd = sp.cwd.clone().filter(|p| p.is_dir()).or_else(|| Some(saved.root.clone()).filter(|p| p.is_dir()));
-                let Some(mut pane) = spawner.spawn(self.provisional_size(), cwd) else { continue };
-                if let Some(key) = sp.agent.as_deref() {
-                    pane.agent.kind = agents::by_key(key);
-                    pane.agent.session_id = sp.session_id.clone();
-                    pane.agent.restore_base(sp.session_base.clone());
-                    pane.prefill = agents::resume_command(key, sp.session_id.as_deref());
-                }
+                let Some(pane) = self.spawn_saved(spawner, sp, &saved.root) else { continue };
                 panes.push(pane.id);
                 self.panes.insert(pane.id, pane);
             }
@@ -94,8 +102,8 @@ impl OsWindow {
         true
     }
 
-    /// The saved form of every workspace, for state.toml.
-    pub fn snapshot(&self) -> Vec<SavedWorkspace> {
+    /// The saved form of every workspace, for state.toml. With `history`, each pane's output comes along.
+    pub fn snapshot(&self, history: bool) -> Vec<SavedWorkspace> {
         self.workspaces
             .iter()
             .map(|ws| SavedWorkspace {
@@ -125,6 +133,8 @@ impl OsWindow {
                                 agent: p.agent.kind.map(|k| k.key.to_string()),
                                 session_id: p.agent.session_id.clone(),
                                 session_base: p.agent.base.clone(),
+                                scrollback: None,
+                                history: if history { crate::scrollback::dump(&p.term.lock(), crate::scrollback::MAX_LINES) } else { None },
                             })
                             .collect(),
                     })

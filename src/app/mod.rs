@@ -53,6 +53,29 @@ pub struct App {
     merged_busy: Arc<AtomicBool>,
     /// Permission requests waiting on a banner's answer.
     permissions: crate::permission::Requests,
+    /// Whether the quit-time save (with scrollback) already ran.
+    quit_saved: bool,
+}
+
+/// The scrollback keys a saved workspace refers to.
+fn workspace_keys(ws: &state::SavedWorkspace) -> impl Iterator<Item = String> + '_ {
+    ws.tabs.iter().flat_map(|t| &t.panes).filter_map(|p| p.scrollback.clone())
+}
+
+/// Writes each pane's output (from `snapshot`) to its file in `scrollback/` and records the key.
+fn store_histories(state: &mut State) {
+    for ws in &mut state.workspaces {
+        for (i, tab) in ws.tabs.iter_mut().enumerate() {
+            for (j, pane) in tab.panes.iter_mut().enumerate() {
+                let Some(text) = pane.history.take() else { continue };
+                let key = format!("{}-{i}-{j}", ws.id);
+                match crate::scrollback::write(&key, &text) {
+                    Ok(()) => pane.scrollback = Some(key),
+                    Err(e) => eprintln!("[purr] could not save scrollback {key}: {e}"),
+                }
+            }
+        }
+    }
 }
 
 /// Decides whether this launch follows an update, and records the running version in the state file.
@@ -94,6 +117,7 @@ impl App {
             last_merged_check: Instant::now().checked_sub(worktrees::MERGED_INTERVAL).unwrap_or_else(Instant::now),
             merged_busy: Arc::new(AtomicBool::new(false)),
             permissions: crate::permission::Requests::default(),
+            quit_saved: false,
         }
     }
 
@@ -149,16 +173,25 @@ impl App {
     }
 
     fn close_window(&mut self, event_loop: &ActiveEventLoop, id: WindowId) {
+        // The last window going is the app quitting: keep the panes' scrollback.
+        let last = self.windows.len() == 1 && self.windows.contains_key(&id);
+        if last {
+            self.save_for_quit();
+        }
         // Park the window's workspaces in the state before it goes.
         if self.agent_mode {
-            self.sync_state();
+            self.sync_state(false);
         }
         self.windows.remove(&id);
         if self.agent_mode {
-            self.sync_state();
+            self.sync_state(false);
             self.saver.mark(Instant::now());
         }
         if self.windows.is_empty() {
+            if last && self.agent_mode {
+                // Park the workspaces, as closing the last window always has; the scrollback keys stay.
+                self.write_state();
+            }
             event_loop.exit();
         }
     }
@@ -170,13 +203,15 @@ impl App {
     // ---- state ----------------------------------------------------------
 
     /// Brings the saved workspaces up to date with the windows. Workspaces no window shows are parked.
-    fn sync_state(&mut self) {
+    /// With `history`, the panes' scrollback comes along (only on the way out).
+    fn sync_state(&mut self, history: bool) {
         let mut closed = HashSet::new();
         let mut live = Vec::new();
         for w in self.windows.values_mut() {
             closed.extend(w.closed_workspaces.drain(..));
-            live.extend(w.snapshot());
+            live.extend(w.snapshot(history));
         }
+        crate::scrollback::forget(self.state.workspaces.iter().filter(|w| closed.contains(&w.id)).flat_map(workspace_keys));
         let live_ids: HashSet<u64> = live.iter().map(|w| w.id).collect();
         self.state.workspaces.retain(|w| !closed.contains(&w.id) && !live_ids.contains(&w.id));
         for w in &mut self.state.workspaces {
@@ -192,6 +227,7 @@ impl App {
         let mut any = false;
         for w in self.windows.values_mut() {
             for id in w.closed_workspaces.drain(..) {
+                crate::scrollback::forget(self.state.workspaces.iter().filter(|s| s.id == id).flat_map(workspace_keys));
                 self.state.workspaces.retain(|s| s.id != id);
                 any = true;
             }
@@ -204,12 +240,29 @@ impl App {
     /// Writes state.toml now. Normal mode leaves the saved workspaces as they were.
     fn save_now(&mut self) {
         if self.agent_mode {
-            self.sync_state();
+            self.sync_state(false);
         }
-        if let Err(e) = state::save(&self.state) {
-            eprintln!("[purr] could not save state: {e}");
+        self.write_state();
+    }
+
+    /// Writes state.toml as it is, then deletes the scrollback files it no longer refers to.
+    fn write_state(&mut self) {
+        match state::save(&self.state) {
+            Ok(()) => crate::scrollback::prune(&state::history_keys(&self.state)),
+            Err(e) => eprintln!("[purr] could not save state: {e}"),
         }
         self.saver.clear();
+    }
+
+    /// The last save before purr exits: agent mode keeps each pane's scrollback for the next launch.
+    fn save_for_quit(&mut self) {
+        if !self.agent_mode || self.quit_saved {
+            return;
+        }
+        self.quit_saved = true;
+        self.sync_state(true);
+        store_histories(&mut self.state);
+        self.write_state();
     }
 
     fn set_agent_mode(&mut self, on: bool) {
@@ -225,7 +278,7 @@ impl App {
         }
         if on {
             // Workspaces saved by an earlier run that weren't restored become parked.
-            self.sync_state();
+            self.sync_state(false);
             self.saver.mark(Instant::now());
         }
         self.refresh_menu();

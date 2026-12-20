@@ -82,7 +82,7 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         if self.agent_mode {
-            self.save_now();
+            self.save_for_quit();
         }
         let _ = std::fs::remove_file(&self.socket);
         if self.relaunch {

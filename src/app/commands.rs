@@ -67,7 +67,7 @@ impl App {
 
     pub(super) fn palette_actions(&mut self) -> Vec<palette::Command> {
         let parked: Vec<(u64, String)> = if self.agent_mode {
-            self.sync_state();
+            self.sync_state(false);
             self.state.workspaces.iter().filter(|w| w.window.is_none()).map(|w| (w.id, w.name.clone())).collect()
         } else {
             Vec::new()
@@ -133,33 +133,43 @@ impl App {
                 self.settings_changed();
             }
             PaletteAction::Reopen(ws) => {
-                if !self.agent_mode {
+                if !self.agent_mode || !self.reopen(id, ws) {
                     return;
                 }
-                let Some(pos) = self.state.workspaces.iter().position(|w| w.id == ws) else { return };
-                let saved = self.state.workspaces.remove(pos);
-                if let Some(w) = self.windows.get_mut(&id)
-                    && !w.add_saved(&mut self.spawner, &saved)
-                {
-                    self.state.workspaces.push(saved);
-                }
             }
+            PaletteAction::ForgetScrollback => self.forget_scrollback(),
         }
         if self.agent_mode {
             self.saver.mark(Instant::now());
         }
     }
 
+    /// Reopens a parked workspace in window `id`; false when there was nothing to reopen.
+    fn reopen(&mut self, id: WindowId, ws: u64) -> bool {
+        let Some(pos) = self.state.workspaces.iter().position(|w| w.id == ws) else { return false };
+        let saved = self.state.workspaces.remove(pos);
+        if let Some(w) = self.windows.get_mut(&id)
+            && !w.add_saved(&mut self.spawner, &saved)
+        {
+            self.state.workspaces.push(saved);
+        }
+        true
+    }
+
+    fn forget_scrollback(&mut self) {
+        for pane in self.state.workspaces.iter_mut().flat_map(|w| &mut w.tabs).flat_map(|t| &mut t.panes) {
+            pane.scrollback = None;
+        }
+        crate::scrollback::forget_all();
+        self.save_now();
+    }
+
     pub(super) fn handle_request(&mut self, event_loop: &ActiveEventLoop, id: WindowId, request: AppRequest) {
         match request {
             AppRequest::NewOsWindow(cwd) => self.open_window(event_loop, cwd, None),
             AppRequest::CloseOsWindow => self.close_window(event_loop, id),
-            AppRequest::Quit => {
-                if self.agent_mode {
-                    self.save_now();
-                }
-                event_loop.exit();
-            }
+            // `exiting` saves, with the panes' scrollback.
+            AppRequest::Quit => event_loop.exit(),
             AppRequest::OpenPalette => {
                 let entries: Vec<_> = self.windows.values().flat_map(OsWindow::palette_entries).collect();
                 let actions = self.palette_actions();

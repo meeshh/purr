@@ -16,3 +16,14 @@ rather stay anonymous.
 ## Supported versions
 
 Only the latest release and the `main` branch get security fixes.
+
+## Data purr stores
+
+- `state.toml` (`~/Library/Application Support/purr/`, mode `0600`) holds your settings and, in agent mode, the
+  saved workspaces: folders, branches and agent session ids.
+- In agent mode, quitting also saves each pane's last 5,000 lines of output to `scrollback/` next to it (files `0600`,
+  folder `0700`). That text can contain secrets that were printed to the terminal. It is skipped for apps on the
+  alternate screen (editors, `less`, and so on). On the next launch it is replayed with only colours and text
+  styles kept, so it can't run anything, then deleted.
+- To delete it: close the workspace, run "Forget saved scrollback" from the command palette, or remove the
+  `scrollback/` folder.

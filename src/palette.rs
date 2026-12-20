@@ -57,6 +57,8 @@ pub enum PaletteAction {
     Sound(bool),
     Banner(bool),
     Reopen(u64),
+    /// Deletes the scrollback saved for the next launch.
+    ForgetScrollback,
     /// Something the window does itself, as if its shortcut had been pressed.
     Window(Action),
     /// Switches the palette to its `?` list of shortcuts.
@@ -133,6 +135,7 @@ pub fn actions(agent_mode: bool, settings: &State, parked: &[(u64, String)]) -> 
         for (id, name) in parked {
             out.push(Command::new(format!("Reopen workspace {name}"), Reopen(*id)));
         }
+        out.push(Command::new("Forget saved scrollback", ForgetScrollback));
     }
     out.push(Command::new("What's new in purr", WhatsNew));
     out.push(Command::new("Show keyboard shortcuts", ShowShortcuts));
@@ -330,6 +333,7 @@ mod tests {
         assert!(labels.contains(&"Make agent mode the default"));
         assert!(labels.contains(&"Mute sounds"));
         assert!(labels.contains(&"Reopen workspace api"));
+        assert!(labels.contains(&"Forget saved scrollback"));
         assert!(labels.contains(&"Show keyboard shortcuts"));
         assert!(labels.contains(&"What's new in purr"));
         let hit = rank_commands(&list, "reopen");

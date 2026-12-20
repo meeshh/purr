@@ -14,6 +14,7 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::tty;
+use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use winit::event_loop::EventLoopProxy;
 
 use crate::agents::Tracker;
@@ -37,6 +38,8 @@ pub struct Launch {
     pub cwd: Option<PathBuf>,
     pub env: HashMap<String, String>,
     pub program: Program,
+    /// Saved scrollback, sanitized, fed to the terminal before the shell starts.
+    pub history: Option<Vec<u8>>,
 }
 
 #[derive(Debug)]
@@ -128,11 +131,14 @@ pub struct Pane {
 impl Pane {
     /// Starts the user's shell (or `git commit`) for the pane that `listener` reports for.
     pub fn spawn(listener: EventProxy, size: WindowSize, launch: Launch) -> std::io::Result<Pane> {
-        let Launch { cwd, mut env, program } = launch;
+        let Launch { cwd, mut env, program, history } = launch;
         let id = listener.pane;
         let config = Config { scrolling_history: SCROLLBACK_LINES + MARK_SLACK, ..Config::default() };
         let grid = GridSize { cols: size.num_cols as usize, lines: size.num_lines as usize };
         let term = Arc::new(FairMutex::new(Term::new(config, &grid, listener.clone())));
+        if let Some(bytes) = history {
+            Processor::<StdSyncHandler>::new().advance(&mut *term.lock(), &bytes);
+        }
 
         // Finder starts apps in `/`, so a window with no pane to inherit from opens in the home folder.
         let cwd = cwd.or_else(|| std::env::var_os("HOME").map(PathBuf::from));
