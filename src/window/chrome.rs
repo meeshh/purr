@@ -21,6 +21,27 @@ struct PanelRow {
     current: bool,
     /// The workspace whose colour marks the row.
     workspace: Option<usize>,
+    /// The connector drawn left of a tab row, `None` for other rows.
+    branch: Option<Branch>,
+}
+
+/// A tab row's connector in the workspace tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Branch {
+    /// More tabs follow: the stem runs through the row.
+    Mid,
+    /// The last tab: the stem stops at the arm.
+    Last,
+}
+
+/// The connector of tab `t` among `len` tabs.
+fn tab_branch(t: usize, len: usize) -> Branch {
+    if t + 1 == len { Branch::Last } else { Branch::Mid }
+}
+
+/// A tab row's text: the number at column 2, under the workspace number's text; the connector is drawn, not typed.
+fn tab_text(n: usize, title: &str) -> String {
+    format!("  {n}: {title}")
 }
 
 /// A merged worktree's workspace says so, unless an agent in it waits for you.
@@ -135,23 +156,23 @@ impl OsWindow {
             }
         };
         let row = |hit: SidebarHit| -> Option<PanelRow> {
-            let (text, (note, note_color), current, workspace) = match hit {
+            let (text, (note, note_color), current, workspace, branch) = match hit {
                 SidebarHit::Workspace(i) => {
                     let ws = &self.workspaces[i];
                     let branch = ws.branch.as_ref().map_or(String::new(), |b| format!(" ({b})"));
                     let panes: Vec<&[PaneId]> = ws.tabs.iter().map(|t| t.panes.as_slice()).collect();
-                    (format!("{} {}{branch}", i + 1, ws.name), merged_note(ws.merged, note(&panes)), i == self.active_ws, i)
+                    (format!("{} {}{branch}", i + 1, ws.name), merged_note(ws.merged, note(&panes)), i == self.active_ws, i, None)
                 }
                 SidebarHit::Tab(t) => {
                     let ws = self.ws()?;
                     let tab = &ws.tabs[t];
                     let title = self.tab_title(tab);
-                    let corner = if t + 1 == ws.tabs.len() { "└" } else { "├" };
-                    (format!(" {corner} {}: {title}", t + 1), note(&[&tab.panes]), t == ws.active_tab, self.active_ws)
+                    let branch = Some(tab_branch(t, ws.tabs.len()));
+                    (tab_text(t + 1, title), note(&[&tab.panes]), t == ws.active_tab, self.active_ws, branch)
                 }
                 SidebarHit::Pane(_) => return None,
             };
-            Some(PanelRow { hit, text, note, note_color, current, workspace: Some(workspace) })
+            Some(PanelRow { hit, text, note, note_color, current, workspace: Some(workspace), branch })
         };
         self.workspace_rows().into_iter().filter_map(row).collect()
     }
@@ -184,6 +205,7 @@ impl OsWindow {
                     note_color,
                     current: Some(id) == active,
                     workspace: Some(wi),
+                    branch: None,
                 })
             })
             .collect()
@@ -244,6 +266,7 @@ impl OsWindow {
             let marker = Rect::new(at[0], at[1], (cw * 0.5).round(), self.glyphs.metrics.cell_h);
             p.back.push(Instance::rect(marker, rgba(self.workspace_marker_color(w), 1.0)));
         }
+        self.draw_branch(p, row, spot);
         let note_cols = row.note.chars().count();
         let text_cols = cols.saturating_sub(1);
         let max_cols = if note_cols > 0 { text_cols.saturating_sub(note_cols + 1) } else { text_cols };
@@ -255,8 +278,48 @@ impl OsWindow {
         }
     }
 
+    /// A tab row's tree connector: a stem under the workspace number's column and an arm to the tab number,
+    /// drawn as rects so neighbouring rows join without gaps.
+    fn draw_branch(&self, p: &mut Painter, row: &PanelRow, spot: &RowSpot) {
+        let Some(branch) = row.branch else { return };
+        let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
+        let hair = self.scale().round().max(1.0);
+        let text_x = spot.at[0] + cw;
+        let top = spot.at[1];
+        let stem_x = (text_x + cw * 0.5).round();
+        let mid = (top + ch * 0.5).round();
+        // Row tops are rounded from fractional multiples of `ch`; `ceil` closes the gaps between rows.
+        let height = match branch {
+            Branch::Mid => ch.ceil(),
+            Branch::Last => mid - top + hair,
+        };
+        let color = if spot.selected { theme::ACTIVE_TAB_FG } else { theme::dim(theme::FOREGROUND) };
+        p.back.push(Instance::rect(Rect::new(stem_x, top, hair, height), rgba(color, 1.0)));
+        let arm_w = (text_x + 1.5 * cw).round() - stem_x;
+        p.back.push(Instance::rect(Rect::new(stem_x, mid, arm_w, hair), rgba(color, 1.0)));
+    }
+
     /// Full strength for the active workspace, faint for the others.
     fn workspace_marker_color(&self, w: usize) -> Rgb {
         if w == self.active_ws { theme::workspace_color(w) } else { theme::workspace_color_faint(w) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_tab_ends_the_tree() {
+        let branches: Vec<Branch> = (0..3).map(|t| tab_branch(t, 3)).collect();
+        assert_eq!(branches, [Branch::Mid, Branch::Mid, Branch::Last]);
+        assert_eq!(tab_branch(0, 1), Branch::Last);
+    }
+
+    #[test]
+    fn tab_text_has_no_box_glyphs() {
+        let text = tab_text(2, "zsh");
+        assert_eq!(text, "  2: zsh");
+        assert!(!text.contains('├') && !text.contains('└'));
     }
 }
