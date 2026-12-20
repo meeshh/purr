@@ -7,6 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use winit::window::Window;
 
 use crate::glyphs::ATLAS_SIZE;
+use crate::gpu_images::{ImageQuad, ImageTextures, bind_layout, sampler};
 use crate::layout::Rect;
 
 pub const RECT: u32 = 0;
@@ -19,6 +20,16 @@ pub const LOGO: u32 = 5;
 pub const WORDMARK: u32 = 6;
 /// A rounded rectangle's outline: `uv` carries the corner radius and the line width, in pixels.
 pub const FRAME: u32 = 7;
+/// An inline image: `uv` is normalized, and the quad is drawn with its own texture bound.
+pub const IMAGE: u32 = 8;
+
+/// One frame to draw: `instances[..split]`, then the images, then `instances[split..]`.
+pub struct Frame<'a> {
+    pub clear: [f32; 4],
+    pub instances: &'a [Instance],
+    pub split: usize,
+    pub images: &'a [ImageQuad],
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -66,7 +77,8 @@ pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
-    bind_layout: wgpu::BindGroupLayout,
+    pub(crate) bind_layout: wgpu::BindGroupLayout,
+    pub(crate) sampler: wgpu::Sampler,
     format: wgpu::TextureFormat,
 }
 
@@ -99,7 +111,8 @@ impl Gpu {
         let format = caps.formats.iter().copied().find(|f| !f.has_srgb_suffix()).unwrap_or(caps.formats[0]);
 
         let (pipeline, bind_layout) = Self::pipeline(&device, format);
-        (Gpu { instance, adapter, device, queue, pipeline, bind_layout, format }, surface)
+        let sampler = sampler(&device);
+        (Gpu { instance, adapter, device, queue, pipeline, bind_layout, sampler, format }, surface)
     }
 
     /// The one pipeline: instanced quads whose shape the shader picks from `Instance::kind`, blended as
@@ -109,31 +122,7 @@ impl Gpu {
             label: Some("purr shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
-        let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("purr bind layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-            ],
-        });
+        let bind_layout = bind_layout(device);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("purr pipeline layout"),
             bind_group_layouts: &[Some(&bind_layout)],
@@ -187,6 +176,7 @@ pub struct Canvas {
     bind_group: wgpu::BindGroup,
     instances: wgpu::Buffer,
     capacity: usize,
+    textures: ImageTextures,
 }
 
 impl Canvas {
@@ -233,11 +223,12 @@ impl Canvas {
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&gpu.sampler) },
             ],
         });
         let capacity = 4096;
         let instances = Self::instance_buffer(gpu, capacity);
-        Canvas { surface, config, atlas, globals, bind_group, instances, capacity }
+        Canvas { surface, config, atlas, globals, bind_group, instances, capacity, textures: ImageTextures::default() }
     }
 
     fn instance_buffer(gpu: &Gpu, capacity: usize) -> wgpu::Buffer {
@@ -255,26 +246,22 @@ impl Canvas {
         self.surface.configure(&gpu.device, &self.config);
     }
 
-    /// Draws `instances` over `clear`. With `PURR_SNAPSHOT=file.bmp` set, also saves the frame there.
-    pub fn render(&mut self, gpu: &Gpu, clear: [f32; 4], instances: &[Instance]) {
+    /// Draws `frame.instances` over `frame.clear`, with the images between `0..split` and the rest.
+    /// With `PURR_SNAPSHOT=file.bmp` set, also saves the frame there.
+    pub fn render(&mut self, gpu: &Gpu, frame: Frame) {
         let snapshot = std::env::var_os("PURR_SNAPSHOT").map(std::path::PathBuf::from);
-        let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+        let surface = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&gpu.device, &self.config);
                 return;
             }
             _ => return,
         };
-        if instances.len() > self.capacity {
-            self.capacity = instances.len().next_power_of_two();
-            self.instances = Self::instance_buffer(gpu, self.capacity);
-        }
-        let globals = Globals { screen: [self.config.width as f32, self.config.height as f32], _pad: [0.0; 2] };
-        gpu.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
-        gpu.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
+        self.upload(gpu, &frame);
 
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let clear = frame.clear;
+        let view = surface.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         {
             let a = clear[3] as f64;
@@ -299,19 +286,54 @@ impl Canvas {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if !instances.is_empty() {
-                pass.set_pipeline(&gpu.pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_vertex_buffer(0, self.instances.slice(..));
-                pass.draw(0..6, 0..instances.len() as u32);
-            }
+            self.draw(gpu, &mut pass, &frame);
         }
-        let readback = snapshot.as_ref().map(|_| self.copy_out(gpu, &mut encoder, &frame.texture));
+        self.textures.finish_frame();
+        let readback = snapshot.as_ref().map(|_| self.copy_out(gpu, &mut encoder, &surface.texture));
         gpu.queue.submit([encoder.finish()]);
         if let (Some(path), Some(readback)) = (snapshot, readback) {
             self.save_bmp(gpu, &readback, &path);
         }
-        gpu.queue.present(frame);
+        gpu.queue.present(surface);
+    }
+
+    /// Writes the globals, the instances and then one instance per image quad (after them), and
+    /// uploads the images' textures.
+    fn upload(&mut self, gpu: &Gpu, frame: &Frame) {
+        let total = frame.instances.len() + frame.images.len();
+        if total > self.capacity {
+            self.capacity = total.next_power_of_two();
+            self.instances = Self::instance_buffer(gpu, self.capacity);
+        }
+        let globals = Globals { screen: [self.config.width as f32, self.config.height as f32], _pad: [0.0; 2] };
+        gpu.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
+        gpu.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(frame.instances));
+        self.textures.prepare(gpu, &self.globals, frame.images);
+        let quads: Vec<Instance> = frame.images.iter().map(ImageQuad::instance).collect();
+        let at = std::mem::size_of_val(frame.instances) as u64;
+        gpu.queue.write_buffer(&self.instances, at, bytemuck::cast_slice(&quads));
+    }
+
+    /// `0..split` with the atlas, each image with its own texture, then `split..` with the atlas.
+    fn draw(&self, gpu: &Gpu, pass: &mut wgpu::RenderPass, frame: &Frame) {
+        let n = frame.instances.len() as u32;
+        if n == 0 && frame.images.is_empty() {
+            return;
+        }
+        let split = (frame.split as u32).min(n);
+        pass.set_pipeline(&gpu.pipeline);
+        pass.set_vertex_buffer(0, self.instances.slice(..));
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.draw(0..6, 0..split);
+        for (i, quad) in frame.images.iter().enumerate() {
+            if let Some(group) = self.textures.bind_group(quad.image.serial) {
+                let at = n + i as u32;
+                pass.set_bind_group(0, group, &[]);
+                pass.draw(0..6, at..at + 1);
+            }
+        }
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.draw(0..6, split..n);
     }
 
     /// Debugging aid (`PURR_SNAPSHOT=file.bmp`): copies the frame out for saving.

@@ -12,10 +12,12 @@ use winit::event::{ElementState, MouseButton};
 use crate::bindings::Panel;
 use crate::config::{self, theme, theme::Rgb};
 use crate::glyphs::{FontStyle, Glyph};
-use crate::gpu::{Gpu, Instance};
+use crate::gpu::{Frame, Gpu, Instance};
+use crate::gpu_images::ImageQuad;
 use crate::layout::Rect;
 use crate::pane::{PaneId, Program};
 
+use super::images::{ImageView, push_quads};
 use super::prompts::{Margin, failed_rects};
 use super::{OsWindow, clip, rgba};
 
@@ -24,11 +26,14 @@ pub(super) struct Painter<'a> {
     pub gpu: &'a Gpu,
     pub back: Vec<Instance>,
     pub front: Vec<Instance>,
+    /// Inline images, drawn after `back[..split]` and before the rest.
+    pub images: Vec<ImageQuad>,
+    pub split: usize,
 }
 
 impl<'a> Painter<'a> {
     fn new(gpu: &'a Gpu) -> Self {
-        Self { gpu, back: Vec::with_capacity(4096), front: Vec::with_capacity(4096) }
+        Self { gpu, back: Vec::with_capacity(4096), front: Vec::with_capacity(4096), images: Vec::new(), split: 0 }
     }
 
     /// Puts everything drawn so far under whatever is drawn next.
@@ -91,6 +96,8 @@ impl OsWindow {
         self.draw_git(&mut p);
         self.draw_tab_bar(&mut p);
         self.draw_sidebar(&mut p);
+        // Images go over the cell backgrounds and under the text.
+        p.split = p.back.len();
         p.raise();
         self.draw_search_bar(&mut p);
         p.raise();
@@ -102,7 +109,8 @@ impl OsWindow {
         p.raise();
         self.draw_paste_confirm(&mut p);
         p.raise();
-        self.canvas.render(gpu, rgba(theme::BACKGROUND, clear_alpha), &p.back);
+        let frame = Frame { clear: rgba(theme::BACKGROUND, clear_alpha), instances: &p.back, split: p.split, images: &p.images };
+        self.canvas.render(gpu, frame);
         if std::mem::take(&mut self.glyphs.overflowed) {
             self.window.request_redraw();
         }
@@ -149,6 +157,7 @@ impl OsWindow {
         let Some(pane) = self.panes.get(&id) else { return };
         let term = pane.term.clone();
         let shared_marks = pane.marks.clone();
+        let images = pane.images.clone();
         let term = term.lock();
         let content = term.renderable_content();
         let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
@@ -186,6 +195,8 @@ impl OsWindow {
         for rect in failed_rects(&term, &marks, margin) {
             p.back.push(Instance::rect(rect, rgba(theme::FAILED_MARK, look.alpha)));
         }
+        let view = ImageView::new(look.area, [cw, ch], &term, &marks);
+        push_quads(&images, &view, &mut p.images);
         drop(marks);
 
         // The cursor, unless it's a focused block (drawn with its cell above).

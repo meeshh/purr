@@ -5,6 +5,7 @@ struct Globals {
 
 @group(0) @binding(0) var<uniform> globals: Globals;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
 
 struct Instance {
     @location(0) rect: vec4<f32>,
@@ -32,6 +33,7 @@ const TRIANGLE_LOWER_RIGHT: u32 = 4u;
 const LOGO: u32 = 5u;
 const WORDMARK: u32 = 6u;
 const FRAME: u32 = 7u;
+const IMAGE: u32 = 8u;
 // Both are drawn in one box of LOGO_BOX units: the mark in its left 100, the word after it.
 const LOGO_BOX: vec2<f32> = vec2<f32>(272.0, 110.0);
 
@@ -149,6 +151,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
             let a = clamp(0.5 - d, 0.0, 1.0) * clamp(0.5 + d + in.params.y, 0.0, 1.0) * in.color.a;
             return vec4<f32>(in.color.rgb * a, a);
+        }
+        case 8u: {
+            // An inline image: premultiplied texels, `uv` normalized.
+            return textureSampleLevel(atlas, samp, in.uv, 0.0) * in.color.a;
         }
         default: {
             return vec4<f32>(in.color.rgb * in.color.a, in.color.a);

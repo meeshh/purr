@@ -19,6 +19,7 @@ use winit::event_loop::EventLoopProxy;
 
 use crate::agents::Tracker;
 use crate::config::{MARK_SLACK, SCROLLBACK_LINES};
+use crate::graphics::SharedImages;
 use crate::marks::SharedMarks;
 use crate::tap::{Shared, SharedCwd, TapPty, TapReader};
 
@@ -123,6 +124,8 @@ pub struct Pane {
     pub program: Program,
     /// OSC 133 prompt marks. Lock order: `term`, then this.
     pub marks: SharedMarks,
+    /// Images shown with the kitty graphics protocol. Lock order: `term`, `marks`, then this.
+    pub images: SharedImages,
     /// The folder the shell last reported with OSC 7.
     reported_cwd: SharedCwd,
     size: WindowSize,
@@ -156,7 +159,8 @@ impl Pane {
         let master_fd = pty.file().as_raw_fd();
         let shell_pid = pty.child().id();
         let shared = Shared::default();
-        let (marks, reported_cwd) = (shared.marks.clone(), shared.cwd.clone());
+        let (marks, reported_cwd, images) = (shared.marks.clone(), shared.cwd.clone(), shared.images.clone());
+        images.lock().unwrap_or_else(PoisonError::into_inner).set_cell(u32::from(size.cell_width), u32::from(size.cell_height));
         let reader = TapReader::new(pty.file().try_clone()?, &listener, term.clone(), shared)?;
         let pty = TapPty { inner: pty, reader };
 
@@ -177,6 +181,7 @@ impl Pane {
             saw_output: false,
             program,
             marks,
+            images,
             reported_cwd,
             size,
         })
@@ -197,6 +202,7 @@ impl Pane {
         }
         let cols_changed = size.num_cols != self.size.num_cols;
         self.size = size;
+        self.images.lock().unwrap_or_else(PoisonError::into_inner).set_cell(u32::from(size.cell_width), u32::from(size.cell_height));
         let grid = GridSize { cols: size.num_cols as usize, lines: size.num_lines as usize };
         let mut term = self.term.lock();
         term.resize(grid);
