@@ -60,11 +60,8 @@ pub fn hook(rest: &[&str], last_arg: &str) {
 
 fn work(call: &Call, tx: &Sender<Msg>) {
     let parsed = match call.agent.as_str() {
-        "claude" => {
-            let mut input = String::new();
-            let _ = std::io::stdin().take(1 << 20).read_to_string(&mut input);
-            parse_claude_hook(&input)
-        }
+        "claude" => parse_claude_hook(&read_stdin()),
+        "gemini" => parse_gemini_hook(&read_stdin()),
         "codex" => parse_codex_hook(&call.last_arg),
         _ => None,
     };
@@ -83,6 +80,12 @@ fn work(call: &Call, tx: &Sender<Msg>) {
         None => {}
     }
     let _ = tx.send(Msg::Done);
+}
+
+fn read_stdin() -> String {
+    let mut input = String::new();
+    let _ = std::io::stdin().take(1 << 20).read_to_string(&mut input);
+    input
 }
 
 /// What Claude Code reads on stdout to skip its own prompt.
@@ -105,6 +108,19 @@ fn parse_claude_hook(input: &str) -> Option<Parsed> {
             let tool = v.get("tool_name").and_then(Value::as_str).unwrap_or("").to_string();
             return Some(Parsed::Permission { tool, detail: tool_detail(v.get("tool_input")) });
         }
+        _ => return None,
+    };
+    let session = v.get("session_id").and_then(Value::as_str).map(str::to_string);
+    Some(Parsed::Event(event, session))
+}
+
+fn parse_gemini_hook(input: &str) -> Option<Parsed> {
+    let v: Value = serde_json::from_str(input).ok()?;
+    let event = match v.get("hook_event_name")?.as_str()? {
+        "SessionStart" => HookEvent::Started,
+        "BeforeAgent" | "BeforeTool" => HookEvent::Working,
+        "Notification" => HookEvent::Waiting,
+        "AfterAgent" => HookEvent::Done,
         _ => return None,
     };
     let session = v.get("session_id").and_then(Value::as_str).map(str::to_string);
@@ -138,6 +154,24 @@ mod tests {
         };
         assert_eq!((e, s.as_deref()), (HookEvent::Done, Some("s1")));
         assert!(parse_claude_hook(r#"{"hook_event_name":"Other"}"#).is_none());
+    }
+
+    #[test]
+    fn gemini_hook_events() {
+        let cases = [
+            ("SessionStart", HookEvent::Started),
+            ("BeforeAgent", HookEvent::Working),
+            ("BeforeTool", HookEvent::Working),
+            ("Notification", HookEvent::Waiting),
+            ("AfterAgent", HookEvent::Done),
+        ];
+        for (name, want) in cases {
+            let input = format!(r#"{{"hook_event_name":"{name}","session_id":"g1"}}"#);
+            let Some(Parsed::Event(e, s)) = parse_gemini_hook(&input) else { panic!("{name}: not an event") };
+            assert_eq!((e, s.as_deref()), (want, Some("g1")), "{name}");
+        }
+        assert!(parse_gemini_hook(r#"{"hook_event_name":"AfterTool"}"#).is_none());
+        assert!(parse_gemini_hook("not json").is_none());
     }
 
     fn permission_of(input: &str) -> (String, String) {

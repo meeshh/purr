@@ -86,9 +86,9 @@ cd purr
 - the `purr` command at `~/.local/bin/purr` (add `~/.local/bin` to your `PATH` if it isn't there yet)
 
 Then it offers a few addons, each optional and each still its own tool afterwards: FiraCode Nerd Font (the font
-purr draws with), [zoxide](https://github.com/ajeetdsouza/zoxide) (set up for your shell if you say yes) and agent hooks for Claude Code and Codex.
+purr draws with), [zoxide](https://github.com/ajeetdsouza/zoxide) (set up for your shell if you say yes) and agent hooks for Claude Code, Codex and Gemini CLI.
 `./install.sh --yes` takes them all, `--no-addons` none, and `scripts/addons.sh` adds them later. With Homebrew or a
-download, `purr hooks install claude` (or `codex`) sets up the hooks, and `scripts/addons.sh` from a checkout offers
+download, `purr hooks install claude` (or `codex`, `gemini`) sets up the hooks, and `scripts/addons.sh` from a checkout offers
 the rest.
 
 Run `./install.sh` again to update after a `git pull`. `./install.sh --uninstall` removes the app and the command.
@@ -142,6 +142,7 @@ purr agent on              # agent mode, inside purr
 purr agent default on      # ...and every time purr starts
 purr ws new api ~/code/api # a workspace for a project
 purr hooks install claude  # exact agent states from Claude Code
+purr hooks install gemini  # exact agent states from Gemini CLI
 ```
 
 ## Contributing

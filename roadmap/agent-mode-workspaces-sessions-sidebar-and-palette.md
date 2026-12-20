@@ -44,7 +44,7 @@ I run several AI agents (Claude Code, Codex, Gemini…) across repos and lose tr
   - Closing a workspace or its last tab deletes it. Quitting does not.
   - Prefill the agent's resume command without running it: `--resume <id>` if a session id was captured, otherwise "continue latest".
 - [x] **Hooks:** `purr hooks install claude|codex|gemini` sets up those agents to report exact state and session id over the socket.
-  Shipped for Claude Code and Codex; Gemini CLI is left for a follow-up and still gets registry detection, generic signals and resume.
+  Shipped for Claude Code, Codex and Gemini CLI.
 - [x] **README:** document the new shortcuts, CLI, and the `cmd+k` change.
 
 ## Needs from you

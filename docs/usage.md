@@ -147,8 +147,8 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   fuzzy-matched on workspace, branch, agent, title and folder), then commands with their shortcut: go to a workspace
   or tab, new workspace or tab, splits, layouts, panels, font size, agent mode settings, reopening a workspace, forgetting saved scrollback, ….
   Start the query with `>` for commands only, or `?` (or "Show keyboard shortcuts") for every shortcut; enter runs it.
-- **Hooks.** `purr hooks install claude` and `purr hooks install codex` add purr's hook to `~/.claude/settings.json`
-  and `~/.codex/config.toml` (backups: `<file>.purr-bak-<time>`) for exact states and session ids. Gemini isn't supported yet.
+- **Hooks.** `purr hooks install claude`, `codex` and `gemini` add purr's hook to `~/.claude/settings.json`,
+  `~/.codex/config.toml` and `~/.gemini/settings.json` (backups: `<file>.purr-bak-<time>`) for exact states and session ids.
 - **Allow or deny from the banner.** With the Claude hooks installed, agent mode on and banners on, a Claude Code
   permission request in a pane you aren't looking at shows a banner with **Allow** and **Deny** buttons (the tool and
   its command, file or address below the agent's name). Allow or Deny answers Claude without opening purr. Looking at
@@ -282,7 +282,7 @@ purr prints your distro's package command instead.
 | `font` | installs FiraCode Nerd Font, the font purr draws with |
 | `zoxide` | installs zoxide and, if you say yes, adds its one `zoxide init` line to your login shell's startup file (fish, zsh or bash), under a `# added by purr installer` comment |
 | `shell-integration` | for zsh and bash, copies the OSC 133 snippet to `~/.config/purr` and adds a line to your startup file that sources it (fish 4 needs nothing) |
-| `hooks` | runs `purr hooks install` for Claude Code and Codex, if they're installed |
+| `hooks` | runs `purr hooks install` for Claude Code, Codex and Gemini CLI, if they're installed |
 
 Addons already set up are skipped: zoxide counts as set up when your startup file already has a `zoxide init` line,
 yours or purr's. A startup file that is a symlink (a dotfiles repo, home-manager) is never edited; purr prints the
