@@ -56,6 +56,8 @@ pub enum UserEvent {
     GitWake,
     /// The updater has news.
     Update(crate::update::Event),
+    /// A git worktree job (create, check, remove, merged scan) finished.
+    Worktree(crate::app::WorktreeDone),
 }
 
 /// Sends one pane's terminal events to the app's event loop.

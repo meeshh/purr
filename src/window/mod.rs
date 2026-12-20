@@ -19,11 +19,11 @@ mod sidebar;
 mod spawner;
 mod watermark;
 mod workspaces;
+mod worktrees;
 mod zoom;
 
 use attributes::window_attributes;
-pub use pane_info::PaneInfo;
-pub use spawner::Spawner;
+pub use {pane_info::PaneInfo, spawner::Spawner, workspaces::WorkspaceSpec};
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -90,6 +90,10 @@ pub struct Workspace {
     branch: Option<String>,
     /// The pane you were in when cmd+g took you to the git view, so cmd+g can bring you back.
     return_to: Option<PaneId>,
+    /// The git worktree this workspace owns, removed with it.
+    worktree: Option<crate::git::worktree::Worktree>,
+    /// Whether that worktree's branch has been merged (checked every few minutes).
+    merged: bool,
 }
 
 /// A row of the sidebar: a workspace, one of the active workspace's tabs, or a pane (session).
@@ -366,8 +370,6 @@ impl OsWindow {
             Err(e) => eprintln!("[purr] font: {e:?}"),
         }
     }
-
-    // ---- tabs and panes ---------------------------------------------
 }
 
 /// The system clipboard, which can fail to open in odd sessions.

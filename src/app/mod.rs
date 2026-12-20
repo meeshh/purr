@@ -4,9 +4,14 @@ mod commands;
 mod events;
 mod panes;
 mod update;
+mod worktrees;
+
+pub use worktrees::WorktreeDone;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
@@ -41,6 +46,10 @@ pub struct App {
     updater: crate::update::Updater,
     /// Whether to open the new purr once this one has exited (the user chose Restart).
     relaunch: bool,
+    /// When agent mode last looked for merged worktrees.
+    last_merged_check: Instant,
+    /// Whether such a look is still running.
+    merged_busy: Arc<AtomicBool>,
 }
 
 /// Decides whether this launch follows an update, and records the running version in the state file.
@@ -78,6 +87,9 @@ impl App {
             pending_notice,
             updater,
             relaunch: false,
+            // The first look comes at once, so restored worktrees show their state.
+            last_merged_check: Instant::now().checked_sub(worktrees::MERGED_INTERVAL).unwrap_or_else(Instant::now),
+            merged_busy: Arc::new(AtomicBool::new(false)),
         }
     }
 

@@ -7,6 +7,7 @@ pub mod patch;
 pub mod refs;
 pub mod status;
 pub mod todo;
+pub mod worktree;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

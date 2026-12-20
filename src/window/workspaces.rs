@@ -9,6 +9,24 @@ use crate::pane::{PaneId, Program};
 use crate::state::{SavedPane, SavedTab, SavedWorkspace};
 
 use super::{OsWindow, Spawner, Tab, Workspace, dir_name};
+use crate::git::worktree::Worktree;
+
+/// What a new workspace starts with.
+pub struct WorkspaceSpec {
+    /// The user's name for it; without one it is named after its project.
+    pub name: Option<String>,
+    pub root: PathBuf,
+    /// Typed into its first shell, not run.
+    pub prefill: Option<String>,
+    pub worktree: Option<Worktree>,
+}
+
+impl WorkspaceSpec {
+    /// A plain workspace in `root`.
+    pub fn plain(name: Option<String>, root: PathBuf) -> Self {
+        WorkspaceSpec { name, root, prefill: None, worktree: None }
+    }
+}
 
 impl OsWindow {
     /// The window with one shell, in `cwd` or the home folder.
@@ -68,6 +86,8 @@ impl OsWindow {
             active_tab,
             branch: None,
             return_to: None,
+            worktree: saved.worktree.clone(),
+            merged: false,
         });
         self.focus_workspace(self.workspaces.len() - 1);
         true
@@ -83,6 +103,7 @@ impl OsWindow {
                 named: Some(ws.named),
                 root: ws.root.clone(),
                 window: Some(self.slot),
+                worktree: ws.worktree.clone(),
                 active_tab: ws.active_tab,
                 tabs: ws
                     .tabs
@@ -115,34 +136,50 @@ impl OsWindow {
         let id = spawner.new_workspace_id();
         let named = name.is_some();
         let name = name.unwrap_or_else(|| agents::project_name(&root));
-        self.workspaces.push(Workspace { id, name, named, root, tabs: Vec::new(), active_tab: 0, branch: None, return_to: None });
+        let tabs = Vec::new();
+        let ws = Workspace { id, name, named, root, tabs, active_tab: 0, branch: None, return_to: None, worktree: None, merged: false };
+        self.workspaces.push(ws);
         self.active_ws = self.workspaces.len() - 1;
     }
 
     /// A new workspace with one shell in `root`, shown at once. Agent mode only.
     /// Without a `name` it is named after the project its active pane is in.
-    pub fn new_workspace(&mut self, spawner: &mut Spawner, name: Option<String>, root: PathBuf) -> bool {
+    pub fn new_workspace(&mut self, spawner: &mut Spawner, spec: WorkspaceSpec) -> bool {
         if !self.agent_mode {
             return false;
         }
         self.send_focus(false);
         let previous = self.active_ws;
-        self.push_workspace(spawner, name, root.clone());
-        self.new_tab(spawner, Some(root));
+        self.push_workspace(spawner, spec.name, spec.root.clone());
+        self.new_tab(spawner, Some(spec.root));
         if self.ws().is_some_and(|ws| ws.tabs.is_empty()) {
             // The shell wouldn't start: undo.
             self.workspaces.pop();
             self.active_ws = previous;
             return false;
         }
+        if let Some(pane) = self.active_pane_id().and_then(|id| self.panes.get_mut(&id)) {
+            pane.prefill = spec.prefill;
+        }
+        if let Some(ws) = self.workspaces.get_mut(self.active_ws) {
+            ws.worktree = spec.worktree;
+        }
         true
     }
 
     pub fn close_workspace(&mut self) {
-        if !self.agent_mode || self.active_ws >= self.workspaces.len() {
+        self.close_workspace_at(self.active_ws);
+    }
+
+    /// Closes the workspace at `i`, with its panes. Agent mode only.
+    pub(super) fn close_workspace_at(&mut self, i: usize) {
+        if !self.agent_mode || i >= self.workspaces.len() {
             return;
         }
-        let ws = self.workspaces.remove(self.active_ws);
+        let ws = self.workspaces.remove(i);
+        if i < self.active_ws {
+            self.active_ws -= 1;
+        }
         self.closed_workspaces.push(ws.id);
         for tab in ws.tabs {
             for id in tab.panes {

@@ -9,7 +9,7 @@ use crate::config::{self, theme};
 use crate::glyphs::FontStyle;
 use crate::gpu::Instance;
 use crate::layout::{Layout, Rect};
-use crate::palette::{self, Command, Entry, Mode, Palette, PaletteAction, Pick};
+use crate::palette::{self, Ask, Command, Entry, Mode, Palette, PaletteAction, Pick};
 use crate::pane::{Pane, PaneId};
 
 use super::draw::{Painter, RowSpot, Text, push_frame};
@@ -35,6 +35,12 @@ impl OsWindow {
         self.window.request_redraw();
     }
 
+    /// "Remove worktree", when the active workspace owns one.
+    fn remove_worktree_command(&self) -> Option<Command> {
+        let owns = self.agent_mode && self.active_worktree().is_some();
+        owns.then(|| Command::new("Remove worktree", PaletteAction::RemoveWorktree))
+    }
+
     /// What this window can do from the palette, each with its shortcut.
     fn window_commands(&self) -> Vec<Command> {
         use Action::*;
@@ -51,6 +57,7 @@ impl OsWindow {
                 out.push(Command::new(format!("Go to tab {}: {title}", i + 1), w(FocusTab(i))));
             }
         }
+        out.extend(self.remove_worktree_command());
         if self.active_pane().is_some_and(|p| p.agent.session_id.is_some()) {
             out.push(Command::new("Copy the agent's session id", w(CopySessionId)));
         }
@@ -96,6 +103,8 @@ impl OsWindow {
             Mode::All => palette::rank_all(&st.entries, &st.commands, q),
             Mode::Commands => palette::rank_commands(&st.commands, q).into_iter().map(Pick::Command).collect(),
             Mode::Shortcuts => palette::rank_commands(&st.shortcuts, q).into_iter().map(Pick::Command).collect(),
+            Mode::Input => Vec::new(),
+            Mode::Confirm => (0..st.commands.len()).map(Pick::Command).collect(),
         }
     }
 
@@ -103,17 +112,19 @@ impl OsWindow {
         let mods = self.modifiers;
         let len = self.palette_picks().len();
         let st = self.palette.as_mut()?;
+        // A question's choices are picked, not searched for.
+        let typing = st.p.mode() != Mode::Confirm;
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => self.palette = None,
             Key::Named(NamedKey::Enter) => return self.palette_choose(),
             Key::Named(NamedKey::ArrowUp) => st.p.move_selection(-1, len),
             Key::Named(NamedKey::ArrowDown) => st.p.move_selection(1, len),
-            Key::Named(NamedKey::Backspace) => st.p.backspace(),
+            Key::Named(NamedKey::Backspace) if typing => st.p.backspace(),
             _ => {
                 if mods.super_key() || mods.control_key() {
                     return None;
                 }
-                if let Some(text) = event.text.as_ref().filter(|t| !t.chars().any(char::is_control)) {
+                if let Some(text) = event.text.as_ref().filter(|t| typing && !t.chars().any(char::is_control)) {
                     st.p.insert(text);
                 }
             }
@@ -125,8 +136,16 @@ impl OsWindow {
     fn palette_choose(&mut self) -> Option<AppRequest> {
         let picks = self.palette_picks();
         let st = self.palette.as_mut()?;
-        let pick = *picks.get(st.p.selected)?;
         self.window.request_redraw();
+        if st.p.mode() == Mode::Input {
+            let branch = st.p.query.trim().to_string();
+            if branch.is_empty() {
+                return None;
+            }
+            self.palette = None;
+            return Some(AppRequest::Palette(PaletteAction::AgentWorkspace(branch)));
+        }
+        let pick = *picks.get(st.p.selected)?;
         let action = match (st.p.mode(), pick) {
             (_, Pick::Pane(i)) => {
                 let pane = st.entries[i].pane;
@@ -137,17 +156,17 @@ impl OsWindow {
             (_, Pick::Command(i)) => st.commands[i].action.clone(),
         };
         if action == PaletteAction::ShowShortcuts {
-            st.p = Palette { query: "?".to_string(), selected: 0 };
+            st.p = Palette { query: "?".to_string(), ..Palette::default() };
             return None;
         }
         self.palette = None;
-        Some(AppRequest::Palette(action))
+        (action != PaletteAction::Dismiss).then_some(AppRequest::Palette(action))
     }
 
     /// Types `query` into the open palette, e.g. `?` for the shortcut list.
     pub fn set_palette_query(&mut self, query: &str) {
         if let Some(st) = self.palette.as_mut() {
-            st.p = Palette { query: query.to_string(), selected: 0 };
+            st.p = Palette { query: query.to_string(), ..Palette::default() };
             self.window.request_redraw();
         }
     }
@@ -186,6 +205,7 @@ struct PaletteBox {
     area: Rect,
     /// Columns inside the border.
     inner: usize,
+    mode: Mode,
 }
 
 impl OsWindow {
@@ -193,15 +213,27 @@ impl OsWindow {
     /// Panes show a waiting dot and their folder; commands show their shortcut on the right.
     pub(super) fn draw_palette(&mut self, p: &mut Painter) {
         let Some((query, selected, rows)) = self.palette_rows() else { return };
+        let mode = self.palette.as_ref().map_or(Mode::All, |st| st.p.mode());
         let size = self.window.inner_size();
         let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
         let cols = config::PALETTE_WIDTH_COLS.min(((size.width as f32 / cw) as usize).saturating_sub(2)).max(8);
         let (w, h) = (cols as f32 * cw, (config::PALETTE_ROWS as f32 + 2.5) * ch);
         let area = Rect::new(((size.width as f32 - w) / 2.0).round(), (size.height as f32 * 0.15).round(), w, h);
-        let b = PaletteBox { area, inner: cols - 2 };
+        let b = PaletteBox { area, inner: cols - 2, mode };
         p.back.push(Instance::rect(area, rgba(config::PALETTE_BG, 1.0)));
         push_frame(&mut p.back, area, 1.0, rgba(config::PALETTE_BORDER, 1.0));
         self.draw_query(p, &b, &query);
+        if mode == Mode::Input {
+            let hint = "Branch for a new agent workspace in a git worktree · enter creates · esc cancels";
+            let text = Text {
+                at: [area.x + cw * 1.5, area.y + ch * 2.0],
+                text: hint,
+                color: theme::dim(theme::FOREGROUND),
+                style: FontStyle::Regular,
+                max_cols: b.inner.saturating_sub(1),
+            };
+            self.draw_text(p, &text);
+        }
 
         let first = selected.saturating_sub(config::PALETTE_ROWS - 1);
         for (n, (i, row)) in rows.into_iter().enumerate().skip(first).take(config::PALETTE_ROWS).enumerate() {
@@ -219,9 +251,20 @@ impl OsWindow {
         let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
         let (x, y) = (b.area.x, b.area.y + ch * 0.5);
         let used = clip(query, b.inner.saturating_sub(1)).chars().count();
-        p.back.push(Instance::rect(Rect::new(x + cw + used as f32 * cw, y, 2.0, ch), rgba(theme::CURSOR, 1.0)));
+        let asking = b.mode == Mode::Confirm;
+        if !asking {
+            p.back.push(Instance::rect(Rect::new(x + cw + used as f32 * cw, y, 2.0, ch), rgba(theme::CURSOR, 1.0)));
+        }
         p.back.push(Instance::rect(Rect::new(x + cw * 0.5, y + ch * 1.25, b.area.w - cw, 1.0), rgba(config::PALETTE_BORDER, 0.8)));
-        let text = if query.is_empty() {
+        let text = if asking {
+            Text {
+                at: [x + cw, y],
+                text: query,
+                color: theme::dim(theme::FOREGROUND),
+                style: FontStyle::Regular,
+                max_cols: b.inner.saturating_sub(1),
+            }
+        } else if query.is_empty() {
             let hint = "Search sessions and commands    > commands    ? shortcuts";
             Text {
                 at: [x + cw * 1.5, y],
@@ -277,6 +320,11 @@ impl OsWindow {
                 PaletteRow { marker: "›", label: c.label.clone(), detail: String::new(), keys: c.keys.clone() }
             }
         });
-        Some((st.p.query.clone(), st.p.selected, rows.collect()))
+        // A question shows its message on the query line.
+        let query = match &st.p.ask {
+            Some(Ask::Confirm(message)) => message.clone(),
+            _ => st.p.query.clone(),
+        };
+        Some((query, st.p.selected, rows.collect()))
     }
 }

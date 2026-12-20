@@ -62,6 +62,8 @@ pub struct SavedWorkspace {
     pub window: Option<u32>,
     pub active_tab: usize,
     pub tabs: Vec<SavedTab>,
+    /// The git worktree this workspace owns, removed with it.
+    pub worktree: Option<crate::git::worktree::Worktree>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -181,6 +183,12 @@ mod tests {
                     },
                     SavedTab::default(),
                 ],
+                worktree: Some(crate::git::worktree::Worktree {
+                    path: "/tmp/worktrees/api/x".into(),
+                    branch: "feat/x".into(),
+                    repo: "/tmp/api".into(),
+                    base: "abc123".into(),
+                }),
             }],
         };
         assert_eq!(from_toml(&to_toml(&s)).unwrap(), s);

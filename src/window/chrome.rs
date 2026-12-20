@@ -23,6 +23,11 @@ struct PanelRow {
     workspace: Option<usize>,
 }
 
+/// A merged worktree's workspace says so, unless an agent in it waits for you.
+fn merged_note(merged: bool, note: (&'static str, Rgb)) -> (&'static str, Rgb) {
+    if merged && note.1 != config::AGENT_WAITING { ("merged", config::AGENT_DONE) } else { note }
+}
+
 impl OsWindow {
     /// kitty's `tab_bar_style powerline` with `tab_powerline_style slanted`, at the bottom.
     pub(super) fn draw_tab_bar(&mut self, p: &mut Painter) {
@@ -135,7 +140,7 @@ impl OsWindow {
                     let ws = &self.workspaces[i];
                     let branch = ws.branch.as_ref().map_or(String::new(), |b| format!(" ({b})"));
                     let panes: Vec<&[PaneId]> = ws.tabs.iter().map(|t| t.panes.as_slice()).collect();
-                    (format!("{} {}{branch}", i + 1, ws.name), note(&panes), i == self.active_ws, i)
+                    (format!("{} {}{branch}", i + 1, ws.name), merged_note(ws.merged, note(&panes)), i == self.active_ws, i)
                 }
                 SidebarHit::Tab(t) => {
                     let ws = self.ws()?;

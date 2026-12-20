@@ -22,6 +22,15 @@ pub enum Command {
         dir: PathBuf,
         from_pane: Option<u64>,
     },
+    /// A workspace on a git worktree that `purr ws agent` already created, with `agent` typed (not run) in it.
+    AgentWorkspace {
+        branch: String,
+        dir: PathBuf,
+        repo: PathBuf,
+        base: String,
+        agent: String,
+        from_pane: Option<u64>,
+    },
     Sound(bool),
     Banner(bool),
     Hook {
@@ -163,6 +172,11 @@ pub fn format(cmd: &Command) -> String {
             let pane = from_pane.map(|p| p.to_string()).unwrap_or_default();
             format!("ws-new\t{}\t{}\t{}", clean(name), clean(&dir.to_string_lossy()), pane)
         }
+        Command::AgentWorkspace { branch, dir, repo, base, agent, from_pane } => {
+            let pane = from_pane.map(|p| p.to_string()).unwrap_or_default();
+            let (dir, repo) = (dir.to_string_lossy(), repo.to_string_lossy());
+            format!("ws-agent\t{}\t{}\t{}\t{}\t{}\t{pane}", clean(branch), clean(&dir), clean(&repo), clean(base), clean(agent))
+        }
         Command::Sound(on) => format!("sound\t{}", flag(*on)),
         Command::Banner(on) => format!("banner\t{}", flag(*on)),
         Command::Hook { pane, agent, event, session } => {
@@ -170,6 +184,20 @@ pub fn format(cmd: &Command) -> String {
         }
         _ => unreachable!("pane commands are formatted by format_pane"),
     }
+}
+
+fn parse_agent_workspace<'a>(mut f: impl Iterator<Item = &'a str>) -> Result<Command, String> {
+    let mut required = |what: &str| f.next().filter(|s| !s.is_empty()).map(str::to_string).ok_or_else(|| format!("missing {what}"));
+    let branch = required("branch")?;
+    let dir = PathBuf::from(required("directory")?);
+    let repo = PathBuf::from(required("repository")?);
+    let base = required("base")?;
+    let agent = required("agent")?;
+    let from_pane = match f.next().filter(|p| !p.is_empty()) {
+        Some(p) => Some(p.parse().map_err(|_| "bad pane id".to_string())?),
+        None => None,
+    };
+    Ok(Command::AgentWorkspace { branch, dir, repo, base, agent, from_pane })
 }
 
 pub fn parse(line: &str) -> Result<Command, String> {
@@ -193,6 +221,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
             };
             Ok(Command::NewWorkspace { name, dir, from_pane })
         }
+        "ws-agent" => parse_agent_workspace(f),
         "hook" => {
             let pane = f.next().and_then(|p| p.parse().ok()).ok_or("bad pane id")?;
             let agent = f.next().filter(|a| !a.is_empty()).ok_or("missing agent")?.to_string();
@@ -327,6 +356,22 @@ mod tests {
             Command::Banner(true),
             Command::NewWorkspace { name: "api".into(), dir: "/tmp/x y".into(), from_pane: Some(4) },
             Command::NewWorkspace { name: "api".into(), dir: "/tmp".into(), from_pane: None },
+            Command::AgentWorkspace {
+                branch: "feat/search".into(),
+                dir: "/tmp/worktrees/x y/search".into(),
+                repo: "/tmp/x y".into(),
+                base: "abc123".into(),
+                agent: "claude".into(),
+                from_pane: Some(2),
+            },
+            Command::AgentWorkspace {
+                branch: "fix".into(),
+                dir: "/w/fix".into(),
+                repo: "/r".into(),
+                base: "def".into(),
+                agent: "codex".into(),
+                from_pane: None,
+            },
             Command::Hook { pane: 3, agent: "claude".into(), event: HookEvent::Waiting, session: Some("abc".into()) },
             Command::Hook { pane: 3, agent: "codex".into(), event: HookEvent::Done, session: None },
             Command::PaneList,
@@ -355,6 +400,8 @@ mod tests {
         assert!(parse("pane-read\tx").is_err());
         assert!(parse("pane-send\t1\tmaybe\thi").is_err());
         assert!(parse("nope").is_err());
+        assert!(parse("ws-agent\tb\t/d\t/r\tsha\tclaude\tx").is_err());
+        assert!(parse("ws-agent\tb\t/d\t/r\t\tclaude\t").is_err());
         assert!(parse("agent\tmaybe").is_err());
         assert!(parse("hook\tx\tclaude\tdone").is_err());
     }

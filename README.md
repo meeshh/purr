@@ -37,6 +37,7 @@ purr puts all of that into one native macOS and Linux app that works straight aw
 - **kitty-style windows, tabs and layouts:** `horizontal`, `fat`, `grid` and `stack`.
 - **Agent mode.** Named workspaces with their own tabs, lazygit-style sidebar panels showing which coding agents
   are working, waiting or done, alerts when one needs you, and a palette (`cmd+k`) for every session and command.
+  Each agent can get its own git worktree and branch (`purr ws agent <branch>`), removed with its workspace.
 - **A git view of its own.** `cmd+g` opens lazygit-style sections (files, branches, commits, stash and a diff) drawn
   like the rest of purr, with hairlines between them. Stage hunks or single lines, commit, push and pull, and reword,
   squash, fix up, drop or move commits, all from the keyboard.
