@@ -1,6 +1,8 @@
 //! The window's chrome: the powerline tab bar at the bottom and agent mode's two sidebar panels.
 
-use crate::agents::AgentState;
+use std::time::Instant;
+
+use crate::agents::{self, AgentState};
 use crate::bindings::Panel;
 use crate::config::{self, theme, theme::Rgb};
 use crate::glyphs::FontStyle;
@@ -17,7 +19,7 @@ use super::{OsWindow, rgba};
 struct PanelRow {
     hit: SidebarHit,
     text: String,
-    note: &'static str,
+    note: String,
     note_color: Rgb,
     current: bool,
     /// The workspace whose colour marks the row.
@@ -173,7 +175,7 @@ impl OsWindow {
                 }
                 SidebarHit::Pane(_) | SidebarHit::Review(_) => return None,
             };
-            Some(PanelRow { hit, text, note, note_color, current, workspace: Some(workspace), branch })
+            Some(PanelRow { hit, text, note: note.to_string(), note_color, current, workspace: Some(workspace), branch })
         };
         self.workspace_rows().into_iter().filter_map(row).collect()
     }
@@ -181,6 +183,7 @@ impl OsWindow {
     fn session_panel_rows(&self) -> Vec<PanelRow> {
         let active = self.active_pane_id();
         let panes = self.session_panes();
+        let now = Instant::now();
         // Once other workspaces' agents are listed, say which workspace each row is in.
         let several = panes.iter().any(|(wi, _, _)| *wi != self.active_ws);
         panes
@@ -192,12 +195,18 @@ impl OsWindow {
                     Some(k) => k.label.to_string(),
                     None => p.title.clone(),
                 };
-                let (note, note_color) = match p.agent.state {
+                let (word, note_color) = match p.agent.state {
                     AgentState::Shell => ("shell", theme::dim(theme::FOREGROUND)),
                     AgentState::Working => ("working", config::AGENT_WORKING),
                     AgentState::Waiting => ("waiting", config::AGENT_WAITING),
-                    AgentState::Done if p.agent.unseen => ("done ●", config::AGENT_DONE),
                     AgentState::Done => ("done", config::AGENT_DONE),
+                };
+                let note = if p.agent.state == AgentState::Shell {
+                    word.to_string()
+                } else {
+                    let age = agents::compact_duration(now.saturating_duration_since(p.agent.since));
+                    let mark = if p.agent.unseen { " ●" } else { "" };
+                    format!("{word} {age}{mark}")
                 };
                 Some(PanelRow {
                     hit: SidebarHit::Pane(id),
@@ -229,15 +238,18 @@ impl OsWindow {
 
         let inset = bw + pad.max((cw * 0.75).round());
         let x = r.x + inset;
+        let cols = ((r.w - 2.0 * inset) / cw).floor().max(4.0) as usize;
         let title_y = (r.y + bw + pad * 0.5).round();
         let title_color = if focused { theme::ACTIVE_BORDER } else { theme::dim(theme::FOREGROUND) };
         let max_cols = title.chars().count();
         self.draw_text(p, &Text { at: [x, title_y], text: title, color: title_color, style: FontStyle::Bold, max_cols });
+        if panel == Panel::Sessions {
+            self.draw_sessions_summary(p, [x, title_y], (cols, max_cols));
+        }
         // A hairline under the title, then the rows.
         let rule = Rect::new(x, title_y + ch + (ch * 0.2).round(), r.w - 2.0 * inset, 1.0);
         p.back.push(Instance::rect(rule, rgba(theme::INACTIVE_BORDER, 0.6)));
         let y0 = title_y + ch + (ch * 0.45).round();
-        let cols = ((r.w - 2.0 * inset) / cw).floor().max(4.0) as usize;
         let fit = (((r.y + r.h - bw - pad * 0.5 - y0) / ch).floor().max(1.0)) as usize;
         let first = if focused { cursor.saturating_sub(fit - 1) } else { 0 };
         for (n, row) in rows.into_iter().enumerate().skip(first).take(fit) {
@@ -255,6 +267,26 @@ impl OsWindow {
             }
             self.sidebar_hits.push((Rect::new(r.x, y, r.w, ch), row.hit));
         }
+    }
+
+    /// "2 waiting · 3 working" over the listed sessions.
+    fn sessions_summary(&self) -> String {
+        let states = self.session_panes().into_iter().filter_map(|(_, _, id)| self.panes.get(&id).map(|p| p.agent.state));
+        agents::summary(states)
+    }
+
+    /// The sessions summary against the right edge of the title line, when it fits beside the title.
+    /// `at` is the title's origin, `widths` the panel's columns and the title's.
+    fn draw_sessions_summary(&mut self, p: &mut Painter, at: [f32; 2], widths: (usize, usize)) {
+        let (cols, title_cols) = widths;
+        let text = self.sessions_summary();
+        let n = text.chars().count();
+        if n == 0 || title_cols + 2 + n > cols {
+            return;
+        }
+        let at = [at[0] + (cols - n) as f32 * self.glyphs.metrics.cell_w, at[1]];
+        let color = theme::dim(theme::FOREGROUND);
+        self.draw_text(p, &Text { at, text: &text, color, style: FontStyle::Regular, max_cols: n });
     }
 
     /// Where a session row's note is, when clicking it reviews the session's changes.
@@ -289,7 +321,7 @@ impl OsWindow {
         if note_cols > 0 {
             let color = if selected { theme::ACTIVE_TAB_FG } else { row.note_color };
             let at = [at[0] + (cols - note_cols) as f32 * cw, at[1]];
-            self.draw_text(p, &Text { at, text: row.note, color, style: FontStyle::Regular, max_cols: note_cols });
+            self.draw_text(p, &Text { at, text: &row.note, color, style: FontStyle::Regular, max_cols: note_cols });
         }
     }
 

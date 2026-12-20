@@ -172,6 +172,7 @@ pub struct OsWindow {
     focused: bool,
     proc_cache: HashMap<libc::pid_t, Option<(String, Vec<String>)>>,
     last_branch: Instant,
+    last_clock: Instant,
     /// Where the git tab drew its cells last frame, for mouse hits.
     git_text: Option<Rect>,
     watermark: watermark::WatermarkUi,
@@ -235,6 +236,7 @@ impl OsWindow {
             focused: true,
             proc_cache: HashMap::new(),
             last_branch: Instant::now(),
+            last_clock: Instant::now(),
             git_text: None,
             watermark: watermark::WatermarkUi::default(),
         }
