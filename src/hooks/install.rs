@@ -15,7 +15,7 @@ pub fn install(which: &str) -> Result<String, String> {
     match which {
         "claude" => install_claude(&home.join(".claude/settings.json"), &exe),
         "codex" => install_codex(&home.join(".codex/config.toml"), &exe),
-        "gemini" => Err("gemini hooks are not supported yet".to_string()),
+        "gemini" => install_gemini(&home.join(".gemini/settings.json"), &exe),
         _ => Err("usage: purr hooks install claude|codex|gemini".to_string()),
     }
 }
@@ -36,20 +36,30 @@ fn write_file(path: &Path, text: &str) -> Result<(), String> {
 }
 
 fn install_claude(path: &Path, exe: &str) -> Result<String, String> {
+    install_json(path, "claude", |settings| merge_claude_hooks(settings, exe))
+}
+
+fn install_gemini(path: &Path, exe: &str) -> Result<String, String> {
+    install_json(path, "gemini", |settings| merge_gemini_hooks(settings, exe))
+}
+
+/// Reads the JSON settings at `path`, runs `merge` over them and writes the result back (after a backup),
+/// unless nothing changed.
+fn install_json(path: &Path, label: &str, merge: impl Fn(Value) -> Value) -> Result<String, String> {
     let current = match std::fs::read_to_string(path) {
         Ok(text) if !text.trim().is_empty() => {
             serde_json::from_str(&text).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?
         }
         _ => json!({}),
     };
-    let merged = merge_claude_hooks(current.clone(), exe);
+    let merged = merge(current.clone());
     if merged == current && path.exists() {
-        return Ok(format!("claude hooks already installed in {}", path.display()));
+        return Ok(format!("{label} hooks already installed in {}", path.display()));
     }
     backup(path)?;
     let text = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
     write_file(path, &format!("{text}\n"))?;
-    Ok(format!("installed claude hooks in {}", path.display()))
+    Ok(format!("installed {label} hooks in {}", path.display()))
 }
 
 /// The events purr hooks, each with the hook timeout in seconds where it needs one. The permission request
@@ -68,17 +78,30 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// The hook command for Claude Code, with the binary's path quoted. The Flatpak's `flatpak run <id>`
-/// is a command with arguments, not a path, and is left as it is.
-fn claude_hook_command(exe: &str) -> String {
-    if exe == crate::flatpak::HOOK_COMMAND { format!("{exe} hook claude") } else { format!("{} hook claude", shell_quote(exe)) }
+/// The hook command for an agent that runs it through a shell, with the binary's path quoted. The Flatpak's
+/// `flatpak run <id>` is a command with arguments, not a path, and is left as it is.
+fn hook_command(exe: &str, agent: &str) -> String {
+    if exe == crate::flatpak::HOOK_COMMAND { format!("{exe} hook {agent}") } else { format!("{} hook {agent}", shell_quote(exe)) }
 }
 
-/// Adds purr's hook to each event, keeping whatever is already there. Idempotent.
-/// An entry from an older purr, with the path unquoted, is updated in place.
-pub fn merge_claude_hooks(mut settings: Value, exe: &str) -> Value {
-    let command = claude_hook_command(exe);
-    let legacy = format!("{exe} hook claude");
+/// The events purr hooks in Gemini CLI. Its hook timeouts are in milliseconds, so none is set.
+const GEMINI_EVENTS: &[(&str, Option<u64>)] =
+    &[("SessionStart", None), ("BeforeAgent", None), ("BeforeTool", None), ("Notification", None), ("AfterAgent", None)];
+
+/// [`merge_hooks`] for Claude Code. An entry from an older purr, with the path unquoted, is updated in place.
+pub fn merge_claude_hooks(settings: Value, exe: &str) -> Value {
+    merge_hooks(settings, CLAUDE_EVENTS, &hook_command(exe, "claude"), &format!("{exe} hook claude"))
+}
+
+/// [`merge_hooks`] for Gemini CLI.
+pub fn merge_gemini_hooks(settings: Value, exe: &str) -> Value {
+    let command = hook_command(exe, "gemini");
+    merge_hooks(settings, GEMINI_EVENTS, &command, &command)
+}
+
+/// Adds purr's `command` to each event, keeping whatever is already there. Idempotent.
+/// An entry that runs `legacy` is rewritten to `command`.
+pub fn merge_hooks(mut settings: Value, events: &[(&str, Option<u64>)], command: &str, legacy: &str) -> Value {
     if !settings.is_object() {
         settings = json!({});
     }
@@ -88,12 +111,12 @@ pub fn merge_claude_hooks(mut settings: Value, exe: &str) -> Value {
         *hooks = json!({});
     }
     let hooks = hooks.as_object_mut().expect("object");
-    for (event, timeout) in CLAUDE_EVENTS {
+    for (event, timeout) in events {
         let list = hooks.entry(*event).or_insert_with(|| json!([]));
         if !list.is_array() {
             *list = json!([]);
         }
-        merge_event(list.as_array_mut().expect("array"), (&command, &legacy), *timeout);
+        merge_event(list.as_array_mut().expect("array"), (command, legacy), *timeout);
     }
     settings
 }
@@ -197,14 +220,15 @@ mod tests {
 
     #[test]
     fn hook_path_is_shell_quoted() {
-        assert_eq!(claude_hook_command("/Users/J Smith/bin/purr"), "'/Users/J Smith/bin/purr' hook claude");
-        assert_eq!(claude_hook_command("/a/it's;x/purr"), r"'/a/it'\''s;x/purr' hook claude");
+        assert_eq!(hook_command("/Users/J Smith/bin/purr", "claude"), "'/Users/J Smith/bin/purr' hook claude");
+        assert_eq!(hook_command("/a/it's;x/purr", "claude"), r"'/a/it'\''s;x/purr' hook claude");
     }
 
     #[test]
     fn flatpak_hook_command_is_not_quoted_as_one_program() {
         let run = crate::flatpak::HOOK_COMMAND;
-        assert_eq!(claude_hook_command(run), "flatpak run io.github.meeshh.purr hook claude");
+        assert_eq!(hook_command(run, "claude"), "flatpak run io.github.meeshh.purr hook claude");
+        assert_eq!(hook_command(run, "gemini"), "flatpak run io.github.meeshh.purr hook gemini");
         let t: toml::Table = codex_notify_line(run).parse().unwrap();
         let argv: Vec<&str> = t["notify"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
         assert_eq!(argv, ["flatpak", "run", "io.github.meeshh.purr", "hook", "codex"]);
@@ -217,6 +241,37 @@ mod tests {
         let stop = merged["hooks"]["Stop"].as_array().unwrap();
         assert_eq!(stop.len(), 1);
         assert_eq!(stop[0]["hooks"][0]["command"], "'/x/purr' hook claude");
+    }
+
+    #[test]
+    fn gemini_merge_keeps_existing_and_is_idempotent() {
+        let existing = json!({
+            "theme": "dark",
+            "hooks": { "AfterAgent": [{ "matcher": "", "hooks": [{ "type": "command", "command": "say done" }] }] }
+        });
+        let once = merge_gemini_hooks(existing, "/x/purr");
+        assert_eq!(merge_gemini_hooks(once.clone(), "/x/purr"), once);
+        assert_eq!(once["theme"], "dark");
+        let list = once["hooks"]["AfterAgent"].as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0]["hooks"][0]["command"], "say done");
+        assert_eq!(list[1]["hooks"][0]["command"], "'/x/purr' hook gemini");
+        assert!(list[1]["hooks"][0].get("timeout").is_none());
+        for (e, _) in GEMINI_EVENTS {
+            assert!(once["hooks"][*e].is_array(), "{e}");
+        }
+    }
+
+    #[test]
+    fn install_gemini_writes_once() {
+        let dir = std::env::temp_dir().join(format!("purr-gemini-hooks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join(".gemini/settings.json");
+        assert!(install_gemini(&path, "/x/purr").unwrap().starts_with("installed gemini hooks in"));
+        let first = std::fs::read_to_string(&path).unwrap();
+        assert!(install_gemini(&path, "/x/purr").unwrap().starts_with("gemini hooks already installed in"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), first);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
