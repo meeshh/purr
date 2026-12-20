@@ -1,6 +1,5 @@
 //! The question before a paste whose line breaks would each run a command, drawn in the window.
 
-use alacritty_terminal::grid::Scroll;
 use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
@@ -89,11 +88,10 @@ impl OsWindow {
         let Some(yes) = answer(&event.logical_key) else { return };
         if let Some(confirm) = self.paste_confirm.take()
             && yes
-            && let Some(pane) = self.panes.get(&confirm.pane)
         {
-            let mode = *pane.term.lock().mode();
-            pane.write(input::paste_bytes(&confirm.text, mode));
-            pane.term.lock().scroll_display(Scroll::Bottom);
+            // To every pane that was going to get it, unless focus moved since the question.
+            let targets = if self.active_pane_id() == Some(confirm.pane) { self.input_targets() } else { vec![confirm.pane] };
+            self.type_into(&targets, |m| Some(input::paste_bytes(&confirm.text, m)));
         }
         self.window.request_redraw();
     }

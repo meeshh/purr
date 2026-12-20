@@ -79,6 +79,7 @@ impl OsWindow {
             ("New split", NewWindow),
             ("Close split", CloseWindow),
             ("Zoom split / restore layout", ToggleZoom),
+            ("Broadcast input to tab / stop", ToggleBroadcast),
             ("Next layout", NextLayout),
             ("Layout: horizontal", GotoLayout(Layout::Horizontal)),
             ("Layout: fat", GotoLayout(Layout::Fat)),

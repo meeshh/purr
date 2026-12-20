@@ -90,6 +90,27 @@ pub fn named_key(key: NamedKey, mods: ModifiersState, mode: TermMode) -> Option<
     Some(bytes)
 }
 
+/// A key press for the terminal: the character without modifiers, the named key, the text it typed, and the modifiers.
+pub struct KeyPress<'a> {
+    pub ch: Option<char>,
+    pub named: Option<NamedKey>,
+    pub text: Option<&'a str>,
+    pub mods: ModifiersState,
+}
+
+impl KeyPress<'_> {
+    /// The bytes for a program in `mode`.
+    pub fn encode(&self, mode: TermMode) -> Option<Vec<u8>> {
+        if self.mods.control_key() && self.named.is_none() {
+            self.ch.and_then(ctrl_char).map(|b| vec![b])
+        } else if let Some(named) = self.named {
+            named_key(named, self.mods, mode).or_else(|| self.text.map(|t| t.as_bytes().to_vec()))
+        } else {
+            self.text.map(|t| t.as_bytes().to_vec())
+        }
+    }
+}
+
 /// Ctrl plus a printable key, as a C0 control byte.
 pub fn ctrl_char(c: char) -> Option<u8> {
     Some(match c.to_ascii_lowercase() {
@@ -261,6 +282,28 @@ fn is_url_char(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn press(named: Option<NamedKey>, mods: ModifiersState) -> KeyPress<'static> {
+        KeyPress { ch: None, named, text: None, mods }
+    }
+
+    #[test]
+    fn key_press_encodes_per_mode() {
+        let up = press(Some(NamedKey::ArrowUp), ModifiersState::empty());
+        assert_eq!(up.encode(TermMode::empty()), Some(b"\x1b[A".to_vec()));
+        assert_eq!(up.encode(TermMode::APP_CURSOR), Some(b"\x1bOA".to_vec()));
+        let enter = press(Some(NamedKey::Enter), ModifiersState::SHIFT);
+        assert_eq!(enter.encode(TermMode::empty()), Some(b"\x1b\r".to_vec()));
+        assert_eq!(enter.encode(TermMode::DISAMBIGUATE_ESC_CODES), Some(b"\x1b[13;2u".to_vec()));
+    }
+
+    #[test]
+    fn key_press_encodes_ctrl_and_text() {
+        let ctrl_c = KeyPress { ch: Some('c'), named: None, text: Some("c"), mods: ModifiersState::CONTROL };
+        assert_eq!(ctrl_c.encode(TermMode::empty()), Some(vec![3]));
+        let a = KeyPress { ch: Some('a'), named: None, text: Some("a"), mods: ModifiersState::empty() };
+        assert_eq!(a.encode(TermMode::empty()), Some(b"a".to_vec()));
+    }
 
     #[test]
     fn mouse_reports_in_both_encodings() {

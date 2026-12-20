@@ -149,6 +149,7 @@ impl Builder {
             self.action("Previous Prompt", PrevPrompt, NO_KEYS),
             self.action("Next Prompt", NextPrompt, NO_KEYS),
             self.action("Select Command Output", SelectOutput, ("o", CMD | SHIFT)),
+            self.plain("Broadcast Input to Tab", ToggleBroadcast),
             Separator,
             self.action("Focus Workspaces Panel", FocusPanel(Panel::Workspaces), ("1", CMD | SHIFT)),
             self.action("Focus Sessions Panel", FocusPanel(Panel::Sessions), ("2", CMD | SHIFT)),

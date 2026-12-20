@@ -1,6 +1,7 @@
 //! Key presses: shortcuts first, then the palette, a panel or the terminal.
 
-use alacritty_terminal::grid::Scroll;
+use std::time::Instant;
+
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
@@ -80,23 +81,24 @@ impl OsWindow {
             return None;
         }
 
-        let pane = self.active_pane()?;
-        let mode = *pane.term.lock().mode();
-        let bytes: Option<Vec<u8>> = if mods.control_key() && id.named.is_none() {
-            id.ch.and_then(input::ctrl_char).map(|b| vec![b])
-        } else if let Some(named) = id.named {
-            input::named_key(named, mods, mode).or_else(|| event.text.as_ref().map(|t| t.as_bytes().to_vec()))
-        } else {
-            event.text.as_ref().map(|t| t.as_bytes().to_vec())
-        };
-        if let Some(bytes) = bytes {
-            let mut term = pane.term.lock();
-            term.scroll_display(Scroll::Bottom);
-            drop(term);
-            pane.write(bytes);
-            self.note_input();
-        }
+        self.send_key(&id, event.text.as_deref(), mods);
         None
+    }
+
+    /// Types a key into the focused pane, and into the tab's other shells while broadcasting.
+    fn send_key(&mut self, id: &KeyId, text: Option<&str>, mods: ModifiersState) {
+        let press = input::KeyPress { ch: id.ch, named: id.named, text, mods };
+        let is_esc = id.named == Some(NamedKey::Escape) && !mods.shift_key() && !mods.alt_key() && !mods.control_key();
+        let stopped = self.tab_mut().is_some_and(|t| t.esc_pressed(is_esc, Instant::now()));
+        let targets = if stopped {
+            // The second esc only reaches the focused pane.
+            self.window.request_redraw();
+            self.relayout();
+            self.active_pane_id().into_iter().collect()
+        } else {
+            self.input_targets()
+        };
+        self.type_into(&targets, |mode| press.encode(mode));
     }
 
     pub fn ime_preedit(&mut self, text: &str) {
@@ -124,10 +126,7 @@ impl OsWindow {
             self.window.request_redraw();
             return;
         }
-        if let Some(pane) = self.active_pane() {
-            pane.term.lock().scroll_display(Scroll::Bottom);
-            pane.write(text.into_bytes());
-            self.note_input();
-        }
+        let targets = self.input_targets();
+        self.type_into(&targets, |_| Some(text.as_bytes().to_vec()));
     }
 }

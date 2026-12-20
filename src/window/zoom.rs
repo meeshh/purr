@@ -62,7 +62,7 @@ mod tests {
     use super::*;
 
     fn tab() -> Tab {
-        Tab { panes: vec![1, 2, 3, 4], active: 2, layout: Layout::Grid, git: None, zoomed_from: None }
+        Tab { panes: vec![1, 2, 3, 4], active: 2, layout: Layout::Grid, git: None, zoomed_from: None, broadcast: None }
     }
 
     #[test]
