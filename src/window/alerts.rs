@@ -60,6 +60,7 @@ impl OsWindow {
             changed |= pane.agent.on(Signal::Foreground(fg), now);
         }
         changed |= pane.agent.on(Signal::Tick, now);
+        pane.note_session_start();
         let quiet = now.duration_since(pane.agent.last_output) >= PREFILL_QUIET;
         if pane.saw_output
             && quiet

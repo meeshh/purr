@@ -23,6 +23,7 @@ mod worktrees;
 mod zoom;
 
 use attributes::window_attributes;
+use sidebar::SidebarHit;
 pub use {pane_info::PaneInfo, spawner::Spawner, workspaces::WorkspaceSpec};
 
 use std::collections::HashMap;
@@ -54,6 +55,8 @@ pub enum AppRequest {
     Quit,
     OpenPalette,
     Jump(PaneId),
+    /// A session's status was clicked: review what it changed.
+    Review(PaneId),
     Palette(PaletteAction),
     ToggleAgentMode,
     /// The update line in the sidebar was clicked.
@@ -94,14 +97,6 @@ pub struct Workspace {
     worktree: Option<crate::git::worktree::Worktree>,
     /// Whether that worktree's branch has been merged (checked every few minutes).
     merged: bool,
-}
-
-/// A row of the sidebar: a workspace, one of the active workspace's tabs, or a pane (session).
-#[derive(Clone, Copy, PartialEq)]
-enum SidebarHit {
-    Workspace(usize),
-    Tab(usize),
-    Pane(PaneId),
 }
 
 /// The open palette: the query, and what it can show.

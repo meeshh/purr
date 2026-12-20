@@ -15,9 +15,9 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub fn read(repo: &Repo) -> Result<Snapshot, String> {
+    pub fn read(repo: &Repo, base: Option<&str>) -> Result<Snapshot, String> {
         let status = Status::read(repo)?;
-        let commits = refs::commits(repo, status.upstream.is_some())?;
+        let commits = refs::commits(repo, status.upstream.is_some(), base)?;
         Ok(Snapshot {
             branches: refs::branches(repo)?,
             remotes: refs::remote_branches(repo)?,
@@ -43,6 +43,8 @@ pub enum Target {
     Stash(String),
     /// The recent history as a graph, for the status section.
     Graph,
+    /// Everything changed since a commit, for the status section while reviewing a session.
+    Since(String),
 }
 
 /// What the worker read for a target. For a file, `unstaged` and `staged` are its two diffs; for anything else
@@ -70,6 +72,7 @@ impl Target {
             Target::Commit(hash) => text(&["show", "--no-ext-diff", "--stat", "--patch", "--format=fuller", hash]),
             Target::Stash(name) => text(&["stash", "show", "--no-ext-diff", "--include-untracked", "--stat", "--patch", name]),
             Target::Graph => text(&["log", "--graph", "--oneline", "--decorate", "--all", "-n200"]),
+            Target::Since(hash) => text(&["diff", "--no-ext-diff", "--stat", "--patch", hash]),
         }
     }
 }

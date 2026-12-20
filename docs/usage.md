@@ -111,7 +111,13 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
 - **Panels, lazygit style.** Only the place the keyboard is gets a coloured frame: a panel (pale green) or a pane (the workspace's colour), never both.
   `cmd+shift+1` and `cmd+shift+2` put the keyboard in a panel, and `ctrl+shift+]` / `[` step through the panels and
   the panes as one ring (workspaces, sessions, pane 1, pane 2, …); in a panel the terminal's cursor goes hollow. In a panel: `j`/`k` or the arrows move, `enter` opens (a workspace, a tab or a
-  session), `1`/`2` and `tab` switch panels, `n` makes a workspace, `t` a tab, and `esc` (or `0`, `q`) goes back.
+  session), `r` reviews a session's changes (see below), `1`/`2` and `tab` switch panels, `n` makes a workspace, `t` a tab, and `esc` (or `0`, `q`) goes back.
+- **Review changes.** purr notes the commit a folder is at when an agent starts in a pane. `r` on a session in the
+  sessions panel, a click on its status (`working`, `done`, …) or "Review the session's changes" in the palette opens
+  the [git view](#git-view) filtered to what changed since then, and `cmd+g` goes back to the session. The commit is
+  remembered across restarts, and kept when the agent exits, so you can review after it finishes. Restarting an agent
+  in the pane records a new one, except for the resume right after a relaunch. A pane outside a repository, or in one
+  with no commits yet, has none; "Review changes" then opens the plain git view.
 - **States.** `shell`, `working`, `waiting` (the agent wants input) and `done`, shown as `done ●` until you look at
   the pane (it's the active pane of the focused window). purr spots Claude Code, Codex, Gemini,
   OpenCode, Aider, Amp, Goose, Cursor Agent, Copilot and Qwen by their process. Without hooks, `working` turns into
@@ -190,6 +196,7 @@ big **[0]** view on the right showing the selected file's diff, commit, branch h
 | `f` / `p` / `P` | everywhere (`f` is fixup in commits) | fetch / pull / push (a rejected push offers force with lease) |
 | `m` | everywhere | continue, abort or skip a rebase, merge, cherry-pick or revert that stopped |
 | `ctrl+r` | everywhere | refresh now |
+| `F` | everywhere, while reviewing a session | show everything again |
 | `?` | everywhere | every key |
 | `space` / `a` | files | stage or unstage the file / everything |
 | `enter` | files | stage single lines: `j`/`k` move, `space` stages the line (or the `v` range), `a` the hunk, `tab` switches to the staged side to unstage, `esc` goes back |
@@ -209,6 +216,13 @@ big **[0]** view on the right showing the selected file's diff, commit, branch h
 | `ctrl+j` / `ctrl+k` | commits | move the commit down (older) / up (newer) |
 | `A` / `t` | commits | add what's staged to this commit / revert it |
 | `space` / `g` / `d` | stash | apply / pop / drop |
+
+**Reviewing a session.** Opened through "Review changes" (see [Agent mode](#agent-mode)), the view is filtered to what
+changed since the session started: the headings read `[1] Status · since <hash>` and `[4] Commits since <hash>`, [4]
+lists only the commits after that one, and [1] shows the whole diff since it (commits and uncommitted changes), not the
+history graph. Files, branches and stash are unchanged, and staging, committing and discarding work as usual. `F`
+shows everything again. Agents sharing one working tree (the same folder) can't be told apart: their uncommitted changes
+show up together. Give each its own worktree ("New agent workspace") to keep them apart.
 
 **Mouse.** Click a row in a section to select it, or a changed line in the [0] view to start staging there (among
 conflicts, to pick one). The wheel scrolls the [0] view, and moves the selection in a section.

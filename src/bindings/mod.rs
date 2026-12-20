@@ -78,6 +78,8 @@ pub enum Action {
     FocusPanel(Panel),
     /// purr's git view in its own tab, or back from it.
     GitView,
+    /// Opens the git view on what the active agent session changed. Has no shortcut: the palette and the sessions panel offer it.
+    ReviewChanges,
     /// Turns off the modes a crashed program left on (mouse reporting, bracketed paste, …).
     ResetTerminal,
     /// Copies the pane's scrollback and screen as text.

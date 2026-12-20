@@ -104,6 +104,7 @@ impl GitView {
             Key::Char('m') => self.operation_menu(),
             Key::Char('?') => self.modal = Some(super::items::help()),
             Key::Esc => self.note = None,
+            Key::Char('F') if self.base.is_some() => self.set_base(None),
             Key::Char('q') => return Outcome::Close,
             _ => {}
         }

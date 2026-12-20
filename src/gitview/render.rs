@@ -85,14 +85,14 @@ impl GitView {
 
     pub(super) fn section_content(&self, section: Section) -> (String, Vec<Item>) {
         match section {
-            Section::Status => ("[1] Status".into(), vec![self.status_item()]),
+            Section::Status => (self.since_title("[1] Status", " · since "), vec![self.status_item()]),
             Section::Files => ("[2] Files".into(), self.file_items()),
             Section::Branches if self.remotes => (
                 "[3] Local branches - Remotes".into(),
                 self.snap.remotes.iter().map(|r| Item(vec![(r.clone(), theme::FOREGROUND)])).collect(),
             ),
             Section::Branches => ("[3] Local branches - Remotes".into(), self.snap.branches.iter().map(branch_item).collect()),
-            Section::Commits => ("[4] Commits".into(), self.snap.commits.iter().map(commit_item).collect()),
+            Section::Commits => (self.since_title("[4] Commits", " since "), self.snap.commits.iter().map(commit_item).collect()),
             Section::Stash => (
                 "[5] Stash".into(),
                 self.snap
@@ -214,7 +214,7 @@ impl GitView {
         } else if let Some(note) = &self.note {
             (note.text.clone(), if note.error { theme::ANSI[1] } else { theme::ACCENT })
         } else {
-            self.search_bar().unwrap_or_else(|| (self.hints().to_string(), theme::ANSI[4]))
+            self.search_bar().unwrap_or_else(|| (self.hint_line(), theme::ANSI[4]))
         };
         let right = "? keys";
         let room = cols.saturating_sub(right.len() + 3);
@@ -224,6 +224,24 @@ impl GitView {
             layer.fill((row, 1 + shown.chars().count()), 1, theme::CURSOR);
         }
         layer.text((row, cols.saturating_sub(right.chars().count() + 1)), right, theme::dim(theme::FOREGROUND));
+    }
+
+    /// A section's title, with the review base after it (`joint` in between) when the view is filtered.
+    fn since_title(&self, title: &str, joint: &str) -> String {
+        match &self.base {
+            Some(b) => format!("{title}{joint}{}", b.chars().take(7).collect::<String>()),
+            None => title.to_string(),
+        }
+    }
+
+    /// The hints, plus how to leave the filtered view where it applies.
+    fn hint_line(&self) -> String {
+        let more = if self.base.is_some() && self.section == Section::Status && !self.in_main && self.main.conflict.is_none() {
+            " · F show all"
+        } else {
+            ""
+        };
+        format!("{}{more}", self.hints())
     }
 
     fn hints(&self) -> &'static str {

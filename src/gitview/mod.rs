@@ -115,6 +115,8 @@ pub struct GitView {
     search: Option<Search>,
     /// What a key asked of the window, handed back by `key`.
     pending: Option<Outcome>,
+    /// Review mode: only what changed since this commit.
+    base: Option<String>,
 }
 
 impl GitView {
@@ -141,6 +143,7 @@ impl GitView {
             nodes: Vec::new(),
             search: None,
             pending: None,
+            base: None,
         };
         view.send(Job::Refresh);
         view
@@ -149,6 +152,22 @@ impl GitView {
     /// The repository's folder, if it is one.
     pub fn root(&self) -> Option<&Path> {
         self.repo.as_ref().map(|r| r.root.as_path())
+    }
+
+    /// Shows only what changed since `base` (a full commit hash), or everything again with None. A value that
+    /// isn't a commit hash is ignored.
+    pub fn set_base(&mut self, base: Option<String>) {
+        if base.as_deref().is_some_and(|b| !crate::git::is_commit_hash(b)) {
+            return;
+        }
+        if base.is_some() {
+            self.section = Section::Commits;
+        }
+        self.base = base.clone();
+        self.cursors[Section::Commits.index()] = 0;
+        self.main.target = None;
+        self.send(Job::Base(base));
+        self.follow_selection();
     }
 
     /// Whether the view is on screen; it only polls git while it is.
@@ -253,7 +272,7 @@ impl GitView {
     fn selected_target(&self) -> Option<Target> {
         let i = self.cursor();
         match self.section {
-            Section::Status => Some(Target::Graph),
+            Section::Status => Some(self.base.clone().map_or(Target::Graph, Target::Since)),
             Section::Files => match self.selected_dir() {
                 Some(dir) => Some(Target::Dir(dir)),
                 None => self.selected_file().map(|f| Target::File { path: f.path, kind: f.kind }),

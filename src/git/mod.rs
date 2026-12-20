@@ -52,6 +52,18 @@ impl Repo {
     }
 }
 
+/// A full commit hash: 40 hex digits (SHA-1) or 64 (SHA-256). Anything else, notably a value starting with
+/// '-', must never reach git as a revision.
+pub fn is_commit_hash(s: &str) -> bool {
+    matches!(s.len(), 40 | 64) && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The full hash of HEAD in `dir`; None outside a repository or before the first commit.
+pub fn head_commit(dir: &Path) -> Option<String> {
+    let out = run_git(dir, &["rev-parse", "--verify", "-q", "HEAD"], &Extra::default()).ok()?;
+    Some(out.trim().to_string()).filter(|h| is_commit_hash(h))
+}
+
 fn run_git(dir: &Path, args: &[&str], extra: &Extra) -> Result<String, String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir).args(["-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "advice.statusHints=false"]);

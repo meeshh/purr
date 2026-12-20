@@ -328,3 +328,24 @@ fn a_click_lands_on_the_right_side_when_some_changes_are_staged() {
     let st = view.main.staging.as_ref().unwrap();
     assert_eq!((st.side, st.cursor), (super::main_view::Side::Unstaged, 1));
 }
+
+#[test]
+fn reviews_only_what_changed_since_a_base() {
+    let repo = TempRepo::new("since");
+    let base = repo.git(&["rev-parse", "HEAD"]).trim().to_string();
+    for (n, text) in [("b.txt", "b\n"), ("c.txt", "c\n")] {
+        repo.write(n, text);
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-q", "-m", n]);
+    }
+    repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\n");
+    let mut view = open(&repo.0);
+    wait(&mut view, "the snapshot", |v| v.snap.commits.len() == 3);
+    view.set_base(Some(base));
+    wait(&mut view, "the filtered snapshot", |v| v.snap.commits.len() == 2 && v.snap.status.files.len() == 1);
+    assert!(view.frame(100, 30).dump().iter().any(|l| l.contains("since")));
+    view.key(Key::Char('F'));
+    wait(&mut view, "everything again", |v| v.snap.commits.len() == 3);
+    view.set_base(Some("--output=x".into()));
+    assert_eq!(view.base, None);
+}

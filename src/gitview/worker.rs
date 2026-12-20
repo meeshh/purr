@@ -19,6 +19,8 @@ pub enum Job {
     Refresh,
     Load(Target),
     Run(Op),
+    /// Show only what changed since this commit (or everything, with None).
+    Base(Option<String>),
 }
 
 pub enum Reply {
@@ -80,6 +82,7 @@ impl Out {
 struct Seen {
     snapshot: Option<Snapshot>,
     loaded: Option<(Target, Result<Content, String>)>,
+    base: Option<String>,
 }
 
 /// The thread's loop. It ends when the view (and so the job sender) is dropped.
@@ -112,6 +115,12 @@ impl Seen {
                     refresh = true;
                     true
                 }
+                Job::Base(base) => {
+                    self.base = base;
+                    self.snapshot = None;
+                    refresh = true;
+                    true
+                }
                 Job::Load(t) if Some(i) == newest_load => self.load(repo, t, out),
                 Job::Load(_) => true,
                 Job::Run(op) => {
@@ -135,7 +144,7 @@ impl Seen {
 
     /// A new snapshot, and the shown target read again, each sent only if it changed.
     fn refresh(&mut self, repo: &Repo, out: &Out) -> bool {
-        let snap = Snapshot::read(repo);
+        let snap = Snapshot::read(repo, self.base.as_deref());
         let changed = match &snap {
             Ok(s) => self.snapshot.as_ref() != Some(s),
             Err(_) => true,

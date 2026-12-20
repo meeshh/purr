@@ -65,6 +65,9 @@ impl OsWindow {
             out.push(Command::new("Focus the workspaces panel", w(FocusPanel(Panel::Workspaces))));
             out.push(Command::new("Focus the sessions panel", w(FocusPanel(Panel::Sessions))));
         }
+        if self.active_pane().is_some_and(|p| p.agent.base.is_some()) {
+            out.push(Command::new("Review the session's changes", w(ReviewChanges)));
+        }
         for (label, action) in [
             ("Git", GitView),
             ("Search the scrollback", Search),

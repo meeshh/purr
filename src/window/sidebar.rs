@@ -7,7 +7,17 @@ use crate::bindings::{Action, KeyId, Panel};
 use crate::palette::PaletteAction;
 use crate::pane::PaneId;
 
-use super::{AppRequest, Clipboard, OsWindow, SidebarHit, Spawner};
+use super::{AppRequest, Clipboard, OsWindow, Spawner};
+
+/// A row of the sidebar: a workspace, one of the active workspace's tabs, or a pane (session). `Review` is the
+/// right-hand part of a session's row, which opens the git view on what the session changed.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum SidebarHit {
+    Workspace(usize),
+    Tab(usize),
+    Pane(PaneId),
+    Review(PaneId),
+}
 
 impl OsWindow {
     /// The workspaces panel's rows: every workspace, with the active one's tabs under it.
@@ -98,12 +108,41 @@ impl OsWindow {
         match hit {
             SidebarHit::Workspace(i) => self.focus_workspace(i),
             SidebarHit::Tab(t) => self.focus_tab(t),
-            SidebarHit::Pane(p) => self.jump_to(p),
+            SidebarHit::Pane(p) | SidebarHit::Review(p) => self.jump_to(p),
+        }
+    }
+
+    /// Enter on a row: shows what it stands for and, for tabs and sessions, hands the keyboard back.
+    fn open_row(&mut self, row: Option<SidebarHit>) {
+        match row {
+            Some(SidebarHit::Workspace(i)) if i == self.active_ws => self.focus_panel(Panel::Terminal),
+            Some(SidebarHit::Workspace(i)) => {
+                self.focus_workspace(i);
+                // The tabs under it moved the rows; keep the highlight on the workspace.
+                self.cursor[0] = self.workspace_rows().iter().position(|r| *r == SidebarHit::Workspace(self.active_ws)).unwrap_or(0);
+            }
+            Some(SidebarHit::Tab(t)) => {
+                self.focus_tab(t);
+                self.focus_panel(Panel::Terminal);
+            }
+            Some(SidebarHit::Pane(p) | SidebarHit::Review(p)) => {
+                self.jump_to(p);
+                self.focus_panel(Panel::Terminal);
+            }
+            None => {}
+        }
+    }
+
+    /// A left click on a session's status: the click that reviews its changes, if the row offers it.
+    pub(super) fn review_click(&self, x: f32, y: f32) -> Option<PaneId> {
+        match self.sidebar_hits.iter().find(|(r, _)| r.contains(x, y)) {
+            Some((_, SidebarHit::Review(p))) if self.agent_mode => Some(*p),
+            _ => None,
         }
     }
 
     /// Keys while a sidebar panel has the keyboard, lazygit style: j/k or arrows move,
-    /// enter opens, 1/2 and tab switch panels, esc goes back to the terminal.
+    /// enter opens, r reviews a session's changes, 1/2 and tab switch panels, esc goes back to the terminal.
     pub(super) fn sidebar_key(&mut self, id: &KeyId, spawner: &mut Spawner, clipboard: &mut Clipboard) -> Option<AppRequest> {
         if self.modifiers.super_key() || self.modifiers.control_key() {
             return None;
@@ -130,22 +169,10 @@ impl OsWindow {
             let c = &mut self.cursor[which];
             *c = if up { c.saturating_sub(1) } else { (*c + 1).min(last) };
         } else if open {
-            match rows.get(self.cursor[which]).copied() {
-                Some(SidebarHit::Workspace(i)) if i == self.active_ws => self.focus_panel(Panel::Terminal),
-                Some(SidebarHit::Workspace(i)) => {
-                    self.focus_workspace(i);
-                    // The tabs under it moved the rows; keep the highlight on the workspace.
-                    self.cursor[0] = self.workspace_rows().iter().position(|r| *r == SidebarHit::Workspace(self.active_ws)).unwrap_or(0);
-                }
-                Some(SidebarHit::Tab(t)) => {
-                    self.focus_tab(t);
-                    self.focus_panel(Panel::Terminal);
-                }
-                Some(SidebarHit::Pane(p)) => {
-                    self.jump_to(p);
-                    self.focus_panel(Panel::Terminal);
-                }
-                None => {}
+            self.open_row(rows.get(self.cursor[which]).copied());
+        } else if id.ch == Some('r') {
+            if let Some(SidebarHit::Pane(p)) = rows.get(self.cursor[which]).copied() {
+                self.review_changes(p, spawner);
             }
         } else if id.ch == Some('n') {
             return Some(AppRequest::Palette(PaletteAction::NewWorkspace));

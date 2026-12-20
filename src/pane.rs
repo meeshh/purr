@@ -212,6 +212,13 @@ impl Pane {
         self.size.num_lines as usize
     }
 
+    /// Records the commit the folder is at when an agent session starts, for reviewing what it changed.
+    pub fn note_session_start(&mut self) {
+        if self.agent.take_start() {
+            self.agent.base = self.cwd().and_then(|d| crate::git::head_commit(&d));
+        }
+    }
+
     /// The working directory of the program in the foreground, so new
     /// windows and tabs open where you are. Where the process can't be looked up (a Flatpak's
     /// host shell), the folder the shell reported with OSC 7.
