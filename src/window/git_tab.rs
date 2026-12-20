@@ -62,7 +62,10 @@ impl OsWindow {
         }
         let at = (ws.active_tab + 1).min(ws.tabs.len());
         let view = GitView::open(&dir, git_wake(spawner));
-        ws.tabs.insert(at, Tab { panes: Vec::new(), active: 0, layout: Layout::Stack, git: Some(Box::new(view)), zoomed_from: None });
+        ws.tabs.insert(
+            at,
+            Tab { panes: Vec::new(), active: 0, layout: Layout::Stack, git: Some(Box::new(view)), zoomed_from: None, broadcast: None },
+        );
         at
     }
 

@@ -14,7 +14,7 @@ use crate::config::{self, theme, theme::Rgb};
 use crate::glyphs::{FontStyle, Glyph};
 use crate::gpu::{Gpu, Instance};
 use crate::layout::Rect;
-use crate::pane::PaneId;
+use crate::pane::{PaneId, Program};
 
 use super::prompts::{Margin, failed_rects};
 use super::{OsWindow, clip, rgba};
@@ -128,8 +128,12 @@ impl OsWindow {
         let typing = self.panel == Panel::Terminal;
         if multiple || self.agent_mode {
             let bell = self.panes.get(&id).is_some_and(|p| p.bell);
+            let receiving =
+                self.tab().is_some_and(super::Tab::is_broadcasting) && self.panes.get(&id).is_some_and(|p| p.program == Program::Shell);
             let color = if is_active && typing {
                 theme::active_border(self.active_ws)
+            } else if receiving {
+                theme::BROADCAST_BORDER
             } else if bell {
                 theme::BELL_BORDER
             } else {

@@ -5,6 +5,8 @@
 `horizontal`, `fat` and `grid` (what `ctrl+shift+l` cycles), plus `stack`. Zoom (`cmd+shift+enter`) is temporary: a zoomed tab is saved with its real layout. One window gets no border;
 with several, the active one has a pale green border, the others grey (yellow after a bell), and their text is dimmed.
 
+"Broadcast input to tab" (palette or View menu) sends what you type, paste or IME-commit in the focused window to every shell window in the tab. Git and commit-editor windows are skipped, each window gets keys encoded for its own mode, and a multi-line paste asks once. Receiving windows have peach borders and the tab bar shows `[broadcast]`. The same action, `esc` twice quickly (the second `esc` reaches only the focused window), or opening or closing a window in the tab turns it off.
+
 ## Shortcuts
 
 | Keys | Action |
@@ -75,7 +77,7 @@ and up to 4 MiB. They can never read the clipboard.
 
 purr has a full macOS menu bar. **purr** holds About, the agent mode, agent-mode-at-launch, sound and banner
 switches (with checkmarks), Hide and Quit. **Shell** makes and closes windows, tabs, splits and workspaces.
-**Edit** has copy, paste, copy scrollback, clear and reset terminal. **View** has the palette, the shortcut list, the git view, the panels, layouts, Zoom Split, font size and
+**Edit** has copy, paste, copy scrollback, clear and reset terminal. **View** has the palette, the shortcut list, the git view, the panels, layouts, Zoom Split, Broadcast Input to Tab, font size and
 full screen. **Window** steps through tabs and workspaces and lists the open windows. **Help** has the shortcut list
 and the project page, and **What's New in purr** opens the release notes. After an update, the first launch shows a
 notice that opens the release notes: click it, press esc or wait for it to go away. A fresh install never shows it. Items show their shortcut only where the shortcut does exactly the same thing.

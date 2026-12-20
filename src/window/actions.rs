@@ -54,14 +54,13 @@ impl OsWindow {
             }
             return;
         }
-        if let (Some(text), Some(pane)) = (clipboard.get(), self.active_pane()) {
-            let mode = *pane.term.lock().mode();
-            if input::paste_runs_commands(&text, mode) {
-                self.ask_paste(text);
-            } else {
-                pane.write(input::paste_bytes(&text, mode));
-                self.scroll(Scroll::Bottom);
-            }
+        let Some(text) = clipboard.get() else { return };
+        let targets = self.input_targets();
+        let runs = targets.iter().filter_map(|id| self.panes.get(id)).any(|p| input::paste_runs_commands(&text, *p.term.lock().mode()));
+        if runs {
+            self.ask_paste(text);
+        } else {
+            self.type_into(&targets, |m| Some(input::paste_bytes(&text, m)));
         }
     }
 
@@ -118,6 +117,7 @@ impl OsWindow {
         use Action::*;
         match action {
             SendText(bytes) => self.write_to_active(bytes),
+            ToggleBroadcast => self.toggle_broadcast(),
             FontBigger => self.set_font_size(self.font_size + config::FONT_SIZE_STEP),
             FontSmaller => self.set_font_size(self.font_size - config::FONT_SIZE_STEP),
             FontReset => self.set_font_size(config::FONT_SIZE),
@@ -216,11 +216,8 @@ impl OsWindow {
     }
 
     fn write_to_active(&mut self, bytes: &'static [u8]) {
-        if let Some(pane) = self.active_pane() {
-            pane.term.lock().scroll_display(Scroll::Bottom);
-            pane.write(bytes);
-            self.note_input();
-        }
+        let targets = self.input_targets();
+        self.type_into(&targets, |_| Some(bytes.to_vec()));
     }
 
     /// Tells the active pane's tracker that you typed.

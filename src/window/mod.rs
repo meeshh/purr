@@ -3,6 +3,7 @@
 mod actions;
 mod alerts;
 mod attributes;
+mod broadcast;
 mod chrome;
 mod draw;
 mod git_tab;
@@ -71,6 +72,8 @@ pub struct Tab {
     layout: Layout,
     /// The layout to go back to while zoomed (shown as Stack).
     zoomed_from: Option<Layout>,
+    /// Keys typed go to every shell pane in the tab while set.
+    broadcast: Option<broadcast::Broadcast>,
     /// The git view, for the tab cmd+g opens; such a tab has no panes.
     git: Option<Box<crate::gitview::GitView>>,
 }
@@ -293,7 +296,7 @@ impl OsWindow {
     }
 
     fn tab_bar_height(&self) -> f32 {
-        if self.tab_count() > 1 { self.glyphs.metrics.cell_h } else { 0.0 }
+        if self.tab_count() > 1 || self.tab().is_some_and(Tab::is_broadcasting) { self.glyphs.metrics.cell_h } else { 0.0 }
     }
 
     /// Agent mode's sidebar takes this much of the window's left edge.

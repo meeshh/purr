@@ -33,6 +33,8 @@ pub enum Action {
     CloseWindow,
     /// The focused split fills the tab, or the tab's layout comes back.
     ToggleZoom,
+    /// Keys typed in the focused pane go to every shell pane in the tab, or stop doing so.
+    ToggleBroadcast,
     NextWindow,
     PrevWindow,
     MoveWindowForward,

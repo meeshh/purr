@@ -70,7 +70,7 @@ impl OsWindow {
             }
             if !panes.is_empty() {
                 let layout = Layout::from_name(&st.layout).unwrap_or(Layout::Horizontal);
-                tabs.push(Tab { active: st.active.min(panes.len() - 1), panes, layout, git: None, zoomed_from: None });
+                tabs.push(Tab { active: st.active.min(panes.len() - 1), panes, layout, git: None, zoomed_from: None, broadcast: None });
             }
         }
         if tabs.is_empty() {

@@ -10,6 +10,8 @@ pub const FALLBACK_FONT_FAMILY: &str = "Menlo";
 #[cfg(not(target_os = "macos"))]
 pub const FALLBACK_FONT_FAMILY: &str = "monospace";
 pub const FONT_SIZE: f32 = 14.0;
+/// Two escapes this close together stop broadcasting input.
+pub const BROADCAST_ESC_WINDOW: std::time::Duration = std::time::Duration::from_millis(400);
 pub const FONT_SIZE_STEP: f32 = 2.0;
 pub const FONT_SIZE_MIN: f32 = 6.0;
 pub const FONT_SIZE_MAX: f32 = 72.0;
@@ -81,6 +83,8 @@ pub mod theme {
     pub const ACTIVE_BORDER: Rgb = ACCENT;
     pub const INACTIVE_BORDER: Rgb = [0x6C, 0x70, 0x86];
     pub const BELL_BORDER: Rgb = [0xF9, 0xE2, 0xAF];
+    /// The frame of a pane that receives what you type while input is broadcast.
+    pub const BROADCAST_BORDER: Rgb = [0xFA, 0xB3, 0x87];
     /// The margin mark beside a prompt whose command failed.
     pub const FAILED_MARK: Rgb = [0xF3, 0x8B, 0xA8];
 
