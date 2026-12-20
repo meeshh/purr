@@ -35,6 +35,17 @@ pub fn notify(title: &str, body: &str, pane: u64) {
     });
 }
 
+/// Allow/Deny banners aren't built on Linux yet, so permission requests are never shown.
+pub fn notifications_available() -> bool {
+    false
+}
+
+/// No actionable banners on Linux yet.
+pub fn notify_permission(_title: &str, _body: &str, _ids: (u64, u64), _allow: bool) {}
+
+/// No actionable banners on Linux yet.
+pub fn withdraw_permission(_request: u64) {}
+
 /// Control characters become spaces, and markup characters are escaped: servers may render the body as
 /// markup and terminal titles are untrusted.
 fn sanitize(s: &str) -> String {

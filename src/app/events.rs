@@ -11,6 +11,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::WindowId;
 
 use crate::agents::Signal;
+use crate::ipc::Command;
 use crate::pane::{PaneId, UserEvent};
 use crate::window::{AppRequest, OsWindow};
 use crate::{config, marks, menu, platform};
@@ -61,6 +62,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.alert(alert);
             }
             self.collect_closed();
+            self.expire_permissions(now);
             self.merged_tick(now);
             if now.duration_since(self.last_periodic) >= PERIODIC_SAVE {
                 self.last_periodic = now;
@@ -148,6 +150,8 @@ impl ApplicationHandler<UserEvent> for App {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::Term(pane_id, event) => self.term_event(event_loop, pane_id, event),
+            UserEvent::Control(cmd @ Command::Permission { .. }, reply) => self.permission_request(cmd, reply),
+            UserEvent::PermissionAnswer(id, d) => self.permission_answer(id, d),
             UserEvent::Control(command, reply) => {
                 let answer = self.control(command);
                 let _ = reply.send(answer);

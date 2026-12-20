@@ -47,6 +47,9 @@ pub enum UserEvent {
     Attention(PaneId),
     #[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "Linux has no notifications yet"))]
     NotificationClicked(PaneId),
+    /// A permission banner was answered (`None`: dismissed or opened). The id is the request's.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "Linux has no notifications yet"))]
+    PermissionAnswer(u64, Option<crate::permission::Decision>),
     /// A menu bar item was chosen; the tag indexes `menu::Built::commands`.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "Linux has no menu bar yet"))]
     Menu(usize),

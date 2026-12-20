@@ -18,7 +18,7 @@ pub fn set_menu_checked(_tag: usize, _on: bool) {}
 mod notifications;
 mod sound;
 
-pub use notifications::{init_notifications, notify};
+pub use notifications::{init_notifications, notifications_available, notify, notify_permission, withdraw_permission};
 pub use sound::play_sound;
 
 /// Background blur is macOS only.

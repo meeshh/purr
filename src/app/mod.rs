@@ -3,6 +3,7 @@
 mod commands;
 mod events;
 mod panes;
+mod permissions;
 mod update;
 mod worktrees;
 
@@ -50,6 +51,8 @@ pub struct App {
     last_merged_check: Instant,
     /// Whether such a look is still running.
     merged_busy: Arc<AtomicBool>,
+    /// Permission requests waiting on a banner's answer.
+    permissions: crate::permission::Requests,
 }
 
 /// Decides whether this launch follows an update, and records the running version in the state file.
@@ -90,6 +93,7 @@ impl App {
             // The first look comes at once, so restored worktrees show their state.
             last_merged_check: Instant::now().checked_sub(worktrees::MERGED_INTERVAL).unwrap_or_else(Instant::now),
             merged_busy: Arc::new(AtomicBool::new(false)),
+            permissions: crate::permission::Requests::default(),
         }
     }
 

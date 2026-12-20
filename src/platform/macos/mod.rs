@@ -10,7 +10,7 @@ mod menu_bar;
 mod notifications;
 
 pub use menu_bar::{install_menu, set_menu_checked};
-pub use notifications::{init_notifications, notify};
+pub use notifications::{init_notifications, notifications_available, notify, notify_permission, withdraw_permission};
 
 use std::ffi::{CStr, CString, OsStr, c_void};
 use std::sync::Mutex;
