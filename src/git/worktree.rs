@@ -39,10 +39,10 @@ pub fn worktree_path(main_root: &Path, branch: &str) -> Result<PathBuf, String> 
 pub fn main_root(repo: &Repo) -> Result<PathBuf, String> {
     let out = repo.git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
     let common = PathBuf::from(out.trim());
-    if common.file_name().is_some_and(|n| n == ".git") {
-        if let Some(parent) = common.parent() {
-            return Ok(parent.to_path_buf());
-        }
+    if common.file_name().is_some_and(|n| n == ".git")
+        && let Some(parent) = common.parent()
+    {
+        return Ok(parent.to_path_buf());
     }
     Err("bare repositories aren't supported".into())
 }

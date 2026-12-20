@@ -151,10 +151,18 @@ pub struct Tracker {
     last_alert: Option<Instant>,
     /// The commit the folder was at when the session started: what "review changes" compares against.
     pub base: Option<String>,
+    base_record: BaseRecord,
+}
+
+/// Where the session's base stands between starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BaseRecord {
+    /// Nothing to do.
+    Settled,
     /// The agent just left the shell and nobody has recorded its base yet.
-    started: bool,
+    Needed,
     /// The base came from a saved state: the first start is a resume and keeps it.
-    keep_base: bool,
+    Restored,
 }
 
 impl Tracker {
@@ -171,20 +179,23 @@ impl Tracker {
             pending: None,
             last_alert: None,
             base: None,
-            started: false,
-            keep_base: false,
+            base_record: BaseRecord::Settled,
         }
     }
 
     /// True once per session start (the tracker left the shell state).
     pub fn take_start(&mut self) -> bool {
-        std::mem::take(&mut self.started)
+        let needed = self.base_record == BaseRecord::Needed;
+        if needed {
+            self.base_record = BaseRecord::Settled;
+        }
+        needed
     }
 
     /// Adopt the base saved with a pane; it survives the first start, which is the resume.
     pub fn restore_base(&mut self, base: Option<String>) {
         self.base = base.filter(|b| crate::git::is_commit_hash(b));
-        self.keep_base = self.base.is_some();
+        self.base_record = if self.base.is_some() { BaseRecord::Restored } else { BaseRecord::Settled };
     }
 
     fn set(&mut self, state: AgentState, now: Instant) -> bool {
@@ -192,7 +203,10 @@ impl Tracker {
             return false;
         }
         if self.state == AgentState::Shell {
-            self.started = !std::mem::take(&mut self.keep_base);
+            self.base_record = match self.base_record {
+                BaseRecord::Restored => BaseRecord::Settled,
+                _ => BaseRecord::Needed,
+            };
         }
         self.state = state;
         self.unseen = state == AgentState::Done;
