@@ -138,7 +138,7 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   mode. Agents and full-screen programs are skipped; `purr sound` and `purr banner` apply.
 - **Palette.** `cmd+k` searches sessions and commands together: every pane across windows (waiting ones first, longest-waiting first,
   fuzzy-matched on workspace, branch, agent, title and folder), then commands with their shortcut: go to a workspace
-  or tab, new workspace or tab, splits, layouts, panels, font size, agent mode settings, reopening a workspace, ….
+  or tab, new workspace or tab, splits, layouts, panels, font size, agent mode settings, reopening a workspace, forgetting saved scrollback, ….
   Start the query with `>` for commands only, or `?` (or "Show keyboard shortcuts") for every shortcut; enter runs it.
 - **Hooks.** `purr hooks install claude` and `purr hooks install codex` add purr's hook to `~/.claude/settings.json`
   and `~/.codex/config.toml` (backups: `<file>.purr-bak-<time>`) for exact states and session ids. Gemini isn't supported yet.
@@ -166,6 +166,10 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   On quit (`cmd+q`) it is saved with each workspace's window slot; on the next launch with agent mode as the default,
   purr reopens those windows with fresh shells in the saved folders and types `claude --resume <id>` (or the
   Codex / Gemini equivalent) without running it. With agent mode off, saved workspaces are ignored and left in the file.
+  On quit, each pane's scrollback (the last 5,000 lines, colours kept, not full-screen apps) is saved under
+  `scrollback/` next to it (files `0600`, folder `0700`). The next launch shows it dimmed above a
+  "restored from …" divider and deletes the file. Closing a workspace deletes its files, and "Forget saved
+  scrollback" in the palette deletes them all.
 
 ## Snippets
 

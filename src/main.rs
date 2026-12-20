@@ -30,6 +30,7 @@ mod pane;
 mod permission;
 mod platform;
 mod process;
+mod scrollback;
 mod search;
 mod snippets;
 mod state;

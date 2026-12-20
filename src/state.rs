@@ -83,6 +83,16 @@ pub struct SavedPane {
     pub session_id: Option<String>,
     /// The commit the folder was at when the session started, for "review changes".
     pub session_base: Option<String>,
+    /// Key of the file in `scrollback/` holding this pane's last output (see `scrollback`).
+    pub scrollback: Option<String>,
+    /// The pane's output on its way to that file; never written to state.toml.
+    #[serde(skip)]
+    pub history: Option<String>,
+}
+
+/// Every scrollback key the state refers to.
+pub fn history_keys(state: &State) -> std::collections::HashSet<String> {
+    state.workspaces.iter().flat_map(|w| &w.tabs).flat_map(|t| &t.panes).filter_map(|p| p.scrollback.clone()).collect()
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -184,6 +194,8 @@ mod tests {
                                 agent: Some("claude".into()),
                                 session_id: Some("abc".into()),
                                 session_base: Some("a".repeat(40)),
+                                scrollback: Some("3-0-0".into()),
+                                history: None,
                             },
                             SavedPane::default(),
                         ],
@@ -199,6 +211,24 @@ mod tests {
             }],
         };
         assert_eq!(from_toml(&to_toml(&s)).unwrap(), s);
+    }
+
+    #[test]
+    fn history_keys_collects_every_scrollback_key() {
+        let pane = |key: Option<&str>| SavedPane { scrollback: key.map(String::from), ..SavedPane::default() };
+        let tab = |panes| SavedTab { panes, ..SavedTab::default() };
+        let ws = |tabs| SavedWorkspace { tabs, ..SavedWorkspace::default() };
+        let s = State {
+            workspaces: vec![
+                ws(vec![tab(vec![pane(Some("1-0-0")), pane(None)]), tab(vec![pane(Some("1-1-0"))])]),
+                ws(vec![tab(vec![pane(Some("2-0-0"))])]),
+            ],
+            ..State::default()
+        };
+        let keys = history_keys(&s);
+        assert_eq!(keys.len(), 3);
+        assert!(keys.contains("1-1-0") && keys.contains("2-0-0"));
+        assert!(history_keys(&State::default()).is_empty());
     }
 
     #[test]
