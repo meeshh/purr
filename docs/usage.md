@@ -133,6 +133,9 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   the pane (it's the active pane of the focused window). purr spots Claude Code, Codex, Gemini,
   OpenCode, Aider, Amp, Goose, Cursor Agent, Copilot and Qwen by their process. Without hooks, `working` turns into
   `done` after 3 s of quiet output; a bell or an OSC 9/777 notification means `waiting`.
+  With Claude's hooks, a session that starts, is cleared (`/clear`) or sits idle at its prompt reads `done` without
+  the `●` or an alert, so an interrupted turn (which never reports finishing) settles within a minute, and only a
+  permission or question prompt reads `waiting`. A Gemini CLI session that starts also reads plain `done`.
 - **Alerts.** When a pane starts waiting or finishes and you aren't looking at it, purr plays a sound (Glass / Pop)
   and shows a banner titled with the agent (and workspace), with the pane's title below; clicking it jumps to the pane. `purr sound on|off` and `purr banner on|off` mute them.
   macOS asks for notification permission on the first banner (banners need the installed `purr.app`).

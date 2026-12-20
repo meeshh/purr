@@ -115,7 +115,8 @@ pub enum Foreground {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum HookEvent {
-    Started,
+    /// At its prompt with nothing to report: a session (re)started, or a prompt left idle. Never alerts.
+    Idle,
     Working,
     Waiting,
     Done,
@@ -266,19 +267,23 @@ impl Tracker {
                     self.session_id = sid;
                 }
                 match event {
-                    HookEvent::Started => {
-                        if self.state == AgentState::Shell {
-                            self.set(AgentState::Working, now)
-                        } else {
-                            false
-                        }
-                    }
+                    HookEvent::Idle => self.idle(now),
                     HookEvent::Working => self.set(AgentState::Working, now),
                     HookEvent::Waiting => self.set(AgentState::Waiting, now),
                     HookEvent::Done => self.set(AgentState::Done, now),
                 }
             }
         }
+    }
+
+    /// Done without news: no `●` and no alert. Ends a turn that `Stop` never closed (an interrupt, `/clear`).
+    fn idle(&mut self, now: Instant) -> bool {
+        let changed = self.state != AgentState::Done && self.set(AgentState::Done, now);
+        if changed {
+            self.unseen = false;
+            self.pending = None;
+        }
+        changed
     }
 
     /// You looked at the pane: a finished agent is no longer news.
@@ -436,7 +441,7 @@ mod tests {
         assert!(t.take_start());
         assert!(!t.take_start());
         let mut h = Tracker::new(now);
-        h.on(Signal::Hook(HookEvent::Started, None), now);
+        h.on(Signal::Hook(HookEvent::Idle, None), now);
         assert!(h.take_start());
     }
 
@@ -534,9 +539,10 @@ mod tests {
     fn hooks_override_heuristics() {
         let t0 = Instant::now();
         let mut t = Tracker::new(t0);
-        assert!(t.on(Signal::Hook(HookEvent::Started, Some("sid".into())), t0));
+        assert!(t.on(Signal::Hook(HookEvent::Idle, Some("sid".into())), t0));
         assert!(t.hooked);
         assert_eq!(t.session_id.as_deref(), Some("sid"));
+        assert!(t.on(Signal::Hook(HookEvent::Working, None), t0));
         // Quiet output does not end a hooked turn.
         assert!(!t.on(Signal::Tick, t0 + Duration::from_secs(10)));
         assert!(t.on(Signal::Hook(HookEvent::Done, None), t0 + Duration::from_secs(11)));
@@ -547,6 +553,26 @@ mod tests {
         assert!(t.on(Signal::Foreground(Foreground::Shell), t0 + Duration::from_secs(13)));
         assert!(!t.hooked);
         assert_eq!(t.session_id.as_deref(), Some("sid"));
+    }
+
+    #[test]
+    fn idle_ends_a_stuck_turn_quietly() {
+        let t0 = Instant::now();
+        let mut t = Tracker::new(t0);
+        t.on(Signal::Hook(HookEvent::Idle, None), t0);
+        assert_eq!((t.state, t.unseen), (AgentState::Done, false));
+        // Typed at a permission prompt, then interrupted or `/clear`ed: no Stop comes.
+        t.on(Signal::Hook(HookEvent::Waiting, None), t0);
+        t.on(Signal::Input, t0);
+        assert_eq!(t.state, AgentState::Working);
+        assert!(t.on(Signal::Hook(HookEvent::Idle, None), t0));
+        assert_eq!((t.state, t.unseen), (AgentState::Done, false));
+        assert_eq!(t.take_alert(t0 + Duration::from_secs(60)), None);
+        // A finished turn keeps its `●` when the prompt goes idle.
+        t.on(Signal::Hook(HookEvent::Working, None), t0);
+        t.on(Signal::Hook(HookEvent::Done, None), t0);
+        assert!(!t.on(Signal::Hook(HookEvent::Idle, None), t0));
+        assert!(t.unseen);
     }
 
     #[test]

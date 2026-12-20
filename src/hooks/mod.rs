@@ -100,9 +100,9 @@ fn decision_json(d: Decision) -> String {
 fn parse_claude_hook(input: &str) -> Option<Parsed> {
     let v: Value = serde_json::from_str(input).ok()?;
     let event = match v.get("hook_event_name")?.as_str()? {
-        "SessionStart" => HookEvent::Started,
+        "SessionStart" => HookEvent::Idle,
         "UserPromptSubmit" | "PreToolUse" => HookEvent::Working,
-        "Notification" => HookEvent::Waiting,
+        "Notification" => notification_event(&v)?,
         "Stop" => HookEvent::Done,
         "PermissionRequest" => {
             let tool = v.get("tool_name").and_then(Value::as_str).unwrap_or("").to_string();
@@ -117,7 +117,7 @@ fn parse_claude_hook(input: &str) -> Option<Parsed> {
 fn parse_gemini_hook(input: &str) -> Option<Parsed> {
     let v: Value = serde_json::from_str(input).ok()?;
     let event = match v.get("hook_event_name")?.as_str()? {
-        "SessionStart" => HookEvent::Started,
+        "SessionStart" => HookEvent::Idle,
         "BeforeAgent" | "BeforeTool" => HookEvent::Working,
         "Notification" => HookEvent::Waiting,
         "AfterAgent" => HookEvent::Done,
@@ -125,6 +125,16 @@ fn parse_gemini_hook(input: &str) -> Option<Parsed> {
     };
     let session = v.get("session_id").and_then(Value::as_str).map(str::to_string);
     Some(Parsed::Event(event, session))
+}
+
+/// Claude's notifications: a prompt idle for a minute means it's at its prompt, not that it wants you
+/// (it also comes after an interrupt, which has no `Stop`); a login note is nothing; the rest ask for you.
+fn notification_event(v: &Value) -> Option<HookEvent> {
+    match v.get("notification_type").and_then(Value::as_str) {
+        Some("idle_prompt") => Some(HookEvent::Idle),
+        Some("auth_success") => None,
+        _ => Some(HookEvent::Waiting),
+    }
 }
 
 /// The one string of a tool's input worth showing: its command, file, address or search.
@@ -159,7 +169,7 @@ mod tests {
     #[test]
     fn gemini_hook_events() {
         let cases = [
-            ("SessionStart", HookEvent::Started),
+            ("SessionStart", HookEvent::Idle),
             ("BeforeAgent", HookEvent::Working),
             ("BeforeTool", HookEvent::Working),
             ("Notification", HookEvent::Waiting),
@@ -172,6 +182,23 @@ mod tests {
         }
         assert!(parse_gemini_hook(r#"{"hook_event_name":"AfterTool"}"#).is_none());
         assert!(parse_gemini_hook("not json").is_none());
+    }
+
+    fn event_of(input: &str) -> Option<HookEvent> {
+        match parse_claude_hook(input) {
+            Some(Parsed::Event(e, _)) => Some(e),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn idle_prompts_and_restarts_are_not_waiting() {
+        let n = |t: &str| event_of(&format!(r#"{{"hook_event_name":"Notification","notification_type":"{t}"}}"#));
+        assert_eq!(n("idle_prompt"), Some(HookEvent::Idle));
+        assert_eq!(n("permission_prompt"), Some(HookEvent::Waiting));
+        assert_eq!(n("auth_success"), None);
+        assert_eq!(event_of(r#"{"hook_event_name":"Notification"}"#), Some(HookEvent::Waiting));
+        assert_eq!(event_of(r#"{"hook_event_name":"SessionStart","source":"clear"}"#), Some(HookEvent::Idle));
     }
 
     fn permission_of(input: &str) -> (String, String) {
