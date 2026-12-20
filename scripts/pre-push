@@ -7,11 +7,15 @@
 #   git config hook.purr-checks.command 'test ! -x scripts/pre-push || scripts/pre-push'
 #
 # Git passes "<local ref> <local sha> <remote ref> <remote sha>" per ref on stdin.
+#
+# The checks run on the commit being pushed, in a temporary worktree of it, not on the files of the checkout the
+# push runs from: `git push origin some-branch` from a checkout of main (as Lisa does) would otherwise check main.
 set -eu
-cd "$(git rev-parse --show-toplevel)"
+top=$(git rev-parse --show-toplevel)
+cd "$top"
 
 zero=0000000000000000000000000000000000000000
-needs_checks=false
+shas=""
 while read -r _local_ref local_sha remote_ref _remote_sha; do
   case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
   [ "$local_sha" = "$zero" ] && continue # deleting a branch
@@ -21,12 +25,31 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
     | grep -qvE '^(docs/|roadmap/|assets/)|\.md$'; then
     continue
   fi
-  needs_checks=true
+  case " $shas " in *" $local_sha "*) ;; *) shas="$shas $local_sha" ;; esac
 done
 
-if [ "$needs_checks" = true ]; then
-  echo "pre-push: running scripts/check.sh (CI leaves this repository's branches to it)"
-  # Git exports GIT_DIR and friends to hooks; the git view's tests make repositories of their own.
-  unset $(git rev-parse --local-env-vars)
-  scripts/check.sh
-fi
+[ -z "$shas" ] && exit 0
+
+# Git exports GIT_DIR and friends to hooks; the git view's tests make repositories of their own.
+unset $(git rev-parse --local-env-vars)
+# Share the checkout's build cache, so a check rebuilds only purr itself.
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$top/target}"
+
+tmp=""
+cleanup() {
+  if [ -n "$tmp" ]; then
+    git -C "$top" worktree remove --force "$tmp" 2>/dev/null || rm -rf "$tmp"
+    git -C "$top" worktree prune
+    tmp=""
+  fi
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+
+for sha in $shas; do
+  echo "pre-push: running scripts/check.sh on $(git rev-parse --short "$sha") (CI leaves this repository's branches to it)"
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/purr-pre-push.XXXXXX")
+  git worktree add --quiet --detach "$tmp" "$sha"
+  "$tmp/scripts/check.sh"
+  cleanup
+done

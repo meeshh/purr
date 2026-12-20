@@ -38,7 +38,8 @@ clippy runs only on your machine, so register the pre-push hook (steps at the to
 run before every push.
 
 Branches of this repository (the maintainer's and Lisa's) skip that CI job: the checks run on the maintainer's
-Mac before the push instead, through `scripts/pre-push` (registration steps at the top of that file).
+Mac before the push instead, through `scripts/pre-push` (registration steps at the top of that file). The hook checks the commit being pushed, in a temporary worktree, so a push from a checkout of another
+branch checks what is pushed.
 
 purr also builds on Linux (x86_64 and aarch64), and CI builds and tests it there on every pull request, this
 repository's branches included. On Debian or Ubuntu, install the build dependencies first: `sudo apt-get install
