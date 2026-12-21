@@ -33,6 +33,7 @@ jobs:
     # capacity and cancelled releases before they started). Only tag pushes start this workflow, so no fork's
     # code runs there.
     runs-on: ${{ vars.LOCAL_RUNNERS == 'true' && fromJSON('["self-hosted","macOS"]') || 'macos-latest' }}
+    timeout-minutes: 60
     permissions:
       contents: write
     outputs:
@@ -131,6 +132,7 @@ jobs:
     name: update the Homebrew tap
     needs: build
     runs-on: ${{ vars.LOCAL_RUNNERS == 'true' && fromJSON('["self-hosted","macOS"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Write Casks/purr.rb and push it
