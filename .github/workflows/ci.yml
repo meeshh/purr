@@ -31,6 +31,7 @@ jobs:
     # on that Mac. Pushes to main and the weekly run use the self-hosted Mac, which keeps target/ between runs.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ vars.LOCAL_RUNNERS == 'true' && github.event_name != 'pull_request' && fromJSON('["self-hosted","macOS"]') || 'macos-latest' }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -46,6 +47,7 @@ jobs:
     # In ci/linux.Dockerfile's Ubuntu 22.04 through scripts/linux.sh, on a self-hosted Mac (x86_64 emulated) or
     # on GitHub's runner for the architecture.
     runs-on: ${{ (vars.LOCAL_RUNNERS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","macOS"]') || matrix.hosted }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -56,11 +58,25 @@ jobs:
             hosted: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
-      - run: scripts/linux.sh --arch ${{ matrix.arch }} --cache test -- 'cargo fmt --check && cargo test --locked'
+      # The tests take seconds, but x86_64 under Rosetta on a busy Mac can deadlock a test process now and then (all
+      # threads parked, git children never reaped). So the run gets 5 minutes after the build, and a run that times
+      # out (124) gets one more try. A failing test fails at once; a test that really hangs times out twice.
+      - name: fmt and tests
+        shell: bash
+        run: |
+          build='cargo fmt --check && cargo test --locked --no-run'
+          for attempt in 1 2; do
+            status=0
+            scripts/linux.sh --arch ${{ matrix.arch }} --cache test -- "$build && timeout 300 cargo test --locked" || status=$?
+            [ "$status" -eq 124 ] || exit "$status"
+            echo "::warning::the tests hung (attempt $attempt of 2), after 5 minutes"
+          done
+          exit 124
 
   audit:
     name: dependency advisories
     runs-on: ${{ (vars.LOCAL_RUNNERS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","macOS"]') || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: taiki-e/install-action@v2

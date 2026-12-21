@@ -57,9 +57,18 @@ image="purr-linux:$arch"
 # Status to stderr, so a caller can read the command's own last line (linux/release.sh prints the tarball).
 docker build --quiet --platform "$platform" --tag "$image" --file "$here/ci/linux.Dockerfile" "$here/ci" >&2
 volumes="purr-linux-$arch-$cache"
-exec docker run --rm --init --platform "$platform" \
+# A named container, removed when this script ends however it ends: a cancelled CI job (SIGINT, then SIGTERM)
+# or a ctrl+c would otherwise leave it running, and a hung one would hold the runner's Docker forever.
+name="purr-linux-$arch-$cache-$$"
+cleanup() { docker rm --force "$name" > /dev/null 2>&1 || true; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+# In the background, so the traps run as soon as a signal comes rather than after docker run returns.
+docker run --rm --init --name "$name" --platform "$platform" \
   --volume "$src:/src" --workdir /src \
   --volume "$volumes-target:/src/target" \
   --volume "$volumes-registry:/usr/local/cargo/registry" \
   --env CARGO_TERM_COLOR --env RUSTFLAGS --env PURR_VERSION --env TARGET \
-  "$image" bash -c 'rustup update --no-self-update stable > /dev/null 2>&1 || true; '"$*"
+  "$image" bash -c 'rustup update --no-self-update stable > /dev/null 2>&1 || true; '"$*" &
+wait $!

@@ -24,6 +24,7 @@ jobs:
     # A self-hosted Mac when the LOCAL_RUNNERS variable is true (x86_64 emulated), else GitHub's runner for the
     # architecture. Either way the build runs in ci/linux.Dockerfile's Ubuntu 22.04 (glibc 2.35).
     runs-on: ${{ vars.LOCAL_RUNNERS == 'true' && fromJSON('["self-hosted","macOS"]') || matrix.runner }}
+    timeout-minutes: 60
     permissions:
       contents: write
     strategy:
