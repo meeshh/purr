@@ -98,6 +98,9 @@ impl ApplicationHandler<UserEvent> for App {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let Some(gpu) = self.gpu.as_ref() else { return };
         let Some(win) = self.windows.get_mut(&id) else { return };
+        if !matches!(event, WindowEvent::RedrawRequested) {
+            win.view_changed();
+        }
         let request = match event {
             WindowEvent::CloseRequested => Some(AppRequest::CloseOsWindow),
             WindowEvent::RedrawRequested => {
@@ -153,6 +156,10 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        // A terminal's own events change only its pane; anything else may change how any pane looks.
+        if !matches!(event, UserEvent::Term(..)) {
+            self.windows.values_mut().for_each(OsWindow::view_changed);
+        }
         match event {
             UserEvent::Term(pane_id, event) => self.term_event(event_loop, pane_id, event),
             UserEvent::Control(cmd @ Command::Permission { .. }, reply) => self.permission_request(cmd, reply),
@@ -192,6 +199,7 @@ impl ApplicationHandler<UserEvent> for App {
 impl App {
     fn term_event(&mut self, event_loop: &ActiveEventLoop, pane_id: PaneId, event: TermEvent) {
         let Some(win) = self.window_of(pane_id) else { return };
+        win.pane_changed(pane_id);
         // OSC 52: reads are refused, so a program can't quietly pull what you copied
         // elsewhere. Writes are taken only from the pane you are typing in, so output
         // in a background pane (a remote host, a file being printed) can't swap the

@@ -192,7 +192,9 @@ impl Canvas {
             width: width.max(1),
             height: height.max(1),
             present_mode: wgpu::PresentMode::Fifo,
-            desired_maximum_frame_latency: 2,
+            // One frame queued, not two: a key press reaches the screen a frame sooner. `PURR_STATS` shows
+            // whether that costs frames under heavy output.
+            desired_maximum_frame_latency: 1,
             alpha_mode,
             view_formats: vec![],
             color_space: wgpu::SurfaceColorSpace::Auto,

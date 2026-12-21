@@ -1,6 +1,7 @@
 //! Rasterizes glyphs with CoreText or fontconfig (via crossfont) into one texture atlas.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crossfont::{BitmapBuffer, FontDesc, FontKey, GlyphKey, Rasterize, Rasterizer, Size, Slant, Style, Weight};
 
@@ -8,6 +9,13 @@ use crate::blocks;
 use crate::config::{FALLBACK_FONT_FAMILY, FONT_FAMILY};
 
 pub const ATLAS_SIZE: u32 = 2048;
+
+/// Hands out atlas generations, unique across every cache, so a new cache never repeats an old one's.
+static GENERATIONS: AtomicU64 = AtomicU64::new(0);
+
+fn next_generation() -> u64 {
+    GENERATIONS.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FontStyle {
@@ -57,6 +65,9 @@ pub struct GlyphCache {
     row_h: u32,
     /// Set when the atlas filled up and was cleared, so the frame should be redrawn.
     pub overflowed: bool,
+    /// Changes whenever glyphs already placed in the atlas may have moved, so instances kept from an earlier
+    /// frame are stale.
+    pub generation: u64,
 }
 
 /// Loads the regular face of `FONT_FAMILY`, or of `FALLBACK_FONT_FAMILY` when that isn't installed.
@@ -111,6 +122,7 @@ impl GlyphCache {
             y: 1,
             row_h: 0,
             overflowed: false,
+            generation: next_generation(),
         })
     }
 
@@ -189,6 +201,7 @@ impl GlyphCache {
             self.y = 1;
             self.row_h = 0;
             self.overflowed = true;
+            self.generation = next_generation();
         }
         let pos = (self.x, self.y);
         self.x += w + 1;

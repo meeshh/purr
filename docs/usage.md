@@ -359,5 +359,10 @@ To turn the daily check off, set `update_check = false` in `state.toml` (in `~/L
 
 ## Debugging
 
-`PURR_SNAPSHOT=/path/frame.bmp` saves each rendered frame. Debug builds also take
+`PURR_SNAPSHOT=/path/frame.bmp` saves each rendered frame. `PURR_STATS=1` writes frame timings to stderr once a second while
+purr draws (`PURR_STATS=/path/stats.log` appends them to a file): frames drawn, the time to build and to submit
+them (average/most), how many panes were drawn again and how many reused from the last frame, and the time from a
+key press to the next frame. A pane is drawn again only when its output changed or the window got an event, so
+output streaming in one pane leaves the others alone. `scripts/bench.sh` (run in a pane) prints plain, coloured
+and Unicode output and reports how fast the terminal took it. Debug builds also take
 `PURR_DEMO="new_window,new_tab,next_layout,git"` and `PURR_DEMO_TYPE="ls"` to set up a scene without a keyboard.

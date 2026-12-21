@@ -1,11 +1,11 @@
-//! Turning the window's state into GPU instances. This file draws the panes, their frames and cursors; the tab bar and sidebar are in `chrome.rs` and the palette in `palette_view.rs`.
+//! Turning the window's state into GPU instances. This file draws the panes' frames and puts the layers in
+//! order; the cells are in `cells.rs`, the tab bar and sidebar in `chrome.rs` and the palette in `palette_view.rs`.
+
+use std::time::Instant;
 
 use alacritty_terminal::event::WindowSize;
-use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::Point;
-use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
-use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
+use alacritty_terminal::vte::ansi::{Color, NamedColor};
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton};
 
@@ -16,9 +16,9 @@ use crate::gpu::{Frame, Gpu, Instance};
 use crate::gpu_images::ImageQuad;
 use crate::layout::Rect;
 use crate::pane::{PaneId, Program};
+use crate::stats::FrameTimes;
 
-use super::images::{ImageView, push_quads};
-use super::prompts::{Margin, failed_rects};
+use super::cells::PaneLook;
 use super::{OsWindow, clip, rgba};
 
 /// The frame being built. Shapes go in `back` and text in `front`, so a highlight never covers a glyph.
@@ -58,25 +58,9 @@ pub(super) struct RowSpot {
     pub selected: bool,
 }
 
-/// How a pane's cells are drawn: where, whether its cursor is the focused block, and the text's opacity.
-#[derive(Clone, Copy)]
-struct PaneLook {
-    area: Rect,
-    focused: bool,
-    alpha: f32,
-}
-
-/// Where one cell is drawn, how many columns wide, and its text colour.
-struct CellSpot {
-    at: [f32; 2],
-    width: f32,
-    fg: [f32; 4],
-    /// Underlined as the link under the mouse.
-    underline: bool,
-}
-
 impl OsWindow {
     pub fn render(&mut self, gpu: &Gpu) {
+        let start = Instant::now();
         let mut p = Painter::new(gpu);
         // The window is cleared at the sidebar's opacity, and everything right of the sidebar is
         // brought back up to the terminal's: a over b gives a + b(1 - a).
@@ -93,6 +77,8 @@ impl OsWindow {
         for id in ids {
             self.draw_pane(&mut p, id);
         }
+        let geometry = &self.geometry;
+        self.caches.keep(|id| geometry.contains_key(id));
         self.draw_git(&mut p);
         self.draw_tab_bar(&mut p);
         self.draw_sidebar(&mut p);
@@ -110,7 +96,11 @@ impl OsWindow {
         self.draw_paste_confirm(&mut p);
         p.raise();
         let frame = Frame { clear: rgba(theme::BACKGROUND, clear_alpha), instances: &p.back, split: p.split, images: &p.images };
+        let (built, instances) = (Instant::now(), p.back.len() + p.images.len());
         self.canvas.render(gpu, frame);
+        if let Some(stats) = self.stats.as_mut() {
+            stats.frame(FrameTimes { start, built, done: Instant::now(), instances });
+        }
         if std::mem::take(&mut self.glyphs.overflowed) {
             self.window.request_redraw();
         }
@@ -153,97 +143,6 @@ impl OsWindow {
         self.draw_cells(p, id, PaneLook { area: g.text, focused: is_active && self.focused && typing, alpha });
     }
 
-    fn draw_cells(&mut self, p: &mut Painter, id: PaneId, look: PaneLook) {
-        let Some(pane) = self.panes.get(&id) else { return };
-        let term = pane.term.clone();
-        let shared_marks = pane.marks.clone();
-        let images = pane.images.clone();
-        let term = term.lock();
-        let content = term.renderable_content();
-        let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
-        let offset = content.display_offset as i32;
-        let cursor = content.cursor;
-        let cursor_at = (cursor.point.line.0 + offset, cursor.point.column.0);
-        let block_cursor = look.focused && cursor.shape == CursorShape::Block;
-        let tints = self.search_tints(id, &term);
-        let hover = self.hovered_span(id);
-
-        for cell in content.display_iter {
-            if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
-                continue;
-            }
-            let (line, col) = (cell.point.line.0 + offset, cell.point.column.0);
-            let at = [(look.area.x + col as f32 * cw).round(), (look.area.y + line as f32 * ch).round()];
-            let width = if cell.flags.contains(Flags::WIDE_CHAR) { 2.0 * cw } else { cw };
-            let marks = Marks {
-                cursor: block_cursor && (line, col) == cursor_at,
-                selected: content.selection.is_some_and(|s| s.contains(cell.point)),
-                tint: tints.as_ref().and_then(|t| t.at(cell.point)),
-            };
-            let (fg, bg) = cell_colors(cell.cell, content.colors, marks);
-            if let Some(bg) = bg {
-                p.back.push(Instance::rect(Rect::new(at[0], at[1], width, ch), rgba(bg, 1.0)));
-            }
-            let underline = is_hovered(hover.as_ref(), cell.cell, cell.point);
-            self.draw_cell_text(p, cell.cell, CellSpot { at, width, fg: rgba(fg, look.alpha), underline });
-        }
-
-        // A red mark in the padding beside each prompt whose command failed.
-        let width = (2.0 * self.scale()).round().max(1.0);
-        let margin = Margin { x: look.area.x - width - 1.0, y: look.area.y, cell_h: ch, width };
-        let marks = shared_marks.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        for rect in failed_rects(&term, &marks, margin) {
-            p.back.push(Instance::rect(rect, rgba(theme::FAILED_MARK, look.alpha)));
-        }
-        let view = ImageView::new(look.area, [cw, ch], &term, &marks);
-        push_quads(&images, &view, &mut p.images);
-        drop(marks);
-
-        // The cursor, unless it's a focused block (drawn with its cell above).
-        let (line, col) = cursor_at;
-        if cursor.shape != CursorShape::Hidden && !block_cursor && line >= 0 && (line as usize) < term.screen_lines() {
-            let at = [(look.area.x + col as f32 * cw).round(), (look.area.y + line as f32 * ch).round()];
-            self.draw_cursor(p, at, cursor.shape);
-        }
-    }
-
-    /// A cell's glyph, underline and strikeout.
-    fn draw_cell_text(&mut self, p: &mut Painter, cell: &Cell, spot: CellSpot) {
-        let flags = cell.flags;
-        if cell.c != ' ' && cell.c != '\t' && !flags.contains(Flags::HIDDEN) {
-            let style = match (flags.contains(Flags::BOLD), flags.contains(Flags::ITALIC)) {
-                (true, true) => FontStyle::BoldItalic,
-                (true, false) => FontStyle::Bold,
-                (false, true) => FontStyle::Italic,
-                (false, false) => FontStyle::Regular,
-            };
-            if let Some(g) = self.glyph(p.gpu, (cell.c, style)) {
-                p.front.push(Instance::glyph(self.place(&g, spot.at), g.uv, spot.fg, g.colored));
-            }
-        }
-        let m = &self.glyphs.metrics;
-        let [x, y] = spot.at;
-        if flags.intersects(Flags::ALL_UNDERLINES) || spot.underline {
-            p.front.push(Instance::rect(Rect::new(x, y + m.underline_pos, spot.width, m.underline_thickness), spot.fg));
-        }
-        if flags.contains(Flags::STRIKEOUT) {
-            p.front.push(Instance::rect(Rect::new(x, y + m.strikeout_pos, spot.width, m.underline_thickness), spot.fg));
-        }
-    }
-
-    /// A beam, underline or hollow-block cursor in the cell at `at`.
-    fn draw_cursor(&self, p: &mut Painter, at: [f32; 2], shape: CursorShape) {
-        let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
-        let [x, y] = at;
-        let color = rgba(theme::CURSOR, 1.0);
-        let thick = (self.scale() * 1.5).round().max(1.0);
-        match shape {
-            CursorShape::Beam => p.front.push(Instance::rect(Rect::new(x, y, thick, ch), color)),
-            CursorShape::Underline => p.front.push(Instance::rect(Rect::new(x, y + ch - thick, cw, thick), color)),
-            _ => push_frame(&mut p.front, Rect::new(x, y, cw, ch), thick, color),
-        }
-    }
-
     /// Draws `text` into the front layer. Returns the columns used.
     pub(super) fn draw_text(&mut self, p: &mut Painter, text: &Text) -> usize {
         let cw = self.glyphs.metrics.cell_w;
@@ -262,12 +161,12 @@ impl OsWindow {
         used
     }
 
-    fn glyph(&mut self, gpu: &Gpu, key: (char, FontStyle)) -> Option<Glyph> {
+    pub(super) fn glyph(&mut self, gpu: &Gpu, key: (char, FontStyle)) -> Option<Glyph> {
         self.glyphs.get(&gpu.queue, &self.canvas.atlas, key)
     }
 
     /// Where a glyph's top-left corner goes for a cell whose top-left corner is `cell`.
-    fn place(&self, g: &Glyph, cell: [f32; 2]) -> [f32; 2] {
+    pub(super) fn place(&self, g: &Glyph, cell: [f32; 2]) -> [f32; 2] {
         [(cell[0] + g.left).round(), (cell[1] + self.glyphs.metrics.baseline - g.top).round()]
     }
 
@@ -289,49 +188,6 @@ impl OsWindow {
     }
 }
 
-/// Why a cell is highlighted, if it is: it has the block cursor, it is selected, or it is in a search match
-/// (a text colour, `None` for the cell's own, and a background).
-struct Marks {
-    cursor: bool,
-    selected: bool,
-    tint: Option<(Option<Rgb>, Rgb)>,
-}
-
-/// Whether `cell` is part of the link under the mouse.
-fn is_hovered(hover: Option<&crate::links::Span>, cell: &Cell, point: Point) -> bool {
-    hover.is_some_and(|s| s.contains(cell, point))
-}
-
-/// A cell's text colour and, unless it is the terminal's own background, its background colour, after dim and
-/// inverse. The block cursor, then the selection, then a search match replace them.
-fn cell_colors(cell: &Cell, colors: &Colors, marks: Marks) -> (Rgb, Option<Rgb>) {
-    if marks.cursor {
-        return (theme::CURSOR_TEXT, Some(theme::CURSOR));
-    }
-    if marks.selected {
-        return (theme::SELECTION_FG, Some(theme::SELECTION_BG));
-    }
-    let (fg, bg) = plain_colors(cell, colors);
-    match marks.tint {
-        Some((tint_fg, tint_bg)) => (tint_fg.unwrap_or(fg), Some(tint_bg)),
-        None => (fg, bg),
-    }
-}
-
-fn plain_colors(cell: &Cell, colors: &Colors) -> (Rgb, Option<Rgb>) {
-    let mut fg = resolve(cell.fg, colors);
-    let mut bg = resolve(cell.bg, colors);
-    let mut own_bg = cell.bg != Color::Named(NamedColor::Background);
-    if cell.flags.contains(Flags::DIM) {
-        fg = theme::dim(fg);
-    }
-    if cell.flags.contains(Flags::INVERSE) {
-        std::mem::swap(&mut fg, &mut bg);
-        own_bg = true;
-    }
-    (fg, own_bg.then_some(bg))
-}
-
 pub(super) fn push_frame(out: &mut Vec<Instance>, r: Rect, t: f32, color: [f32; 4]) {
     out.push(Instance::rect(Rect::new(r.x, r.y, r.w, t), color));
     out.push(Instance::rect(Rect::new(r.x, r.y + r.h - t, r.w, t), color));
@@ -339,7 +195,7 @@ pub(super) fn push_frame(out: &mut Vec<Instance>, r: Rect, t: f32, color: [f32; 
     out.push(Instance::rect(Rect::new(r.x + r.w - t, r.y + t, t, r.h - 2.0 * t), color));
 }
 
-fn resolve(color: Color, colors: &Colors) -> Rgb {
+pub(super) fn resolve(color: Color, colors: &Colors) -> Rgb {
     match color {
         Color::Spec(c) => [c.r, c.g, c.b],
         Color::Indexed(i) => colors[i as usize].map_or_else(|| theme::indexed(i), |c| [c.r, c.g, c.b]),

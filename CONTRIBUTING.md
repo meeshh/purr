@@ -139,12 +139,13 @@ feat(palette): search sessions by git branch
 | --- | --- |
 | `src/main.rs` | startup: the CLI, the shell, the event loop |
 | `src/app/` | the app: its OS windows and saved state (`mod.rs`), event-loop callbacks (`events.rs`), and menu, palette and socket commands (`commands.rs`) |
-| `src/window/` | one OS window: workspaces, tabs and panes, input, drawing (`draw.rs`, `chrome.rs`), the palette and agent alerts |
+| `src/window/` | one OS window: workspaces, tabs and panes, input, drawing (`draw.rs`, `cells.rs` with each pane's cached instances in `pane_cache.rs`, `chrome.rs`), the palette and agent alerts |
 | `src/pane.rs` | a shell in a PTY, with alacritty's terminal state |
 | `src/agents.rs` | spotting coding agents and tracking whether they're working, waiting or done |
 | `src/cli.rs`, `src/cli_pane.rs`, `src/ipc.rs` | the `purr` command (`purr pane` in its own file) and the socket it talks to the running app over |
 | `src/bindings.rs`, `src/input.rs` | shortcuts, and keys and mouse events as bytes for the terminal |
 | `src/gpu.rs`, `src/glyphs.rs`, `src/shader.wgsl` | rendering with wgpu and CoreText glyphs |
+| `src/stats.rs`, `scripts/bench.sh` | `PURR_STATS` frame timings and an output benchmark, for measuring the renderer |
 | `src/macos/`, `src/menu.rs` | `AppKit`: blur and alerts, notifications (`notifications.rs`) and the menu bar (`menu_bar.rs`, built from `menu.rs`) |
 | `src/config.rs` | the look: fonts, sizes and the Catppuccin Mocha colours |
 | `src/git/` | running git and reading its output: status, branches, commits, partial patches, rebase todo edits |
