@@ -9,7 +9,7 @@ use crate::bindings::Panel;
 use crate::layout::Layout;
 use crate::pane::{PaneId, Program};
 
-use super::{OsWindow, Spawner, Tab};
+use super::{OsWindow, Spawner, Tab, session_moves};
 
 impl OsWindow {
     pub(super) fn new_tab(&mut self, spawner: &mut Spawner, cwd: Option<PathBuf>) {
@@ -20,10 +20,7 @@ impl OsWindow {
         let Some(pane) = spawner.spawn_program(self.provisional_size(), cwd, program) else { return };
         let Some(ws) = self.workspaces.get_mut(self.active_ws) else { return };
         let insert_at = if ws.tabs.is_empty() { 0 } else { ws.active_tab + 1 };
-        ws.tabs.insert(
-            insert_at,
-            Tab { panes: vec![pane.id], active: 0, layout: Layout::Horizontal, git: None, zoomed_from: None, broadcast: None },
-        );
+        ws.tabs.insert(insert_at, Tab::new(vec![pane.id], Layout::Horizontal));
         self.panes.insert(pane.id, pane);
         self.focus_tab(insert_at);
     }
@@ -31,6 +28,10 @@ impl OsWindow {
     pub(super) fn new_pane(&mut self, spawner: &mut Spawner, cwd: Option<PathBuf>) {
         // The git tab holds only the git view; a split from it opens in a tab of its own.
         if self.in_git_tab() {
+            return self.new_tab(spawner, cwd);
+        }
+        // A workspace holding only hidden sessions has no tab to split.
+        if self.tab().is_none() {
             return self.new_tab(spawner, cwd);
         }
         let size = self.provisional_size();
@@ -48,36 +49,19 @@ impl OsWindow {
 
     /// Drops the workspace at `wi` if it has no tabs left, and remembers that it closed.
     pub(super) fn drop_workspace_if_empty(&mut self, wi: usize) {
-        if !self.workspaces.get(wi).is_some_and(|w| w.tabs.is_empty()) {
-            return;
-        }
-        let gone = self.workspaces.remove(wi);
-        self.closed_workspaces.push(gone.id);
-        if wi < self.active_ws || self.active_ws >= self.workspaces.len() {
-            self.active_ws = self.active_ws.saturating_sub(1);
+        let Some(id) = self.workspaces.get(wi).map(|w| w.id) else { return };
+        if let Some(gone) = session_moves::drop_empty(&mut self.workspaces, &mut self.active_ws, id) {
+            self.closed_workspaces.push(gone);
         }
     }
 
     /// Closes a pane wherever it lives; empty tabs and workspaces close with it.
     pub fn remove_pane(&mut self, id: PaneId) {
         self.panes.remove(&id);
-        let Some(wi) = self.workspaces.iter().position(|w| w.tabs.iter().any(|t| t.panes.contains(&id))) else { return };
-        let ws = &mut self.workspaces[wi];
-        let ti = ws.tabs.iter().position(|t| t.panes.contains(&id)).unwrap_or(0);
-        let tab = &mut ws.tabs[ti];
-        tab.panes_changed();
-        let pi = tab.panes.iter().position(|p| *p == id).unwrap_or(0);
-        tab.panes.remove(pi);
-        if pi < tab.active || tab.active >= tab.panes.len() {
-            tab.active = tab.active.saturating_sub(1);
+        let Some(taken) = session_moves::take_pane(&mut self.workspaces, id) else { return };
+        if let Some(wi) = self.workspaces.iter().position(|w| w.id == taken.ws) {
+            self.drop_workspace_if_empty(wi);
         }
-        if tab.panes.is_empty() {
-            ws.tabs.remove(ti);
-            if ti < ws.active_tab || ws.active_tab >= ws.tabs.len() {
-                ws.active_tab = ws.active_tab.saturating_sub(1);
-            }
-        }
-        self.drop_workspace_if_empty(wi);
         self.after_focus_change();
         self.relayout();
     }

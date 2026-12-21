@@ -108,6 +108,8 @@ pub struct SavedPane {
     pub session_base: Option<String>,
     /// Key of the file in `scrollback/` holding this pane's last output (see `scrollback`).
     pub scrollback: Option<String>,
+    /// Hidden from view; comes back hidden.
+    pub hidden: bool,
     /// The pane's output on its way to that file; never written to state.toml.
     #[serde(skip)]
     pub history: Option<String>,
@@ -225,6 +227,7 @@ mod tests {
                                 session_id: Some("abc".into()),
                                 session_base: Some("a".repeat(40)),
                                 scrollback: Some("3-0-0".into()),
+                                hidden: false,
                                 history: None,
                             },
                             SavedPane::default(),

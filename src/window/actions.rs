@@ -100,6 +100,7 @@ impl OsWindow {
             MoveTabBackward => self.move_tab(-1),
             NextLayout | GotoLayout(_) => self.change_layout(action),
             ToggleZoom => self.toggle_zoom(),
+            MoveSession | DetachSession | HideSession | ShowHidden => self.arrange_sessions(action, spawner),
             _ => {}
         }
     }
@@ -275,5 +276,9 @@ fn changes_structure(action: Action) -> bool {
             | MoveTabBackward
             | NextLayout
             | GotoLayout(_)
+            | MoveSession
+            | DetachSession
+            | HideSession
+            | ShowHidden
     )
 }

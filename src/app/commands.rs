@@ -10,7 +10,7 @@ use crate::agents::{AgentState, Signal};
 use crate::finished::CommandAlert;
 use crate::git::worktree::Worktree;
 use crate::ipc::Command;
-use crate::palette::PaletteAction;
+use crate::palette::{MoveTarget, PaletteAction};
 use crate::pane::PaneId;
 use crate::window::{Alert, AppRequest, OsWindow, WorkspaceSpec};
 use crate::{agents, bindings, config, menu, palette, platform, whats_new};
@@ -148,10 +148,22 @@ impl App {
                 }
             }
             PaletteAction::ForgetScrollback => self.forget_scrollback(),
+            PaletteAction::MoveSession { pane, to } => self.change_session(pane, Some(to)),
+            PaletteAction::ShowSession(pane) => self.change_session(pane, None),
         }
         if self.agent_mode {
             self.saver.mark(Instant::now());
         }
+    }
+
+    /// Moves `pane` to `to`, or shows it when it is hidden and `to` is `None`, in the window that holds it.
+    fn change_session(&mut self, pane: PaneId, to: Option<MoveTarget>) {
+        let Some(w) = self.windows.values_mut().find(|w| w.has_pane(pane)) else { return };
+        match to {
+            Some(to) => w.move_session(&mut self.spawner, pane, to),
+            None => w.show_session(pane),
+        };
+        w.window.request_redraw();
     }
 
     /// Reopens a parked workspace in window `id`; false when there was nothing to reopen.

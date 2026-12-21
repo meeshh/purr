@@ -48,6 +48,17 @@ pub fn rank(entries: &[Entry], query: &str) -> Vec<usize> {
     hits.into_iter().map(|(i, _)| i).collect()
 }
 
+/// Where a session is moved to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MoveTarget {
+    /// An existing workspace, by id.
+    Workspace(u64),
+    /// The "Stray" workspace, made on demand.
+    Stray,
+    /// A new workspace.
+    New,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum PaletteAction {
     NewWorkspace,
@@ -61,6 +72,13 @@ pub enum PaletteAction {
     ForgetScrollback,
     /// Slides the quick terminal in or out.
     ToggleQuickTerminal,
+    /// Moves a session to another workspace of its window; the process keeps running.
+    MoveSession {
+        pane: u64,
+        to: MoveTarget,
+    },
+    /// Brings a hidden session back into view.
+    ShowSession(u64),
     /// Something the window does itself, as if its shortcut had been pressed.
     Window(Action),
     /// Switches the palette to its `?` list of shortcuts.

@@ -4,11 +4,10 @@ use std::path::{Path, PathBuf};
 
 use crate::agents;
 use crate::bindings::Panel;
-use crate::layout::Layout;
 use crate::pane::{Pane, PaneId, Program};
-use crate::state::{SavedPane, SavedTab, SavedWorkspace};
+use crate::state::{SavedPane, SavedWorkspace};
 
-use super::{OsWindow, Spawner, Tab, Workspace};
+use super::{OsWindow, Spawner, Workspace, saved_tabs};
 use crate::git::worktree::Worktree;
 
 fn dir_name(path: &Path) -> String {
@@ -72,23 +71,18 @@ impl OsWindow {
     /// Adds a saved workspace and shows it. False if none of its panes could start.
     pub fn add_saved(&mut self, spawner: &mut Spawner, saved: &SavedWorkspace) -> bool {
         spawner.next_workspace = spawner.next_workspace.max(saved.id + 1);
-        let mut tabs = Vec::new();
-        for st in &saved.tabs {
-            let mut panes = Vec::new();
-            for sp in &st.panes {
-                let Some(pane) = self.spawn_saved(spawner, sp, &saved.root) else { continue };
-                panes.push(pane.id);
-                self.panes.insert(pane.id, pane);
-            }
-            if !panes.is_empty() {
-                let layout = Layout::from_name(&st.layout).unwrap_or(Layout::Horizontal);
-                tabs.push(Tab { active: st.active.min(panes.len() - 1), panes, layout, git: None, zoomed_from: None, broadcast: None });
-            }
-        }
-        if tabs.is_empty() {
+        let mut spawned = Vec::new();
+        let (tabs, hidden) = saved_tabs::restore_tabs(&saved.tabs, |sp| {
+            let pane = self.spawn_saved(spawner, sp, &saved.root)?;
+            let id = pane.id;
+            spawned.push(pane);
+            Some(id)
+        });
+        self.panes.extend(spawned.into_iter().map(|p| (p.id, p)));
+        if tabs.is_empty() && hidden.is_empty() {
             return false;
         }
-        let active_tab = saved.active_tab.min(tabs.len() - 1);
+        let active_tab = saved.active_tab.min(tabs.len().saturating_sub(1));
         self.workspaces.push(Workspace {
             id: saved.id,
             name: saved.name.clone(),
@@ -96,6 +90,7 @@ impl OsWindow {
             named: saved.named.unwrap_or_else(|| saved.name != dir_name(&saved.root)),
             root: saved.root.clone(),
             tabs,
+            hidden,
             active_tab,
             branch: None,
             return_to: None,
@@ -104,6 +99,21 @@ impl OsWindow {
         });
         self.focus_workspace(self.workspaces.len() - 1);
         true
+    }
+
+    /// The saved form of a session; `hidden` marks one that is out of view.
+    fn saved_pane(&self, id: PaneId, hidden: bool, history: bool) -> Option<SavedPane> {
+        let p = self.panes.get(&id)?;
+        // `git commit` tabs are opened on demand, not brought back after a restart.
+        (p.program == Program::Shell).then(|| SavedPane {
+            cwd: p.cwd(),
+            agent: p.agent.kind.map(|k| k.key.to_string()),
+            session_id: p.agent.session_id.clone(),
+            session_base: p.agent.base.clone(),
+            scrollback: None,
+            hidden,
+            history: if history { crate::scrollback::dump(&p.term.lock(), crate::scrollback::MAX_LINES) } else { None },
+        })
     }
 
     /// The saved form of every workspace, for state.toml. With `history`, each pane's output comes along.
@@ -121,43 +131,14 @@ impl OsWindow {
                 window: Some(self.slot),
                 worktree: ws.worktree.clone(),
                 active_tab: ws.active_tab,
-                tabs: ws
-                    .tabs
-                    .iter()
-                    // The git tab is opened on demand, not brought back.
-                    .filter(|t| t.git.is_none())
-                    .map(|t| SavedTab {
-                        layout: t.saved_layout().name().to_string(),
-                        active: t.active,
-                        panes: t
-                            .panes
-                            .iter()
-                            .filter_map(|id| self.panes.get(id))
-                            // `git commit` tabs are opened on demand, not brought back after a restart.
-                            .filter(|p| p.program == Program::Shell)
-                            .map(|p| SavedPane {
-                                cwd: p.cwd(),
-                                agent: p.agent.kind.map(|k| k.key.to_string()),
-                                session_id: p.agent.session_id.clone(),
-                                session_base: p.agent.base.clone(),
-                                scrollback: None,
-                                history: if history { crate::scrollback::dump(&p.term.lock(), crate::scrollback::MAX_LINES) } else { None },
-                            })
-                            .collect(),
-                    })
-                    .collect(),
+                tabs: saved_tabs::save_tabs(ws, |id, hidden| self.saved_pane(id, hidden, history)),
             })
             .collect()
     }
 
     /// `name` is the user's; without one the workspace is named after its project, and follows it.
     fn push_workspace(&mut self, spawner: &mut Spawner, name: Option<String>, root: PathBuf) {
-        let id = spawner.new_workspace_id();
-        let named = name.is_some();
-        let name = name.unwrap_or_else(|| agents::project_name(&root));
-        let tabs = Vec::new();
-        let ws = Workspace { id, name, named, root, tabs, active_tab: 0, branch: None, return_to: None, worktree: None, merged: false };
-        self.workspaces.push(ws);
+        self.workspaces.push(Workspace::new(spawner.new_workspace_id(), name, root));
         self.active_ws = self.workspaces.len() - 1;
     }
 
@@ -200,10 +181,8 @@ impl OsWindow {
             self.active_ws -= 1;
         }
         self.closed_workspaces.push(ws.id);
-        for tab in ws.tabs {
-            for id in tab.panes {
-                self.panes.remove(&id);
-            }
+        for id in ws.tabs.iter().flat_map(|t| &t.panes).chain(ws.hidden.iter().map(|h| &h.pane)) {
+            self.panes.remove(id);
         }
         self.active_ws = self.active_ws.min(self.workspaces.len().saturating_sub(1));
         self.after_focus_change();
@@ -239,6 +218,10 @@ impl OsWindow {
 
     /// Switches to the workspace, tab and pane that hold `pane`.
     pub fn jump_to(&mut self, pane: PaneId) {
+        if self.is_hidden(pane) {
+            self.show_session(pane);
+            return;
+        }
         let Some((wi, ti, pi)) = self.workspaces.iter().enumerate().find_map(|(wi, ws)| {
             ws.tabs.iter().enumerate().find_map(|(ti, t)| t.panes.iter().position(|p| *p == pane).map(|pi| (wi, ti, pi)))
         }) else {
