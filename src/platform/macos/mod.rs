@@ -7,11 +7,13 @@
 //! types it declares, and runs on the main thread unless noted.
 
 mod emoji;
+mod ligatures;
 mod menu_bar;
 mod notifications;
 mod quick;
 
 pub use emoji::rasterize_cluster;
+pub use ligatures::rasterize_run;
 pub use menu_bar::{install_menu, set_menu_checked};
 pub use notifications::{init_notifications, notifications_available, notify, notify_permission, withdraw_permission};
 pub use quick::{

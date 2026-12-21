@@ -179,7 +179,9 @@ impl App {
             self.gpu = Some(gpu);
             surface
         };
-        OsWindow::new(window, self.gpu.as_ref().expect("gpu"), surface)
+        let mut blank = OsWindow::new(window, self.gpu.as_ref().expect("gpu"), surface);
+        blank.ligatures = state::On(self.state.ligatures.0 && cfg!(target_os = "macos"));
+        blank
     }
 
     /// The windows other than the quick terminal, which never keeps purr alive.

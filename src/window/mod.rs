@@ -20,6 +20,7 @@ mod panes;
 mod paste_confirm;
 mod prompts;
 mod quick;
+mod runs;
 mod search_view;
 mod sidebar;
 mod spawner;
@@ -156,6 +157,8 @@ pub struct OsWindow {
     pub window: Arc<Window>,
     canvas: Canvas,
     glyphs: GlyphCache,
+    /// Whether runs of punctuation are shaped as ligatures; set when the window is created.
+    pub ligatures: crate::state::On,
     font_size: f32,
     panes: HashMap<PaneId, Pane>,
     workspaces: Vec<Workspace>,
@@ -230,6 +233,7 @@ impl OsWindow {
             window,
             canvas,
             glyphs,
+            ligatures: crate::state::On(false),
             font_size,
             panes: HashMap::new(),
             workspaces: Vec::new(),

@@ -35,19 +35,44 @@ pub(super) struct PaneLook {
     pub alpha: f32,
 }
 
+/// Why a cell is drawn differently from its neighbours, for telling where a ligature must break.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Highlight {
+    None,
+    Selected,
+    /// In a search match.
+    Tint,
+}
+
 /// One cell to draw, as read from the terminal: where, how wide, what, and in which colours.
-struct CellPaint {
-    at: [f32; 2],
-    width: f32,
-    c: char,
+pub(super) struct CellPaint {
+    pub at: [f32; 2],
+    pub width: f32,
+    pub c: char,
     /// The zero-width characters that go with `c` (accents, emoji joiners); `None` for nearly every cell.
-    marks: Option<Box<[char]>>,
-    flags: Flags,
+    pub marks: Option<Box<[char]>>,
+    pub flags: Flags,
     /// The text colour, with the pane's opacity.
-    fg: [f32; 4],
-    bg: Option<Rgb>,
+    pub fg: [f32; 4],
+    pub bg: Option<Rgb>,
     /// Underlined as the link under the mouse.
-    underline: bool,
+    pub underline: bool,
+    /// The screen line and the column.
+    pub line: i32,
+    pub col: usize,
+    /// The terminal's cursor is in this cell, whatever its shape and whether or not the pane has focus.
+    pub cursor: bool,
+    pub highlight: Highlight,
+}
+
+/// The font style a cell's flags ask for.
+pub(super) fn font_style(flags: Flags) -> FontStyle {
+    match (flags.contains(Flags::BOLD), flags.contains(Flags::ITALIC)) {
+        (true, true) => FontStyle::BoldItalic,
+        (true, false) => FontStyle::Bold,
+        (false, true) => FontStyle::Italic,
+        (false, false) => FontStyle::Regular,
+    }
 }
 
 /// What drawing a pane needs from its terminal, copied out so the lock is held only while reading it.
@@ -139,8 +164,8 @@ impl OsWindow {
             if let Some(bg) = cell.bg {
                 out.back.push(Instance::rect(Rect::new(cell.at[0], cell.at[1], cell.width, ch), rgba(bg, 1.0)));
             }
-            self.paint_text(gpu, cell, &mut out.front);
         }
+        self.paint_texts(gpu, &snapshot.cells, &mut out.front);
         for &rect in &snapshot.failed {
             out.back.push(Instance::rect(rect, rgba(theme::FAILED_MARK, snapshot.alpha)));
         }
@@ -149,18 +174,16 @@ impl OsWindow {
         }
     }
 
-    /// A cell's glyph, underline and strikeout.
-    fn paint_text(&mut self, gpu: &Gpu, cell: &CellPaint, out: &mut Vec<Instance>) {
-        let (flags, fg) = (cell.flags, cell.fg);
-        if cell.c != ' ' && cell.c != '\t' && !flags.contains(Flags::HIDDEN) {
-            let style = match (flags.contains(Flags::BOLD), flags.contains(Flags::ITALIC)) {
-                (true, true) => FontStyle::BoldItalic,
-                (true, false) => FontStyle::Bold,
-                (false, true) => FontStyle::Italic,
-                (false, false) => FontStyle::Regular,
-            };
-            self.push_glyphs(gpu, (cell, style), out);
+    /// A cell's glyph, unless it is blank or hidden.
+    pub(super) fn paint_glyph(&mut self, gpu: &Gpu, cell: &CellPaint, out: &mut Vec<Instance>) {
+        if cell.c != ' ' && cell.c != '\t' && !cell.flags.contains(Flags::HIDDEN) {
+            self.push_glyphs(gpu, (cell, font_style(cell.flags)), out);
         }
+    }
+
+    /// A cell's underline and strikeout.
+    pub(super) fn paint_decorations(&self, cell: &CellPaint, out: &mut Vec<Instance>) {
+        let (flags, fg) = (cell.flags, cell.fg);
         let m = &self.glyphs.metrics;
         let [x, y] = cell.at;
         if flags.intersects(Flags::ALL_UNDERLINES) || cell.underline {
@@ -194,7 +217,7 @@ impl OsWindow {
         }
     }
 
-    fn push_placed(&self, g: &Glyph, cell: &CellPaint, out: &mut Vec<Instance>) {
+    pub(super) fn push_placed(&self, g: &Glyph, cell: &CellPaint, out: &mut Vec<Instance>) {
         out.push(Instance::glyph(self.place(g, cell.at), g.uv, cell.fg, g.colored));
     }
 
@@ -230,12 +253,28 @@ fn read_cells(term: &Term<EventProxy>, grid: &CellGrid, overlays: &Overlays) -> 
             selected: content.selection.is_some_and(|s| s.contains(cell.point)),
             tint: overlays.tints.as_ref().and_then(|t| t.at(cell.point)),
         };
+        let highlight = marks.highlight();
         let (fg, bg) = cell_colors(cell.cell, content.colors, marks);
         let width = if cell.flags.contains(Flags::WIDE_CHAR) { 2.0 * grid.cell[0] } else { grid.cell[0] };
         let underline = is_hovered(overlays.hover.as_ref(), cell.cell, cell.point);
         let fg = rgba(fg, grid.alpha);
         let marks = cell.zerowidth().map(Box::from);
-        cells.push(CellPaint { at: grid.at(line, col), width, c: cell.c, marks, flags: cell.flags, fg, bg, underline });
+        let at = grid.at(line, col);
+        let has_cursor = cursor.shape != CursorShape::Hidden && (line, col) == cursor_at;
+        cells.push(CellPaint {
+            at,
+            width,
+            c: cell.c,
+            marks,
+            flags: cell.flags,
+            fg,
+            bg,
+            underline,
+            line,
+            col,
+            cursor: has_cursor,
+            highlight,
+        });
     }
     let (line, col) = cursor_at;
     let shown = cursor.shape != CursorShape::Hidden && !block_cursor && line >= 0 && (line as usize) < term.screen_lines();
@@ -249,6 +288,19 @@ struct Marks {
     cursor: bool,
     selected: bool,
     tint: Option<(Option<Rgb>, Rgb)>,
+}
+
+impl Marks {
+    /// The selection wins over a search match, as in `cell_colors`.
+    fn highlight(&self) -> Highlight {
+        if self.selected {
+            Highlight::Selected
+        } else if self.tint.is_some() {
+            Highlight::Tint
+        } else {
+            Highlight::None
+        }
+    }
 }
 
 /// Whether `cell` is part of the link under the mouse.

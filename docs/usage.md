@@ -367,6 +367,11 @@ the character before them (skin tones, keycaps, the variation selector) are draw
 like 👩‍💻 and a flag still show as separate emoji, because the terminal grid puts each emoji in its own cell. On
 Linux, emoji sequences show their first code point for now.
 
+On macOS purr draws the font's ligatures (FiraCode's `->`, `=>`, `!=`, `>=`, `::`, `|>`) for runs of punctuation
+with the same style and colour. The cell under the cursor and the edges of a selection or search match split a
+ligature, so you see its characters. `ligatures = false` in `state.toml` turns them off from the next launch. Linux
+draws the characters separately for now.
+
 ## Updates
 
 purr checks for a newer release at launch and then once a day, by the clock, so a night the Mac spends asleep
