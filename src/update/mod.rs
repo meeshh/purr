@@ -7,7 +7,7 @@ pub mod release;
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use winit::event_loop::EventLoopProxy;
 
@@ -18,6 +18,10 @@ use machine::{Install, install_for};
 pub const REPO: &str = "meeshh/purr";
 
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// The longest the event loop sleeps waiting for a check. On macOS an `Instant` stands still while the Mac
+/// sleeps, so a deadline set as one would come a night late; waking hourly notices a wall-clock check that
+/// fell due meanwhile.
+const MAX_WAIT: Duration = Duration::from_secs(60 * 60);
 
 /// What the badge says about an update that another tool installs.
 fn packaged_text(flatpak: bool) -> &'static str {
@@ -53,7 +57,8 @@ pub enum Event {
 pub struct Updater {
     status: Status,
     enabled: bool,
-    next: Option<Instant>,
+    /// When the next check is due, by the wall clock, so time the computer spends asleep counts.
+    next: Option<SystemTime>,
     /// The `brew` that installed purr, when Homebrew did.
     brew: Option<PathBuf>,
 }
@@ -90,12 +95,20 @@ impl Updater {
         }
     }
 
-    /// When the next check is due; `None` when checking is off.
-    pub fn next_check(&self) -> Option<Instant> {
-        self.next.filter(|_| self.enabled)
+    /// Whether a check is due at `now`. A clock set back by more than a day counts as due, so it can't put the
+    /// check off for that long.
+    pub fn check_due(&self, now: SystemTime) -> bool {
+        self.enabled && self.next.is_some_and(|at| at <= now || at.duration_since(now).is_ok_and(|d| d > CHECK_EVERY))
     }
 
-    pub fn start_check(&mut self, proxy: &EventLoopProxy<UserEvent>, now: Instant) {
+    /// When the event loop should wake for the next check, `now` and `wall` being the same moment on both clocks;
+    /// `None` when checking is off.
+    pub fn next_wake(&self, now: Instant, wall: SystemTime) -> Option<Instant> {
+        let at = self.next.filter(|_| self.enabled)?;
+        Some(now + at.duration_since(wall).unwrap_or_default().min(MAX_WAIT))
+    }
+
+    pub fn start_check(&mut self, proxy: &EventLoopProxy<UserEvent>, now: SystemTime) {
         if !self.enabled {
             return;
         }
@@ -206,9 +219,42 @@ mod tests {
     #[test]
     fn disabled_has_no_next_check() {
         let mut u = with(Status::Current);
-        u.next = Some(Instant::now());
+        u.next = Some(SystemTime::now());
         u.enabled = false;
-        assert_eq!(u.next_check(), None);
+        assert!(!u.check_due(SystemTime::now()));
+        assert_eq!(u.next_wake(Instant::now(), SystemTime::now()), None);
+    }
+
+    #[test]
+    fn due_by_the_wall_clock() {
+        let wall = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let mut u = with(Status::Current);
+        u.next = Some(wall + CHECK_EVERY);
+        assert!(!u.check_due(wall));
+        assert!(!u.check_due(wall + CHECK_EVERY - Duration::from_secs(1)));
+        assert!(u.check_due(wall + CHECK_EVERY));
+        // A night asleep: an Instant would have stood still, but the wall clock moved on.
+        assert!(u.check_due(wall + CHECK_EVERY + Duration::from_secs(8 * 3600)));
+    }
+
+    #[test]
+    fn clock_set_back_counts_as_due() {
+        let wall = SystemTime::UNIX_EPOCH + Duration::from_secs(10_000_000);
+        let mut u = with(Status::Current);
+        u.next = Some(wall + CHECK_EVERY);
+        assert!(u.check_due(wall - Duration::from_secs(3600)));
+    }
+
+    #[test]
+    fn wakes_at_least_hourly() {
+        let (now, wall) = (Instant::now(), SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000));
+        let mut u = with(Status::Current);
+        u.next = Some(wall + CHECK_EVERY);
+        assert_eq!(u.next_wake(now, wall), Some(now + MAX_WAIT));
+        u.next = Some(wall + Duration::from_secs(60));
+        assert_eq!(u.next_wake(now, wall), Some(now + Duration::from_secs(60)));
+        u.next = Some(wall - Duration::from_secs(60));
+        assert_eq!(u.next_wake(now, wall), Some(now));
     }
 
     #[test]

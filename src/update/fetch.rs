@@ -22,7 +22,7 @@ fn get(url: &str) -> Result<Vec<u8>, String> {
 
 fn check() -> Result<Option<release::Release>, String> {
     let body = get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))?;
-    release::parse(&String::from_utf8_lossy(&body), VERSION)
+    release::parse(&String::from_utf8_lossy(&body), VERSION, &release::build_suffix())
 }
 
 /// Asks GitHub for the latest release without blocking the UI.

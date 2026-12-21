@@ -336,7 +336,9 @@ graphics protocol, sixel) aren't supported.
 
 ## Updates
 
-purr checks for a newer release at launch and then once a day. The version sits faint under the logo in the top-right
+purr checks for a newer release at launch and then once a day, by the clock, so a night the Mac spends asleep
+counts. A release is offered only once its build for your platform is attached to it (a release is published a few
+minutes before its build). The version sits faint under the logo in the top-right
 corner. When an update is pending, the logo lights up over the text with a label:
 
 - `Update to 0.2.0`: a Homebrew install runs `brew upgrade --cask purr` in the background; other installs open the

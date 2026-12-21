@@ -100,7 +100,7 @@ impl App {
         let pending_notice = check_version(&mut state, had_state);
         let spawner = Spawner { proxy, next_id: 0, socket: socket.clone(), next_workspace: state.next_workspace_id.max(1) };
         let mut updater = crate::update::Updater::new(state.update_check.0);
-        updater.start_check(&spawner.proxy, Instant::now());
+        updater.start_check(&spawner.proxy, std::time::SystemTime::now());
         App {
             gpu: None,
             windows: HashMap::new(),
