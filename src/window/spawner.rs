@@ -14,6 +14,8 @@ pub struct Spawner {
     pub next_id: PaneId,
     pub socket: PathBuf,
     pub next_workspace: u64,
+    /// Where the shell integration files are, when it is on and they could be written.
+    pub shell_integration: Option<PathBuf>,
 }
 
 /// What programs look at to learn which terminal they run in. `TERM` and `COLORTERM` come from
@@ -25,6 +27,11 @@ fn terminal_env() -> HashMap<String, String> {
         // purr opens OSC 8 links (cmd+click), so tools may print them without checking.
         ("FORCE_HYPERLINK".to_string(), "1".to_string()),
     ])
+}
+
+/// Only shells get the integration; `git commit` runs its editor and needs no marks.
+fn integration_for(program: Program, dir: Option<&PathBuf>) -> Option<PathBuf> {
+    dir.filter(|_| program == Program::Shell).cloned()
 }
 
 impl Spawner {
@@ -40,12 +47,12 @@ impl Spawner {
     }
 
     pub(super) fn spawn_program(&mut self, size: WindowSize, cwd: Option<PathBuf>, program: Program) -> Option<Pane> {
-        self.launch(size, Launch { cwd, env: HashMap::new(), program, history: None })
+        self.launch(size, Launch { cwd, env: HashMap::new(), program, history: None, integration: None })
     }
 
     /// A shell that starts with `history` (saved scrollback, already sanitized) above its prompt.
     pub(super) fn spawn_restored(&mut self, size: WindowSize, cwd: Option<PathBuf>, history: Option<Vec<u8>>) -> Option<Pane> {
-        self.launch(size, Launch { cwd, env: HashMap::new(), program: Program::Shell, history })
+        self.launch(size, Launch { cwd, env: HashMap::new(), program: Program::Shell, history, integration: None })
     }
 
     /// Fills in the environment every pane gets and starts it.
@@ -55,6 +62,7 @@ impl Spawner {
         env.insert("PURR_SOCKET".to_string(), self.socket.to_string_lossy().into_owned());
         env.insert("PURR_PANE".to_string(), self.next_id.to_string());
         launch.env = env;
+        launch.integration = integration_for(launch.program, self.shell_integration.as_ref());
         let program = launch.program;
         match Pane::spawn(EventProxy::new(self.proxy.clone(), self.next_id), size, launch) {
             Ok(pane) => Some(pane),
@@ -68,6 +76,16 @@ impl Spawner {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn only_shells_get_the_integration() {
+        let dir = PathBuf::from("/state/shell-integration");
+        assert_eq!(integration_for(Program::Shell, Some(&dir)), Some(dir.clone()));
+        assert_eq!(integration_for(Program::GitCommit, Some(&dir)), None);
+        assert_eq!(integration_for(Program::Shell, None), None);
+    }
+
     #[test]
     fn panes_say_they_run_in_purr() {
         let env = super::terminal_env();

@@ -41,6 +41,8 @@ pub struct Launch {
     pub program: Program,
     /// Saved scrollback, sanitized, fed to the terminal before the shell starts.
     pub history: Option<Vec<u8>>,
+    /// Where purr's shell integration files are (`None`: off, or not a shell); see `shell_integration`.
+    pub integration: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -134,7 +136,7 @@ pub struct Pane {
 impl Pane {
     /// Starts the user's shell (or `git commit`) for the pane that `listener` reports for.
     pub fn spawn(listener: EventProxy, size: WindowSize, launch: Launch) -> std::io::Result<Pane> {
-        let Launch { cwd, mut env, program, history } = launch;
+        let Launch { cwd, mut env, program, history, integration } = launch;
         let id = listener.pane;
         let config = Config { scrolling_history: SCROLLBACK_LINES + MARK_SLACK, ..Config::default() };
         let grid = GridSize { cols: size.num_cols as usize, lines: size.num_lines as usize };
@@ -147,8 +149,8 @@ impl Pane {
         let cwd = cwd.or_else(|| std::env::var_os("HOME").map(PathBuf::from));
         let shell = match program {
             Program::GitCommit => crate::editor_commit::prepare(&mut env),
-            // In a Flatpak the shell runs on the host, through `flatpak-spawn`.
-            Program::Shell => crate::flatpak::shell_option(cwd.as_deref(), &env),
+            // In a Flatpak the shell runs on the host, through `flatpak-spawn`; zsh and bash load purr's marks.
+            Program::Shell => crate::shell_integration::shell_command(integration.as_deref(), cwd.as_deref(), &mut env),
         };
         let title = match program {
             Program::GitCommit => "git commit",
