@@ -21,6 +21,8 @@ pub enum MenuCommand {
     Website,
     /// Opens the release notes of this version.
     WhatsNew,
+    /// Slides the quick terminal in or out.
+    QuickTerminal,
 }
 
 /// The settings that show a checkmark.
@@ -149,6 +151,7 @@ impl Builder {
             self.item("Keyboard Shortcuts", MenuCommand::Shortcuts, NO_KEYS),
             self.action("Git", GitView, ("g", CMD)),
             self.action("Find…", Search, ("f", CMD)),
+            self.item("Toggle Quick Terminal", MenuCommand::QuickTerminal, NO_KEYS),
             self.action("Previous Prompt", PrevPrompt, NO_KEYS),
             self.action("Next Prompt", NextPrompt, NO_KEYS),
             self.action("Select Command Output", SelectOutput, ("o", CMD | SHIFT)),

@@ -63,6 +63,9 @@ pub enum UserEvent {
     CommandEnd(PaneId, crate::finished::Ended),
     /// A git view's worker has news.
     GitWake,
+    /// The quick terminal's global hotkey was pressed.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "Linux has no quick terminal yet"))]
+    QuickTerminal,
     /// The updater has news.
     Update(crate::update::Event),
     /// A git worktree job (create, check, remove, merged scan) finished.

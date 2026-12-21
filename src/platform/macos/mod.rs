@@ -9,10 +9,14 @@
 mod emoji;
 mod menu_bar;
 mod notifications;
+mod quick;
 
 pub use emoji::rasterize_cluster;
 pub use menu_bar::{install_menu, set_menu_checked};
 pub use notifications::{init_notifications, notifications_available, notify, notify_permission, withdraw_permission};
+pub use quick::{
+    PreviousApp, frontmost_other_app, mouse_screen, prepare_quick_window, reduce_motion, register_hotkey, slide_in, slide_out,
+};
 
 use std::ffi::{CStr, CString, OsStr, c_void};
 use std::sync::Mutex;
@@ -107,17 +111,25 @@ pub fn window_attributes(attrs: WindowAttributes) -> WindowAttributes {
         .with_fullsize_content_view(true)
 }
 
-pub fn set_blur(window: &Window, radius: i32) {
-    let Ok(handle) = window.window_handle() else { return };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
-    // SAFETY: `ns_view` is the live `NSView` winit created for this window; `window` and
-    // `windowNumber` are plain getters, and the CGS call takes the connection and that number.
+/// The `NSWindow` behind a winit window, or null when unavailable.
+pub(super) fn ns_window(window: &Window) -> *mut AnyObject {
+    let Ok(handle) = window.window_handle() else { return std::ptr::null_mut() };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return std::ptr::null_mut() };
+    // SAFETY: `ns_view` is the live `NSView` winit created for this window; `window` is a plain getter.
     unsafe {
         let view = handle.ns_view.as_ptr().cast::<AnyObject>();
-        let ns_window: *mut AnyObject = msg_send![view, window];
-        if ns_window.is_null() {
-            return;
-        }
+        msg_send![view, window]
+    }
+}
+
+pub fn set_blur(window: &Window, radius: i32) {
+    let ns_window = ns_window(window);
+    if ns_window.is_null() {
+        return;
+    }
+    // SAFETY: `ns_window` is the live `NSWindow`; `windowNumber` is a plain getter, and the CGS call
+    // takes the connection and that number.
+    unsafe {
         let number: isize = msg_send![ns_window, windowNumber];
         CGSSetWindowBackgroundBlurRadius(CGSMainConnectionID(), number, i64::from(radius));
     }

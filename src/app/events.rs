@@ -27,6 +27,7 @@ impl ApplicationHandler<UserEvent> for App {
             let checkable: Vec<usize> = built.checks.iter().map(|(tag, _)| *tag).collect();
             platform::install_menu(&built.menus, &checkable, self.spawner.proxy.clone());
             self.menu = Some(built);
+            self.register_quick_key();
             self.refresh_menu();
         }
         if !self.windows.is_empty() {
@@ -101,6 +102,7 @@ impl ApplicationHandler<UserEvent> for App {
         if !matches!(event, WindowEvent::RedrawRequested) {
             win.view_changed();
         }
+        let lost_focus = matches!(event, WindowEvent::Focused(false));
         let request = match event {
             WindowEvent::CloseRequested => Some(AppRequest::CloseOsWindow),
             WindowEvent::RedrawRequested => {
@@ -147,6 +149,9 @@ impl ApplicationHandler<UserEvent> for App {
             }
             _ => None,
         };
+        if lost_focus {
+            self.quick_focus_lost(id);
+        }
         if let Some(request) = request {
             self.handle_request(event_loop, id, request);
         }
@@ -181,6 +186,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::NotificationClicked(pane_id) => self.jump(pane_id),
             UserEvent::Menu(tag) => self.menu_command(event_loop, tag),
+            UserEvent::QuickTerminal => self.toggle_quick(event_loop),
             UserEvent::Update(e) => self.update_event(e),
             UserEvent::Worktree(done) => self.worktree_event(event_loop, done),
             UserEvent::GitWake => {

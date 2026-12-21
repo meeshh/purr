@@ -59,6 +59,8 @@ pub enum PaletteAction {
     Reopen(u64),
     /// Deletes the scrollback saved for the next launch.
     ForgetScrollback,
+    /// Slides the quick terminal in or out.
+    ToggleQuickTerminal,
     /// Something the window does itself, as if its shortcut had been pressed.
     Window(Action),
     /// Switches the palette to its `?` list of shortcuts.
@@ -136,6 +138,9 @@ pub fn actions(agent_mode: bool, settings: &State, parked: &[(u64, String)]) -> 
             out.push(Command::new(format!("Reopen workspace {name}"), Reopen(*id)));
         }
         out.push(Command::new("Forget saved scrollback", ForgetScrollback));
+    }
+    if settings.quick_terminal.0 && cfg!(target_os = "macos") {
+        out.push(Command::new("Toggle quick terminal", ToggleQuickTerminal));
     }
     out.push(Command::new("What's new in purr", WhatsNew));
     out.push(Command::new("Show keyboard shortcuts", ShowShortcuts));
@@ -400,6 +405,13 @@ mod tests {
         p.ask = Some(Ask::Confirm("sure?".into()));
         p.query = "?".into();
         assert_eq!(p.mode(), Mode::Confirm);
+    }
+
+    #[test]
+    fn quick_terminal_is_listed_unless_off() {
+        let has = |s: &State| actions(false, s, &[]).iter().any(|c| c.action == PaletteAction::ToggleQuickTerminal);
+        assert_eq!(has(&State::default()), cfg!(target_os = "macos"));
+        assert!(!has(&State { quick_terminal: crate::state::On(false), ..State::default() }));
     }
 
     #[test]

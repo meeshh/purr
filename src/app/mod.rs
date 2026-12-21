@@ -4,6 +4,7 @@ mod commands;
 mod events;
 mod panes;
 mod permissions;
+mod quick;
 mod update;
 mod worktrees;
 
@@ -16,7 +17,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
-use winit::window::WindowId;
+use winit::window::{Window, WindowId};
 
 use crate::gpu::Gpu;
 use crate::pane::{PaneId, UserEvent};
@@ -58,6 +59,8 @@ pub struct App {
     secure: SecureInput<platform::Carbon>,
     /// Whether the quit-time save (with scrollback) already ran.
     quit_saved: bool,
+    /// The quick terminal, once it has slid in for the first time.
+    quick: Option<quick::Quick>,
 }
 
 /// The scrollback keys a saved workspace refers to.
@@ -136,6 +139,7 @@ impl App {
             permissions: crate::permission::Requests::default(),
             secure: SecureInput::new(platform::Carbon),
             quit_saved: false,
+            quick: None,
         }
     }
 
@@ -166,9 +170,8 @@ impl App {
             .min()
     }
 
-    /// Opens a window: with `saved` workspaces restored into it, or a fresh one.
-    fn open_window(&mut self, event_loop: &ActiveEventLoop, cwd: Option<PathBuf>, saved: Option<(u32, &[state::SavedWorkspace])>) {
-        let Some(window) = window::create(event_loop) else { return };
+    /// An empty `OsWindow` on `window`, starting the GPU with the first one.
+    fn blank_window(&mut self, window: Arc<Window>) -> OsWindow {
         let surface = if let Some(gpu) = &self.gpu {
             gpu.instance.create_surface(window.clone()).expect("create surface")
         } else {
@@ -176,8 +179,18 @@ impl App {
             self.gpu = Some(gpu);
             surface
         };
-        let gpu = self.gpu.as_ref().expect("gpu");
-        let blank = OsWindow::new(window, gpu, surface);
+        OsWindow::new(window, self.gpu.as_ref().expect("gpu"), surface)
+    }
+
+    /// The windows other than the quick terminal, which never keeps purr alive.
+    fn normal_windows(&self) -> usize {
+        self.windows.values().filter(|w| !w.is_quick()).count()
+    }
+
+    /// Opens a window: with `saved` workspaces restored into it, or a fresh one.
+    fn open_window(&mut self, event_loop: &ActiveEventLoop, cwd: Option<PathBuf>, saved: Option<(u32, &[state::SavedWorkspace])>) {
+        let Some(window) = window::create(event_loop, window::window_attributes()) else { return };
+        let blank = self.blank_window(window);
         let made = match saved {
             Some((_, list)) => blank.with_saved(&mut self.spawner, list),
             None => blank.with_shell(&mut self.spawner, cwd),
@@ -201,14 +214,17 @@ impl App {
                     self.saver.mark(Instant::now());
                 }
             }
-            None if self.windows.is_empty() && saved.is_none() => event_loop.exit(),
+            None if self.normal_windows() == 0 && saved.is_none() => event_loop.exit(),
             None => {}
         }
     }
 
     fn close_window(&mut self, event_loop: &ActiveEventLoop, id: WindowId) {
+        if self.close_quick(id) {
+            return;
+        }
         // The last window going is the app quitting: keep the panes' scrollback.
-        let last = self.windows.len() == 1 && self.windows.contains_key(&id);
+        let last = self.normal_windows() == 1 && self.windows.contains_key(&id);
         if last {
             self.save_for_quit();
         }
@@ -221,7 +237,7 @@ impl App {
             self.sync_state(false);
             self.saver.mark(Instant::now());
         }
-        if self.windows.is_empty() {
+        if self.normal_windows() == 0 {
             if last && self.agent_mode {
                 // Park the workspaces, as closing the last window always has; the scrollback keys stay.
                 self.write_state();

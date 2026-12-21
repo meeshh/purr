@@ -40,6 +40,7 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `ctrl+cmd+1..9` | go to workspace n (agent mode) |
 | `ctrl+cmd+]` / `ctrl+cmd+[` | next / previous workspace (agent mode) |
 | `ctrl+cmd+f` | fullscreen |
+| ``ctrl+` `` | show / hide the Quick Terminal, from any app (macOS) |
 | `cmd+w` | sends `ESC[87;5u` (from keymaps.conf) |
 | `cmd+backspace` / `cmd+delete` | `^U` / `^K` |
 | `cmd+left/right`, `opt+left/right` | line start/end, word back/forward |
@@ -77,7 +78,7 @@ and up to 4 MiB. They can never read the clipboard.
 
 purr has a full macOS menu bar. **purr** holds About, the agent mode, agent-mode-at-launch, sound, banner and
 Secure Keyboard Entry switches (with checkmarks), Hide and Quit. **Shell** makes and closes windows, tabs, splits and workspaces.
-**Edit** has copy, paste, copy scrollback, clear and reset terminal. **View** has the palette, the shortcut list, the git view, the panels, layouts, Zoom Split, Broadcast Input to Tab, font size and
+**Edit** has copy, paste, copy scrollback, clear and reset terminal. **View** has the palette, the shortcut list, the git view, the panels, layouts, Zoom Split, Broadcast Input to Tab, Toggle Quick Terminal, font size and
 full screen. **Window** steps through tabs and workspaces and lists the open windows. **Help** has the shortcut list
 and the project page, and **What's New in purr** opens the release notes. After an update, the first launch shows a
 notice that opens the release notes: click it, press esc or wait for it to go away. A fresh install never shows it. Items show their shortcut only where the shortcut does exactly the same thing.
@@ -88,6 +89,25 @@ purr turns on macOS secure input while the focused pane asks for a password (ech
 `ssh` and `gpg` set it). Other apps can't read your keystrokes then. A 🔒 shows at the bottom right while it is on.
 It turns off when the prompt ends or purr loses focus. **purr > Secure Keyboard Entry** keeps it on whenever purr is
 focused; the choice is saved.
+
+## Quick Terminal
+
+On macOS, ``ctrl+` `` from any app slides a borderless purr window down from under the menu bar, on the screen with
+the mouse: full width, 40% of the height, on every Space and above other windows. With Reduce Motion on, it appears
+instantly instead of sliding.
+
+- The same key slides it back up, and so does clicking another app. The app you came from gets focus back when you
+  hide it with the key.
+- Its shell keeps running while it is hidden.
+- It has one tab. Splits work. Agent mode doesn't apply to it, and it isn't restored on the next launch.
+- Closing its last pane hides it; the next toggle gives you a fresh shell.
+- purr has to be running. Closing the last normal window still quits purr, as does `cmd+q`.
+- **View > Toggle Quick Terminal** and the palette do the same as the key.
+- Change the key with `quick_terminal_key = "cmd+shift+space"` in `state.toml`, or turn the feature off with
+  `quick_terminal = false`. Both are read at launch. A key that doesn't parse prints an error and leaves the
+  Quick Terminal without a hotkey.
+- The key is system-wide, so it no longer reaches the shell in purr (``ctrl+` `` is rarely used there).
+- Linux has no quick terminal yet.
 
 ## Agent mode
 

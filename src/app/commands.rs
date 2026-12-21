@@ -21,8 +21,10 @@ impl App {
     /// Runs a menu bar item in the focused window (or any window, if none has focus).
     pub(super) fn menu_command(&mut self, event_loop: &ActiveEventLoop, tag: usize) {
         let Some(command) = self.menu.as_ref().and_then(|m| m.commands.get(tag)).cloned() else { return };
-        let target = self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id).or_else(|| self.windows.keys().next().copied());
+        let focused = self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id);
+        let target = focused.or_else(|| self.windows.iter().find(|(_, w)| !w.is_quick()).map(|(id, _)| *id));
         match command {
+            menu::MenuCommand::QuickTerminal => self.toggle_quick(event_loop),
             menu::MenuCommand::Website => platform::open_url(menu::WEBSITE),
             menu::MenuCommand::WhatsNew => platform::open_url(&whats_new::release_url(whats_new::VERSION)),
             menu::MenuCommand::Toggle(setting) => match setting {
@@ -83,7 +85,11 @@ impl App {
     }
 
     pub(super) fn apply_palette_action(&mut self, event_loop: &ActiveEventLoop, id: WindowId, action: PaletteAction) {
+        if self.quick_ignores(id, &action) {
+            return;
+        }
         match action {
+            PaletteAction::ToggleQuickTerminal => return self.toggle_quick(event_loop),
             PaletteAction::Window(action) => {
                 let request = self.windows.get_mut(&id).and_then(|w| w.run_action(action, &mut self.spawner, &mut self.clipboard));
                 if let Some(request) = request {
@@ -212,10 +218,8 @@ impl App {
 
     /// The window holding `from_pane`, else the focused one, else any.
     fn target_window(&self, from_pane: Option<u64>) -> Option<WindowId> {
-        let holding = from_pane.and_then(|p| self.windows.iter().find(|(_, w)| w.has_pane(p)).map(|(id, _)| *id));
-        holding
-            .or_else(|| self.windows.iter().find(|(_, w)| w.is_focused()).map(|(id, _)| *id))
-            .or_else(|| self.windows.keys().next().copied())
+        let find = |pred: &dyn Fn(&OsWindow) -> bool| self.windows.iter().find(|(_, w)| !w.is_quick() && pred(w)).map(|(id, _)| *id);
+        from_pane.and_then(|p| find(&|w| w.has_pane(p))).or_else(|| find(&OsWindow::is_focused)).or_else(|| find(&|_| true))
     }
 
     /// Opens a workspace for a control command and answers it.
