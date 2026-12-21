@@ -19,6 +19,7 @@ mod pane_info;
 mod panes;
 mod paste_confirm;
 mod prompts;
+mod quick;
 mod search_view;
 mod sidebar;
 mod spawner;
@@ -27,6 +28,7 @@ mod workspaces;
 mod worktrees;
 mod zoom;
 
+use quick::Role;
 use sidebar::SidebarHit;
 pub use {
     attributes::{create, quick_attributes, window_attributes},
@@ -150,13 +152,6 @@ pub struct Alert {
     pub title: String,
 }
 
-/// What a window is for.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Role {
-    Normal,
-    Quick,
-}
-
 pub struct OsWindow {
     pub window: Arc<Window>,
     canvas: Canvas,
@@ -266,15 +261,6 @@ impl OsWindow {
             caches: pane_cache::PaneCaches::default(),
             stats: crate::stats::Stats::from_env(),
         }
-    }
-
-    /// Makes this the quick terminal's window.
-    pub fn set_quick(&mut self) {
-        self.role = Role::Quick;
-    }
-
-    pub fn is_quick(&self) -> bool {
-        self.role == Role::Quick
     }
 
     pub fn id(&self) -> WindowId {
