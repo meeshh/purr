@@ -331,8 +331,8 @@ purr, whatever terminal launched the app), `COLORTERM=truecolor`, and `FORCE_HYP
 links. Panes also get `PURR_SOCKET` and `PURR_PANE` for the `purr` command (see [Agent mode](#agent-mode)).
 
 purr draws block elements (`▀ ▄ █ ▌ ░`, quadrants and eighths) itself, filling the whole cell, so the QR codes that
-tools like `npx expo start` print have no gaps between rows and a phone camera can read them. Inline images (the kitty
-graphics protocol, sixel) aren't supported.
+tools like `npx expo start` print have no gaps between rows and a phone camera can read them. Sixel images aren't
+supported; purr shows images sent with the [kitty graphics protocol](#kitty-graphics).
 
 ## Updates
 
