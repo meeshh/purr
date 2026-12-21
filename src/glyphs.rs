@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crossfont::{BitmapBuffer, FontDesc, FontKey, GlyphKey, Rasterize, Rasterizer, Size, Slant, Style, Weight};
 
-use crate::blocks;
 use crate::config::{FALLBACK_FONT_FAMILY, FONT_FAMILY};
+use crate::{blocks, cluster};
 
 pub const ATLAS_SIZE: u32 = 2048;
 
@@ -59,6 +59,13 @@ pub struct GlyphCache {
     size: Size,
     pub metrics: Metrics,
     map: HashMap<(char, FontStyle), Option<Glyph>>,
+    /// Emoji sequences by their text, `None` where the platform drew nothing.
+    clusters: HashMap<Box<str>, Option<Glyph>>,
+    /// The text of the cluster being looked up, kept to avoid allocating per lookup.
+    scratch: String,
+    /// The family `load_family` picked, and the size in device pixels, for shaping clusters.
+    family: &'static str,
+    px_size: f32,
     // Shelf packer state.
     x: u32,
     y: u32,
@@ -118,6 +125,10 @@ impl GlyphCache {
             size,
             metrics,
             map: HashMap::new(),
+            clusters: HashMap::new(),
+            scratch: String::new(),
+            family,
+            px_size,
             x: 1,
             y: 1,
             row_h: 0,
@@ -134,6 +145,31 @@ impl GlyphCache {
         let g = self.rasterize(queue, atlas, key);
         self.map.insert(key, g);
         g
+    }
+
+    /// The glyph for an emoji sequence (a base and the characters joined to it), shaped whole by the platform and
+    /// rasterized into the atlas on first use. `None` where the platform can't shape it. Styles don't apply:
+    /// emoji have no bold.
+    pub fn get_cluster(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, (base, marks): (char, &[char])) -> Option<Glyph> {
+        let mut text = std::mem::take(&mut self.scratch);
+        cluster::write_text(base, marks, &mut text);
+        let glyph = if let Some(g) = self.clusters.get(text.as_str()) {
+            *g
+        } else {
+            let g = self.rasterize_cluster(queue, atlas, &text);
+            self.clusters.insert(text.as_str().into(), g);
+            g
+        };
+        self.scratch = text;
+        glyph
+    }
+
+    fn rasterize_cluster(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, text: &str) -> Option<Glyph> {
+        let cell = (self.metrics.cell_w as u32, self.metrics.cell_h as u32);
+        let (rgba, w, h) = crate::platform::rasterize_cluster(text, self.family, self.px_size, cell)?;
+        // `top` is the baseline, so the bitmap's top edge sits on the cell's, as with blocks.
+        let bitmap = Bitmap { size: (w, h), rgba, left: 0.0, top: self.metrics.baseline, colored: true };
+        self.upload(queue, atlas, &bitmap)
     }
 
     fn rasterize(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, (c, style): (char, FontStyle)) -> Option<Glyph> {
@@ -197,6 +233,7 @@ impl GlyphCache {
             // Full: start over. Glyphs already queued this frame may show garbage
             // for one frame, so ask for a redraw.
             self.map.clear();
+            self.clusters.clear();
             self.x = 1;
             self.y = 1;
             self.row_h = 0;
