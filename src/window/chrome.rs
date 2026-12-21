@@ -1,7 +1,5 @@
 //! The window's chrome: the powerline tab bar at the bottom and agent mode's two sidebar panels.
 
-use std::time::Instant;
-
 use crate::agents::{self, AgentState};
 use crate::bindings::Panel;
 use crate::config::{self, theme, theme::Rgb};
@@ -16,21 +14,23 @@ use super::{OsWindow, rgba};
 
 /// One row of a sidebar panel: its text, a short note on the right in its own colour, and whether it is the
 /// workspace, tab or session you are in.
-struct PanelRow {
-    hit: SidebarHit,
-    text: String,
-    note: String,
-    note_color: Rgb,
-    current: bool,
+pub(super) struct PanelRow {
+    pub(super) hit: SidebarHit,
+    pub(super) text: String,
+    pub(super) note: String,
+    pub(super) note_color: Rgb,
+    pub(super) current: bool,
     /// The workspace whose colour marks the row.
-    workspace: Option<usize>,
+    pub(super) workspace: Option<usize>,
     /// The connector drawn left of a tab row, `None` for other rows.
-    branch: Option<Branch>,
+    pub(super) branch: Option<Branch>,
+    /// A hidden session's row: its text is dimmed.
+    pub(super) dim: bool,
 }
 
 /// A tab row's connector in the workspace tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Branch {
+pub(super) enum Branch {
     /// More tabs follow: the stem runs through the row.
     Mid,
     /// The last tab: the stem stops at the arm.
@@ -204,50 +204,9 @@ impl OsWindow {
                 }
                 SidebarHit::Pane(_) | SidebarHit::Review(_) => return None,
             };
-            Some(PanelRow { hit, text, note: note.to_string(), note_color, current, workspace: Some(workspace), branch })
+            Some(PanelRow { hit, text, note: note.to_string(), note_color, current, workspace: Some(workspace), branch, dim: false })
         };
         self.workspace_rows().into_iter().filter_map(row).collect()
-    }
-
-    fn session_panel_rows(&self) -> Vec<PanelRow> {
-        let active = self.active_pane_id();
-        let panes = self.session_panes();
-        let now = Instant::now();
-        // Once other workspaces' agents are listed, say which workspace each row is in.
-        let several = panes.iter().any(|(wi, _, _)| *wi != self.active_ws);
-        panes
-            .into_iter()
-            .filter_map(|(wi, t, id)| {
-                let p = self.panes.get(&id)?;
-                let label = match p.agent.kind {
-                    Some(k) if p.agent.state != AgentState::Shell => crate::agents::session_label(k, &p.title),
-                    Some(k) => k.label.to_string(),
-                    None => p.title.clone(),
-                };
-                let (word, note_color) = match p.agent.state {
-                    AgentState::Shell => ("shell", theme::dim(theme::FOREGROUND)),
-                    AgentState::Working => ("working", config::AGENT_WORKING),
-                    AgentState::Waiting => ("waiting", config::AGENT_WAITING),
-                    AgentState::Done => ("done", config::AGENT_DONE),
-                };
-                let note = if p.agent.state == AgentState::Shell {
-                    word.to_string()
-                } else {
-                    let age = agents::compact_duration(now.saturating_duration_since(p.agent.since));
-                    let mark = if p.agent.unseen { " ●" } else { "" };
-                    format!("{word} {age}{mark}")
-                };
-                Some(PanelRow {
-                    hit: SidebarHit::Pane(id),
-                    text: if several { format!("{}:{} {label}", self.workspaces[wi].name, t + 1) } else { format!("{} {label}", t + 1) },
-                    note,
-                    note_color,
-                    current: Some(id) == active,
-                    workspace: Some(wi),
-                    branch: None,
-                })
-            })
-            .collect()
     }
 
     /// Draws one framed panel with its title as a header line inside the frame, then as many rows as fit,
@@ -334,6 +293,8 @@ impl OsWindow {
             (theme::ACTIVE_TAB_FG, FontStyle::Bold)
         } else if row.current {
             (theme::ACTIVE_TAB_BG, FontStyle::Bold)
+        } else if row.dim {
+            (theme::dim(theme::FOREGROUND), FontStyle::Regular)
         } else {
             (theme::FOREGROUND, FontStyle::Regular)
         };

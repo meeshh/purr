@@ -16,10 +16,12 @@ use super::draw::{Painter, RowSpot, Text, push_frame};
 use super::{AppRequest, Clipboard, OsWindow, PaletteState, Spawner, Workspace, clip, rgba};
 
 impl OsWindow {
-    /// One entry per pane in every workspace of this window.
+    /// One entry per pane in every workspace of this window, hidden ones included.
     pub fn palette_entries(&self) -> Vec<Entry> {
-        let panes = self.workspaces.iter().flat_map(|ws| ws.tabs.iter().flat_map(move |tab| tab.panes.iter().map(move |id| (ws, *id))));
-        panes.filter_map(|(ws, id)| Some(palette_entry(ws, id, self.panes.get(&id)?))).collect()
+        let panes =
+            self.workspaces.iter().flat_map(|ws| ws.tabs.iter().flat_map(move |tab| tab.panes.iter().map(move |id| (ws, *id, false))));
+        let hidden = self.workspaces.iter().flat_map(|ws| ws.hidden.iter().map(move |h| (ws, h.pane, true)));
+        panes.chain(hidden).filter_map(|(ws, id, hidden)| Some(palette_entry(ws, id, self.panes.get(&id)?, hidden))).collect()
     }
 
     /// Opens the palette with the app's `commands`; the window adds its own.
@@ -41,6 +43,24 @@ impl OsWindow {
         owns.then(|| Command::new("Remove worktree", PaletteAction::RemoveWorktree))
     }
 
+    /// Moving, detaching, hiding and showing sessions.
+    fn session_commands(&self) -> Vec<Command> {
+        let w = PaletteAction::Window;
+        let mut out = Vec::new();
+        let has_pane = self.active_pane().is_some();
+        if self.agent_mode && has_pane {
+            out.push(Command::new("Move session to workspace…", w(Action::MoveSession)));
+            out.push(Command::new("Detach session to Stray", w(Action::DetachSession)));
+        }
+        if has_pane {
+            out.push(Command::new("Hide session", w(Action::HideSession)));
+        }
+        if !self.hidden_panes().is_empty() {
+            out.push(Command::new("Show hidden session…", w(Action::ShowHidden)));
+        }
+        out
+    }
+
     /// What this window can do from the palette, each with its shortcut.
     fn window_commands(&self) -> Vec<Command> {
         use Action::*;
@@ -58,6 +78,7 @@ impl OsWindow {
             }
         }
         out.extend(self.remove_worktree_command());
+        out.extend(self.session_commands());
         if self.active_pane().is_some_and(|p| p.agent.session_id.is_some()) {
             out.push(Command::new("Copy the agent's session id", w(CopySessionId)));
         }
@@ -181,16 +202,16 @@ impl OsWindow {
     }
 }
 
-fn palette_entry(ws: &Workspace, id: PaneId, pane: &Pane) -> Entry {
+fn palette_entry(ws: &Workspace, id: PaneId, pane: &Pane, hidden: bool) -> Entry {
     let agent = pane.agent.kind.map_or("", |k| k.label);
     let cwd = pane.cwd().map(|p| p.display().to_string()).unwrap_or_default();
     let branch = ws.branch.clone().unwrap_or_default();
     let what = if agent.is_empty() { pane.title.as_str() } else { agent };
     Entry {
         pane: id,
-        label: format!("{} · {}", ws.name, what),
+        label: format!("{} · {}{}", ws.name, what, if hidden { " (hidden)" } else { "" }),
         detail: if branch.is_empty() { cwd.clone() } else { format!("{branch}  {cwd}") },
-        haystack: format!("{} {} {} {} {}", ws.name, branch, agent, pane.title, cwd),
+        haystack: format!("{} {} {} {} {} {}", ws.name, branch, agent, pane.title, cwd, if hidden { "hidden" } else { "" }),
         waiting: pane.agent.state == AgentState::Waiting,
         last_active: pane.agent.last_active,
         since: pane.agent.since,

@@ -31,6 +31,10 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+f` | search the scrollback: type to highlight, `enter` / `shift+enter` previous / next match, `cmd+r` regex, `cmd+i` case, `esc` closes and goes back to the bottom |
 | `cmd+shift+up` / `cmd+shift+down` | jump to the previous / next prompt (needs shell integration; down past the last one goes to the bottom) |
 | `cmd+shift+o` | select the output of the last command; `cmd+c` copies it |
+| `cmd+shift+m`, `ctrl+shift+alt+m` | move the session to another workspace (agent mode) |
+| `cmd+shift+x`, `ctrl+shift+alt+x` | detach the session to the Stray workspace (agent mode) |
+| `cmd+shift+j`, `ctrl+shift+alt+j` | hide the session |
+| `cmd+shift+u`, `ctrl+shift+alt+u` | show a hidden session |
 | `cmd+k` | command palette (was: clear) |
 | `cmd+shift+k` | clear the scrollback and screen |
 | `cmd+shift+a` | toggle agent mode |
@@ -77,7 +81,7 @@ and up to 4 MiB. They can never read the clipboard.
 ## Menu bar
 
 purr has a full macOS menu bar. **purr** holds About, the agent mode, agent-mode-at-launch, sound, banner and
-Secure Keyboard Entry switches (with checkmarks), Hide and Quit. **Shell** makes and closes windows, tabs, splits and workspaces.
+Secure Keyboard Entry switches (with checkmarks), Hide and Quit. **Shell** makes and closes windows, tabs, splits and workspaces, and moves, detaches, hides and shows sessions.
 **Edit** has copy, paste, copy scrollback, clear and reset terminal. **View** has the palette, the shortcut list, the git view, the panels, layouts, Zoom Split, Broadcast Input to Tab, Toggle Quick Terminal, font size and
 full screen. **Window** steps through tabs and workspaces and lists the open windows. **Help** has the shortcut list
 and the project page, and **What's New in purr** opens the release notes. After an update, the first launch shows a
@@ -142,7 +146,19 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
 - **Panels, lazygit style.** Only the place the keyboard is gets a coloured frame: a panel (pale green) or a pane (the workspace's colour), never both.
   `cmd+shift+1` and `cmd+shift+2` put the keyboard in a panel, and `ctrl+shift+]` / `[` step through the panels and
   the panes as one ring (workspaces, sessions, pane 1, pane 2, …); in a panel the terminal's cursor goes hollow. In a panel: `j`/`k` or the arrows move, `enter` opens (a workspace, a tab or a
-  session), `r` reviews a session's changes (see below), `1`/`2` and `tab` switch panels, `n` makes a workspace, `t` a tab, and `esc` (or `0`, `q`) goes back.
+  session), `r` reviews a session's changes (see below), `m` moves a session and `h` hides or shows it, `1`/`2` and `tab` switch panels, `n` makes a workspace, `t` a tab, and `esc` (or `0`, `q`) goes back.
+- **Moving and hiding sessions.** `cmd+shift+m` (or "Move session to workspace…") asks where the active session
+  goes: another workspace of the window, **Stray**, or **New workspace…**. The pane moves to a new last tab there and
+  its process keeps running. Moving a workspace's last pane closes that workspace. `cmd+shift+x` ("Detach session to
+  Stray") moves it to Stray without asking; Stray is made on demand, and closes like any workspace once it is empty.
+  Move and detach need agent mode.
+  `cmd+shift+j` ("Hide session") takes the pane out of its tab without ending it: it is not drawn, but it keeps
+  running, still alerts, and is saved, so it comes back hidden after a relaunch. `cmd+shift+u` ("Show hidden
+  session…") brings it back, asking which when several are hidden; hide and show work with agent mode off too. A
+  shown pane returns to its old tab at its old place; if that tab is gone it gets a new tab in the current
+  workspace. The sessions panel lists hidden sessions as dimmed rows marked `hidden` (`hidden ●` when unseen): the
+  active workspace's, and other workspaces' running agents. `enter` or a click shows one. In the panel, `m` moves the
+  session under the cursor and `h` hides it, or shows it when it is hidden. The palette also lists hidden panes, marked "(hidden)".
 - **Review changes.** purr notes the commit a folder is at when an agent starts in a pane. `r` on a session in the
   sessions panel, a click on its status (`working`, `done`, …) or "Review the session's changes" in the palette opens
   the [git view](#git-view) filtered to what changed since then, and `cmd+g` goes back to the session. The commit is

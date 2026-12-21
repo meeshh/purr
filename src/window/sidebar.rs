@@ -33,9 +33,10 @@ impl OsWindow {
     }
 
     /// The sessions panel's rows: every pane of the active workspace, and the running agents of
-    /// every other one, in workspace order.
+    /// every other one, in workspace order, then the hidden ones.
     fn session_rows(&self) -> Vec<SidebarHit> {
-        self.session_panes().into_iter().map(|(_, _, id)| SidebarHit::Pane(id)).collect()
+        let hidden = self.listed_hidden().into_iter().map(|(_, id)| id);
+        self.session_panes().into_iter().map(|(_, _, id)| id).chain(hidden).map(SidebarHit::Pane).collect()
     }
 
     /// The panes the sessions panel lists, with the index of their workspace and tab.
@@ -141,8 +142,30 @@ impl OsWindow {
         }
     }
 
+    /// The letter keys that act on the session row under the cursor: r reviews its changes, m moves it to another
+    /// workspace, h hides it, or shows it again when it is hidden.
+    fn session_key(&mut self, key: Option<char>, row: Option<SidebarHit>, spawner: &mut Spawner) -> Option<AppRequest> {
+        self.window.request_redraw();
+        let Some(SidebarHit::Pane(p)) = row else { return None };
+        match key {
+            Some('r') => self.review_changes(p, spawner),
+            Some('m') if self.agent_mode => self.ask_move_session(p),
+            Some('h') => {
+                if self.is_hidden(p) {
+                    self.show_session(p);
+                } else {
+                    self.hide_session(p);
+                }
+                return Some(AppRequest::Changed);
+            }
+            _ => {}
+        }
+        None
+    }
+
     /// Keys while a sidebar panel has the keyboard, lazygit style: j/k or arrows move,
-    /// enter opens, r reviews a session's changes, 1/2 and tab switch panels, esc goes back to the terminal.
+    /// enter opens, r reviews a session's changes, m moves it, h hides or shows it, 1/2 and tab switch panels,
+    /// esc goes back to the terminal.
     pub(super) fn sidebar_key(&mut self, id: &KeyId, spawner: &mut Spawner, clipboard: &mut Clipboard) -> Option<AppRequest> {
         if self.modifiers.super_key() || self.modifiers.control_key() {
             return None;
@@ -170,10 +193,8 @@ impl OsWindow {
             *c = if up { c.saturating_sub(1) } else { (*c + 1).min(last) };
         } else if open {
             self.open_row(rows.get(self.cursor[which]).copied());
-        } else if id.ch == Some('r') {
-            if let Some(SidebarHit::Pane(p)) = rows.get(self.cursor[which]).copied() {
-                self.review_changes(p, spawner);
-            }
+        } else if matches!(id.ch, Some('r' | 'm' | 'h')) {
+            return self.session_key(id.ch, rows.get(self.cursor[which]).copied(), spawner);
         } else if id.ch == Some('n') {
             return Some(AppRequest::Palette(PaletteAction::NewWorkspace));
         } else if id.ch == Some('t') {

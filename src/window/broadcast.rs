@@ -101,7 +101,7 @@ mod tests {
     use super::*;
 
     fn tab() -> Tab {
-        Tab { panes: vec![1, 2, 3], active: 0, layout: Layout::Grid, git: None, zoomed_from: None, broadcast: None }
+        Tab::new(vec![1, 2, 3], Layout::Grid)
     }
 
     #[test]

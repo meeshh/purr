@@ -21,7 +21,10 @@ mod paste_confirm;
 mod prompts;
 mod quick;
 mod runs;
+mod saved_tabs;
 mod search_view;
+mod session_moves;
+mod session_view;
 mod sidebar;
 mod spawner;
 mod watermark;
@@ -78,6 +81,8 @@ pub enum AppRequest {
 }
 
 pub struct Tab {
+    /// Names the tab while it lives, so a hidden pane can find its way back.
+    id: u64,
     panes: Vec<PaneId>,
     active: usize,
     layout: Layout,
@@ -89,12 +94,6 @@ pub struct Tab {
     git: Option<Box<crate::gitview::GitView>>,
 }
 
-impl Tab {
-    fn active_pane(&self) -> Option<PaneId> {
-        self.panes.get(self.active).copied()
-    }
-}
-
 /// A named group of tabs; one is shown at a time. Without agent mode there is a single hidden one.
 pub struct Workspace {
     pub id: u64,
@@ -103,6 +102,8 @@ pub struct Workspace {
     named: bool,
     pub root: PathBuf,
     tabs: Vec<Tab>,
+    /// Sessions hidden from view; they live on in `OsWindow::panes` but are in no tab.
+    hidden: Vec<session_moves::HiddenPane>,
     active_tab: usize,
     branch: Option<String>,
     /// The pane you were in when cmd+g took you to the git view, so cmd+g can bring you back.

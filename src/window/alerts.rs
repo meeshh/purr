@@ -9,7 +9,7 @@ use crate::agents::{self, AgentState, Foreground, Signal};
 use crate::finished::{CommandAlert, Ended, Verdict, command_label, should_alert};
 use crate::pane::{Pane, PaneId};
 
-use super::{Alert, OsWindow, Tab};
+use super::{Alert, OsWindow, Tab, session_moves};
 
 /// How long a restored pane's shell must stay quiet before its resume command is typed in.
 const PREFILL_QUIET: Duration = Duration::from_millis(300);
@@ -100,7 +100,7 @@ impl OsWindow {
     /// A banner's title for a pane: its agent, and its workspace when there are several.
     pub fn alert_source(&self, id: PaneId) -> String {
         let agent = self.panes.get(&id).and_then(|p| p.agent.kind).map_or("purr", |k| k.label);
-        let workspace = self.workspaces.iter().find(|ws| ws.tabs.iter().any(|t| t.panes.contains(&id)));
+        let workspace = session_moves::workspace_of(&self.workspaces, id).map(|wi| &self.workspaces[wi]);
         match workspace {
             Some(ws) if self.workspaces.len() > 1 => format!("{agent} · {}", ws.name),
             _ => agent.to_string(),
@@ -133,7 +133,7 @@ impl OsWindow {
             return None;
         }
         let label = command_label(&ended.line)?;
-        let ws = self.workspaces.iter().find(|ws| ws.tabs.iter().any(|t| t.panes.contains(&id)))?;
+        let ws = &self.workspaces[session_moves::workspace_of(&self.workspaces, id)?];
         let branch = agents::git_branch(&pane.cwd().unwrap_or_else(|| ws.root.clone()));
         let place = branch.map_or_else(|| ws.name.clone(), |b| format!("{} / {b}", ws.name));
         Some(CommandAlert { pane: id, label, exit: ended.exit, place })

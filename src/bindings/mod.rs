@@ -68,6 +68,14 @@ pub enum Action {
     PrevPrompt,
     NextPrompt,
     SelectOutput,
+    /// Pick another workspace for the active session (agent mode).
+    MoveSession,
+    /// Move the active session to the Stray workspace (agent mode).
+    DetachSession,
+    /// Hide the active session: it keeps running but leaves every tab.
+    HideSession,
+    /// Bring a hidden session back.
+    ShowHidden,
     ToggleFullscreen,
     Minimize,
     Hide,

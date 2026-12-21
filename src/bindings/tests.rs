@@ -87,6 +87,17 @@ fn cmd_shift_arrows_and_o_work_with_prompt_marks() {
 }
 
 #[test]
+fn session_moves_have_keys() {
+    let keys = [('m', Action::MoveSession), ('x', Action::DetachSession), ('j', Action::HideSession), ('u', Action::ShowHidden)];
+    for (c, action) in keys {
+        assert_eq!(lookup_on(MAC, &ch(c), CMD | SHIFT), Some(action));
+        assert_eq!(lookup_on(LINUX, &ch(c), CSA), Some(action));
+        assert_eq!(keys_for_on(MAC, action), format!("cmd+shift+{c}"));
+        assert_eq!(keys_for_on(LINUX, action), format!("ctrl+shift+alt+{c}"));
+    }
+}
+
+#[test]
 fn cmd_shift_a_toggles_agent_mode() {
     assert_eq!(lookup_on(MAC, &ch('a'), CMD | SHIFT), Some(Action::ToggleAgentMode));
 }
