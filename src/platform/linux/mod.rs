@@ -76,6 +76,58 @@ fn spawn_open(arg: &OsStr) {
     }
 }
 
+use crate::quick_terminal::{Frame, HotKey};
+
+/// No global hotkey on Linux yet.
+#[allow(dead_code, reason = "Linux has no quick terminal yet")]
+pub fn register_hotkey(_key: HotKey) -> bool {
+    false
+}
+
+/// No screen lookup on Linux yet.
+#[allow(dead_code, reason = "Linux has no quick terminal yet")]
+pub fn mouse_screen() -> Option<Frame> {
+    None
+}
+
+/// No animation on Linux, so always "reduced".
+#[allow(dead_code, reason = "Linux has no quick terminal yet")]
+pub fn reduce_motion() -> bool {
+    true
+}
+
+/// Nothing to set up on Linux yet.
+#[allow(dead_code, reason = "Linux has no quick terminal yet")]
+pub fn prepare_quick_window(_window: &Window) {}
+
+/// Shows and focuses the window without a slide.
+#[allow(dead_code, reason = "Linux has no quick terminal yet")]
+pub fn slide_in(window: &Window, _from: Frame, _to: Frame, _animate: bool) {
+    window.set_visible(true);
+    window.focus_window();
+}
+
+/// Hides the window without a slide.
+#[allow(dead_code, reason = "Linux has no quick terminal yet")]
+pub fn slide_out(window: &Window, _to: Frame, _animate: bool) {
+    window.set_visible(false);
+}
+
+/// There is no previous-app tracking on Linux.
+#[allow(dead_code, reason = "Linux has no quick terminal yet")]
+pub struct PreviousApp;
+
+#[allow(dead_code, reason = "Linux has no quick terminal yet")]
+impl PreviousApp {
+    pub fn activate(self) {}
+}
+
+/// Always none on Linux.
+#[allow(dead_code, reason = "Linux has no quick terminal yet")]
+pub fn frontmost_other_app() -> Option<PreviousApp> {
+    None
+}
+
 /// Nothing to set up on Linux yet.
 pub fn configure_event_loop(_builder: &mut EventLoopBuilder<UserEvent>) {}
 

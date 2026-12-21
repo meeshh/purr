@@ -33,6 +33,7 @@ mod pane;
 mod permission;
 mod platform;
 mod process;
+mod quick_terminal;
 mod scrollback;
 mod search;
 mod secure_input;

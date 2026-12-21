@@ -19,6 +19,9 @@ impl OsWindow {
     /// the palette, or save state after a change to the window's workspaces, tabs or panes.
     pub(super) fn perform(&mut self, action: Action, spawner: &mut Spawner, clipboard: &mut Clipboard) -> Option<AppRequest> {
         use Action::*;
+        if self.is_quick() && matches!(action, NewTab | Minimize | ToggleFullscreen) {
+            return None;
+        }
         let request = match action {
             NewOsWindow => Some(AppRequest::NewOsWindow(self.active_cwd())),
             CloseOsWindow => Some(AppRequest::CloseOsWindow),

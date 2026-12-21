@@ -27,9 +27,14 @@ mod workspaces;
 mod worktrees;
 mod zoom;
 
-use attributes::window_attributes;
 use sidebar::SidebarHit;
-pub use {clipboard::Clipboard, pane_info::PaneInfo, spawner::Spawner, workspaces::WorkspaceSpec};
+pub use {
+    attributes::{create, quick_attributes, window_attributes},
+    clipboard::Clipboard,
+    pane_info::PaneInfo,
+    spawner::Spawner,
+    workspaces::WorkspaceSpec,
+};
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -39,7 +44,6 @@ use std::time::Instant;
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::index::Point;
 use winit::dpi::PhysicalPosition;
-use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::ModifiersState;
 use winit::window::{CursorIcon, Window, WindowId};
 
@@ -146,6 +150,13 @@ pub struct Alert {
     pub title: String,
 }
 
+/// What a window is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Normal,
+    Quick,
+}
+
 pub struct OsWindow {
     pub window: Arc<Window>,
     canvas: Canvas,
@@ -157,6 +168,8 @@ pub struct OsWindow {
     /// Which saved window this is, so a relaunch can put workspaces back.
     pub slot: u32,
     agent_mode: bool,
+    /// The quick terminal: one tab, no agent mode.
+    role: Role,
     palette: Option<PaletteState>,
     paste_confirm: Option<paste_confirm::PasteConfirm>,
     /// The scrollback search, open on one pane.
@@ -228,6 +241,7 @@ impl OsWindow {
             active_ws: 0,
             slot: 0,
             agent_mode: false,
+            role: Role::Normal,
             palette: None,
             paste_confirm: None,
             search: None,
@@ -252,6 +266,15 @@ impl OsWindow {
             caches: pane_cache::PaneCaches::default(),
             stats: crate::stats::Stats::from_env(),
         }
+    }
+
+    /// Makes this the quick terminal's window.
+    pub fn set_quick(&mut self) {
+        self.role = Role::Quick;
+    }
+
+    pub fn is_quick(&self) -> bool {
+        self.role == Role::Quick
     }
 
     pub fn id(&self) -> WindowId {
@@ -377,16 +400,6 @@ impl OsWindow {
                 self.relayout();
             }
             Err(e) => eprintln!("[purr] font: {e:?}"),
-        }
-    }
-}
-
-pub fn create(event_loop: &ActiveEventLoop) -> Option<Arc<Window>> {
-    match event_loop.create_window(window_attributes()) {
-        Ok(w) => Some(Arc::new(w)),
-        Err(e) => {
-            eprintln!("[purr] could not open a window: {e}");
-            None
         }
     }
 }

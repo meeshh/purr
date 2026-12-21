@@ -19,6 +19,10 @@ fn on() -> On {
     On(true)
 }
 
+fn quick_key() -> String {
+    crate::quick_terminal::DEFAULT_KEY.into()
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
@@ -32,6 +36,12 @@ pub struct State {
     /// Whether to look for a newer release once a day (`update_check = false` turns it off).
     #[serde(default = "on")]
     pub update_check: On,
+    /// The macOS Quick Terminal on a global hotkey (`quick_terminal = false` turns it off). Read at launch.
+    #[serde(default = "on")]
+    pub quick_terminal: On,
+    /// The Quick Terminal's hotkey, such as `cmd+shift+space`. Read at launch.
+    #[serde(default = "quick_key")]
+    pub quick_terminal_key: String,
     /// Whether zsh and bash panes load purr's prompt marks on their own (`shell_integration = false` turns it off).
     #[serde(default = "on")]
     pub shell_integration: On,
@@ -49,6 +59,8 @@ impl Default for State {
             banner: true,
             secure_keyboard: On(false),
             update_check: on(),
+            quick_terminal: on(),
+            quick_terminal_key: quick_key(),
             shell_integration: on(),
             next_workspace_id: 0,
             workspaces: Vec::new(),
@@ -173,6 +185,8 @@ mod tests {
         let s = from_toml("").unwrap();
         assert_eq!(s, State::default());
         assert!(s.sound && s.banner && !s.agent_default);
+        assert_eq!(s.quick_terminal, On(true));
+        assert_eq!(s.quick_terminal_key, "ctrl+`");
     }
 
     #[test]
@@ -183,6 +197,8 @@ mod tests {
             banner: true,
             secure_keyboard: On(true),
             update_check: On(false),
+            quick_terminal: On(false),
+            quick_terminal_key: "cmd+shift+space".into(),
             shell_integration: On(false),
             next_workspace_id: 7,
             last_seen_version: Some("0.1.9".into()),

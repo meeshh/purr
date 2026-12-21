@@ -108,6 +108,9 @@ impl OsWindow {
 
     /// The saved form of every workspace, for state.toml. With `history`, each pane's output comes along.
     pub fn snapshot(&self, history: bool) -> Vec<SavedWorkspace> {
+        if self.is_quick() {
+            return Vec::new();
+        }
         self.workspaces
             .iter()
             .map(|ws| SavedWorkspace {
@@ -224,6 +227,9 @@ impl OsWindow {
     }
 
     pub fn set_agent_mode(&mut self, on: bool) {
+        if self.is_quick() {
+            return;
+        }
         self.agent_mode = on;
         self.panel = Panel::Terminal;
         self.palette = None;
