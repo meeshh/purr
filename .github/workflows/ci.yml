@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Where jobs run: with the LOCAL_RUNNERS repository variable set to true (scripts/runner.sh does it), on the
+# repository's self-hosted Macs, Linux jobs in Docker there; without it (a fork's own Actions, or before any
+# runner is set up), on GitHub's runners. Pull requests from forks always use GitHub's runners, so their code
+# never runs on a contributor's or the maintainer's machine. See "CI runners" in CONTRIBUTING.md.
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
@@ -25,7 +30,7 @@ jobs:
     # required check as passed. Pull requests from forks run it on GitHub's runners, so their code never runs
     # on that Mac. Pushes to main and the weekly run use the self-hosted Mac, which keeps target/ between runs.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ${{ github.event_name == 'pull_request' && 'macos-latest' || fromJSON('["self-hosted","macOS","ARM64"]') }}
+    runs-on: ${{ vars.LOCAL_RUNNERS == 'true' && github.event_name != 'pull_request' && fromJSON('["self-hosted","macOS"]') || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -37,24 +42,25 @@ jobs:
       - run: scripts/check.sh --no-clippy
 
   linux:
-    name: "Linux: fmt and tests"
-    runs-on: ${{ matrix.runner }}
+    name: "Linux: fmt and tests (${{ matrix.arch }})"
+    # In ci/linux.Dockerfile's Ubuntu 22.04 through scripts/linux.sh, on a self-hosted Mac (x86_64 emulated) or
+    # on GitHub's runner for the architecture.
+    runs-on: ${{ (vars.LOCAL_RUNNERS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","macOS"]') || matrix.hosted }}
     strategy:
+      fail-fast: false
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        include:
+          - arch: x86_64
+            hosted: ubuntu-latest
+          - arch: aarch64
+            hosted: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libwayland-dev libx11-dev pkg-config
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo test --locked
+      - run: scripts/linux.sh --arch ${{ matrix.arch }} --cache test -- 'cargo fmt --check && cargo test --locked'
 
   audit:
     name: dependency advisories
-    runs-on: ubuntu-latest
+    runs-on: ${{ (vars.LOCAL_RUNNERS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","macOS"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: taiki-e/install-action@v2

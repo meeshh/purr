@@ -16,7 +16,8 @@ permissions:
 jobs:
   label:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    # A self-hosted Mac with the LOCAL_RUNNERS variable set (see ci.yml); fork pull requests skip this job.
+    runs-on: ${{ vars.LOCAL_RUNNERS == 'true' && fromJSON('["self-hosted","macOS"]') || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Label from the title's type

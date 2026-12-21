@@ -42,8 +42,18 @@ Mac before the push instead, through `scripts/pre-push` (registration steps at t
 branch checks what is pushed.
 
 purr also builds on Linux (x86_64 and aarch64), and CI builds and tests it there on every pull request, this
-repository's branches included. On Debian or Ubuntu, install the build dependencies first: `sudo apt-get install
-libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libwayland-dev libx11-dev pkg-config`.
+repository's branches included. To run those checks yourself, from a Mac or Linux with Docker:
+
+```sh
+scripts/linux.sh                    # cargo fmt --check && cargo test --locked, on this machine's architecture
+scripts/linux.sh --arch x86_64      # the other one, emulated (slower)
+scripts/linux.sh -- cargo build     # any command, in the checkout
+```
+
+It runs them in the same Ubuntu 22.04 image CI uses ([ci/linux.Dockerfile](ci/linux.Dockerfile)), keeping cargo's
+downloads and `target/` in Docker volumes between runs. To build on Linux directly instead, on Debian or Ubuntu
+install the build dependencies first: `sudo apt-get install libfontconfig1-dev libfreetype6-dev libxkbcommon-dev
+libwayland-dev libx11-dev pkg-config`.
 
 - **Keep it small and focused.** One change per pull request, with tests for logic that can be tested without
   a window (parsing, state machines, layouts, encodings).
@@ -52,6 +62,40 @@ libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libwayland-dev libx11-dev p
   writes) can come from a file being viewed or a remote host. Don't let it run commands, open files or pose as
   purr.
 - **Update the docs** in [docs/usage.md](docs/usage.md) when you change a shortcut, a command or a behaviour.
+
+## CI runners
+
+CI and releases run on GitHub's runners unless the repository has **self-hosted runners**: Macs that pick up the
+jobs instead, so nothing waits for GitHub's queue. purr's own runners are on the maintainer's Mac. You don't need
+any to contribute: pull requests from forks always run on GitHub's runners, so their code never runs on someone's
+machine, and outside contributors' runs wait for the maintainer's approval.
+
+To get the same in your fork (so your own pushes don't wait either), on a Mac with
+[Docker Desktop](https://docs.docker.com/desktop/) and the GitHub CLI signed in (`gh auth login`):
+
+```sh
+scripts/runner.sh setup     # two runners in ~/actions-runners, started at login, and LOCAL_RUNNERS=true
+scripts/runner.sh status    # what GitHub and this Mac say about them
+scripts/runner.sh remove    # back to GitHub's runners
+```
+
+`setup` takes `--count N` for more or fewer runners (each runs one job at a time) and `--repo OWNER/NAME` when
+origin isn't the repository you mean. Run it again any time: it updates the runners, re-registers any that GitHub
+dropped (it does that to runners that stay offline too long) and starts them. Each runner has its own Rust
+toolchain in its folder, so CI never changes yours.
+
+How the workflows choose: with the repository variable `LOCAL_RUNNERS` set to `true` (which `setup` does), jobs
+ask for a `[self-hosted, macOS]` runner; without it, for GitHub's. The Linux jobs run in Docker on the Mac
+through `scripts/linux.sh`, x86_64 under emulation, in the same image either way.
+
+Keep in mind:
+
+- **The Mac has to be awake** and logged in. Jobs queue while it sleeps and start when it wakes; GitHub gives up
+  on a job after 24 hours. `scripts/runner.sh setup` warns when the Mac sleeps on its own; `sudo pmset -c sleep 0`
+  keeps it awake on power.
+- **Docker Desktop has to be running** for the Linux jobs: turn on "Start Docker Desktop when you sign in" in its
+  settings.
+- Logs are in `~/Library/Logs/actions.runner.*`, and the Actions tab shows which runner took a job.
 
 ## Code health
 
