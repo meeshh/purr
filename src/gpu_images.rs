@@ -8,6 +8,7 @@ use crate::graphics::ImageData;
 use crate::layout::Rect;
 
 /// An image, or part of it, to draw in `rect`; `uv` is the normalized u0, v0, du, dv.
+#[derive(Clone)]
 pub struct ImageQuad {
     pub image: Arc<ImageData>,
     pub rect: Rect,

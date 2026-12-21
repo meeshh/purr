@@ -37,6 +37,7 @@ mod search;
 mod secure_input;
 mod snippets;
 mod state;
+mod stats;
 mod tap;
 mod term_tools;
 mod update;

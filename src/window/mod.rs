@@ -4,7 +4,9 @@ mod actions;
 mod alerts;
 mod attributes;
 mod broadcast;
+mod cells;
 mod chrome;
+mod clipboard;
 mod draw;
 mod git_tab;
 mod images;
@@ -12,6 +14,7 @@ mod keyboard;
 mod mouse;
 mod notice;
 mod palette_view;
+mod pane_cache;
 mod pane_info;
 mod panes;
 mod paste_confirm;
@@ -26,7 +29,7 @@ mod zoom;
 
 use attributes::window_attributes;
 use sidebar::SidebarHit;
-pub use {pane_info::PaneInfo, spawner::Spawner, workspaces::WorkspaceSpec};
+pub use {clipboard::Clipboard, pane_info::PaneInfo, spawner::Spawner, workspaces::WorkspaceSpec};
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -182,6 +185,10 @@ pub struct OsWindow {
     /// Where the git tab drew its cells last frame, for mouse hits.
     git_text: Option<Rect>,
     watermark: watermark::WatermarkUi,
+    /// Each pane's instances from the last frame it was drawn in.
+    caches: pane_cache::PaneCaches,
+    /// Frame timings, with `PURR_STATS` set.
+    stats: Option<crate::stats::Stats>,
 }
 
 fn clip(s: &str, cols: usize) -> String {
@@ -242,6 +249,8 @@ impl OsWindow {
             last_clock: Instant::now(),
             git_text: None,
             watermark: watermark::WatermarkUi::default(),
+            caches: pane_cache::PaneCaches::default(),
+            stats: crate::stats::Stats::from_env(),
         }
     }
 
@@ -368,23 +377,6 @@ impl OsWindow {
                 self.relayout();
             }
             Err(e) => eprintln!("[purr] font: {e:?}"),
-        }
-    }
-}
-
-/// The system clipboard, which can fail to open in odd sessions.
-pub struct Clipboard(Option<arboard::Clipboard>);
-
-impl Clipboard {
-    pub fn new() -> Self {
-        Clipboard(arboard::Clipboard::new().ok())
-    }
-    pub fn get(&mut self) -> Option<String> {
-        self.0.as_mut()?.get_text().ok()
-    }
-    pub fn set(&mut self, text: String) {
-        if let Some(c) = self.0.as_mut() {
-            let _ = c.set_text(text);
         }
     }
 }

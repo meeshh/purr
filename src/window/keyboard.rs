@@ -38,6 +38,9 @@ impl OsWindow {
         if event.state != ElementState::Pressed {
             return None;
         }
+        if let Some(stats) = self.stats.as_mut() {
+            stats.key(Instant::now());
+        }
         let id = key_id(&event);
         let mods = self.modifiers;
         let action = bindings::lookup(&id, mods);
