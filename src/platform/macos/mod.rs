@@ -6,9 +6,11 @@
 //! below uses a documented `AppKit` / `UserNotifications` selector with the
 //! types it declares, and runs on the main thread unless noted.
 
+mod emoji;
 mod menu_bar;
 mod notifications;
 
+pub use emoji::rasterize_cluster;
 pub use menu_bar::{install_menu, set_menu_checked};
 pub use notifications::{init_notifications, notifications_available, notify, notify_permission, withdraw_permission};
 

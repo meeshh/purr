@@ -84,3 +84,8 @@ pub fn window_attributes(attrs: WindowAttributes) -> WindowAttributes {
     let attrs = winit::platform::wayland::WindowAttributesExtWayland::with_name(attrs, "purr", "purr");
     winit::platform::x11::WindowAttributesExtX11::with_name(attrs, "purr", "purr")
 }
+
+/// No shaper on Linux yet, so emoji sequences have no bitmap and show their first code point.
+pub fn rasterize_cluster(_text: &str, _family: &str, _px_size: f32, _cell: (u32, u32)) -> Option<(Vec<u8>, u32, u32)> {
+    None
+}

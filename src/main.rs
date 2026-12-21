@@ -6,6 +6,7 @@ mod bindings;
 mod blocks;
 mod cli;
 mod cli_pane;
+mod cluster;
 mod config;
 mod dirs;
 mod drops;

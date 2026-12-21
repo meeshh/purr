@@ -11,8 +11,9 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 
+use crate::cluster::{Cluster, cluster};
 use crate::config::theme::{self, Rgb};
-use crate::glyphs::FontStyle;
+use crate::glyphs::{FontStyle, Glyph};
 use crate::gpu::{Gpu, Instance};
 use crate::gpu_images::ImageQuad;
 use crate::layout::Rect;
@@ -39,6 +40,8 @@ struct CellPaint {
     at: [f32; 2],
     width: f32,
     c: char,
+    /// The zero-width characters that go with `c` (accents, emoji joiners); `None` for nearly every cell.
+    marks: Option<Box<[char]>>,
     flags: Flags,
     /// The text colour, with the pane's opacity.
     fg: [f32; 4],
@@ -156,9 +159,7 @@ impl OsWindow {
                 (false, true) => FontStyle::Italic,
                 (false, false) => FontStyle::Regular,
             };
-            if let Some(g) = self.glyph(gpu, (cell.c, style)) {
-                out.push(Instance::glyph(self.place(&g, cell.at), g.uv, fg, g.colored));
-            }
+            self.push_glyphs(gpu, (cell, style), out);
         }
         let m = &self.glyphs.metrics;
         let [x, y] = cell.at;
@@ -168,6 +169,33 @@ impl OsWindow {
         if flags.contains(Flags::STRIKEOUT) {
             out.push(Instance::rect(Rect::new(x, y + m.strikeout_pos, cell.width, m.underline_thickness), fg));
         }
+    }
+
+    /// The cell's whole grapheme cluster: the base character, with accents over it or an emoji sequence shaped
+    /// as one glyph (the base alone where the platform can't).
+    fn push_glyphs(&mut self, gpu: &Gpu, (cell, style): (&CellPaint, FontStyle), out: &mut Vec<Instance>) {
+        let whole = match cluster(cell.c, cell.marks.as_deref()) {
+            Cluster::Single(c) => (c, None),
+            Cluster::Combining(base, marks) => {
+                // Accents overlay the base; the text-presentation selector draws nothing.
+                for &m in marks.iter().filter(|&&m| m != '\u{FE0E}') {
+                    if let Some(g) = self.glyph(gpu, (m, style)) {
+                        self.push_placed(&g, cell, out);
+                    }
+                }
+                (base, None)
+            }
+            Cluster::Sequence(base, marks) => (base, self.glyphs.get_cluster(&gpu.queue, &self.canvas.atlas, (base, marks))),
+        };
+        // The cluster's own glyph if the platform made one, else the base character's.
+        let (base, shaped) = whole;
+        if let Some(g) = shaped.or_else(|| self.glyph(gpu, (base, style))) {
+            self.push_placed(&g, cell, out);
+        }
+    }
+
+    fn push_placed(&self, g: &Glyph, cell: &CellPaint, out: &mut Vec<Instance>) {
+        out.push(Instance::glyph(self.place(g, cell.at), g.uv, cell.fg, g.colored));
     }
 
     /// A beam, underline or hollow-block cursor in the cell at `at`.
@@ -206,7 +234,8 @@ fn read_cells(term: &Term<EventProxy>, grid: &CellGrid, overlays: &Overlays) -> 
         let width = if cell.flags.contains(Flags::WIDE_CHAR) { 2.0 * grid.cell[0] } else { grid.cell[0] };
         let underline = is_hovered(overlays.hover.as_ref(), cell.cell, cell.point);
         let fg = rgba(fg, grid.alpha);
-        cells.push(CellPaint { at: grid.at(line, col), width, c: cell.c, flags: cell.flags, fg, bg, underline });
+        let marks = cell.zerowidth().map(Box::from);
+        cells.push(CellPaint { at: grid.at(line, col), width, c: cell.c, marks, flags: cell.flags, fg, bg, underline });
     }
     let (line, col) = cursor_at;
     let shown = cursor.shape != CursorShape::Hidden && !block_cursor && line >= 0 && (line as usize) < term.screen_lines();
