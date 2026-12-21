@@ -1,6 +1,6 @@
 //! Updates: the sidebar line, the palette entry, and what a click on either does.
 
-use std::time::Instant;
+use std::time::SystemTime;
 
 use winit::event_loop::ActiveEventLoop;
 
@@ -26,8 +26,8 @@ impl App {
     }
 
     /// Starts the daily check when it is due.
-    pub(super) fn check_for_update(&mut self, now: Instant) {
-        if self.updater.next_check().is_some_and(|at| at <= now) {
+    pub(super) fn check_for_update(&mut self, now: SystemTime) {
+        if self.updater.check_due(now) {
             self.updater.start_check(&self.spawner.proxy, now);
         }
     }

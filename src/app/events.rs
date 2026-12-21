@@ -1,7 +1,7 @@
 //! The event loop's callbacks: windows, keyboard and mouse, timers, and what the terminals report.
 
 use std::sync::PoisonError;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use alacritty_terminal::event::Event as TermEvent;
 use alacritty_terminal::term::TermMode;
@@ -74,10 +74,11 @@ impl ApplicationHandler<UserEvent> for App {
         if self.saver.due(now) {
             self.save_now();
         }
-        self.check_for_update(now);
+        let wall = SystemTime::now();
+        self.check_for_update(wall);
         self.update_secure_input();
         let tick = self.wants_tick().then_some(now + TICK);
-        match [tick, self.notice_wake(now), self.updater.next_check()].into_iter().flatten().min() {
+        match [tick, self.notice_wake(now), self.updater.next_wake(now, wall)].into_iter().flatten().min() {
             Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
             None => event_loop.set_control_flow(ControlFlow::Wait),
         }
