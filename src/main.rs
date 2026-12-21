@@ -35,6 +35,7 @@ mod process;
 mod scrollback;
 mod search;
 mod secure_input;
+mod shell_integration;
 mod snippets;
 mod state;
 mod stats;

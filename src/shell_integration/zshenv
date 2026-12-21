@@ -1,0 +1,33 @@
+# purr's ZDOTDIR shim for zsh. purr points ZDOTDIR here for the shells it starts, so zsh reads this file as
+# .zshenv. It puts ZDOTDIR back, loads your own .zshenv, and loads purr's shell integration (OSC 133 marks)
+# before the first prompt. Your .zprofile, .zshrc and .zlogin then load from your own ZDOTDIR as usual.
+
+if [[ -n "${PURR_ORIG_ZDOTDIR+set}" ]]; then
+  ZDOTDIR=$PURR_ORIG_ZDOTDIR
+  unset PURR_ORIG_ZDOTDIR
+else
+  unset ZDOTDIR
+fi
+
+_purr_snippet=$PURR_SHELL_INTEGRATION
+unset PURR_SHELL_INTEGRATION
+
+[[ -r "${ZDOTDIR:-$HOME}/.zshenv" ]] && builtin source "${ZDOTDIR:-$HOME}/.zshenv"
+
+if [[ -o interactive ]]; then
+  _purr_inject() {
+    local last=$?
+    add-zsh-hook -d precmd _purr_inject
+    local already=${+_purr_shell_integration}
+    [[ -r "$_purr_snippet" ]] && builtin source "$_purr_snippet"
+    # zsh doesn't run hooks added during the current precmd round, so mark the first prompt here.
+    if (( ! already )) && (( ${+functions[_purr_precmd]} )); then
+      (exit $last)
+      _purr_precmd
+    fi
+    unset _purr_snippet
+    unfunction _purr_inject
+  }
+  autoload -Uz add-zsh-hook
+  add-zsh-hook precmd _purr_inject
+fi

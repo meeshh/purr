@@ -3,7 +3,7 @@
 # shellcheck shell=sh
 
 shell_integration_title="shell integration"
-shell_integration_about="lets purr jump between prompts and show which commands failed"
+shell_integration_about="lets purr jump between prompts and show which commands failed in shells purr doesn't start (ssh, tmux); purr's own zsh and bash panes get it automatically"
 
 # $dir is scripts/addons, set by addons.sh.
 shell_integration_src="$dir/../shell-integration"
@@ -26,7 +26,7 @@ shell_integration_status() {
     *) echo "purr can't set up $shell for you"; return 0 ;;
   esac
   if shell_integration_configured "$shell"; then echo "set up in $shell"; return 0; fi
-  echo "not set up in $shell yet"
+  echo "not set up in $shell (purr's own panes have it anyway)"
   return 1
 }
 

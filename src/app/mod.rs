@@ -93,12 +93,26 @@ fn check_version(state: &mut State, had_state: bool) -> Option<String> {
     notice
 }
 
+/// Writes the files zsh and bash load; `None` (marks off in purr's own panes) if that fails.
+fn install_shell_integration() -> Option<PathBuf> {
+    let dir = crate::shell_integration::dir()?;
+    match crate::shell_integration::install(&dir) {
+        Ok(()) => Some(dir),
+        Err(e) => {
+            eprintln!("[purr] could not write shell integration: {e}");
+            None
+        }
+    }
+}
+
 impl App {
     pub fn new(proxy: EventLoopProxy<UserEvent>, socket: PathBuf) -> Self {
         let had_state = state::exists();
         let mut state = state::load();
         let pending_notice = check_version(&mut state, had_state);
-        let spawner = Spawner { proxy, next_id: 0, socket: socket.clone(), next_workspace: state.next_workspace_id.max(1) };
+        let shell_integration = if state.shell_integration.0 { install_shell_integration() } else { None };
+        let spawner =
+            Spawner { proxy, next_id: 0, socket: socket.clone(), next_workspace: state.next_workspace_id.max(1), shell_integration };
         let mut updater = crate::update::Updater::new(state.update_check.0);
         updater.start_check(&spawner.proxy, std::time::SystemTime::now());
         App {

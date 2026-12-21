@@ -47,23 +47,29 @@ fn shell_from_passwd(line: &str) -> Option<String> {
 }
 
 /// The shell for a pane in the sandbox: `flatpak-spawn` running the host's shell. `None` outside Flatpak.
-pub fn shell_option(cwd: Option<&Path>, env: &HashMap<String, String>) -> Option<tty::Shell> {
+pub fn shell_option(cwd: Option<&Path>, env: &HashMap<String, String>, extra: &[String]) -> Option<tty::Shell> {
     if !is_flatpak() {
         return None;
     }
-    let (program, args) = host_command(&host_shell(), cwd, env);
+    let (program, args) = host_command(&host_shell(), cwd, env, extra);
     Some(tty::Shell::new(program, args))
 }
 
 /// The program and arguments that start `shell` on the host, in `cwd`, with `env` and the terminal's
 /// `TERM` and `COLORTERM` (set by alacritty's `setup_env`, which the host shell doesn't inherit).
-pub fn host_command(shell: &str, cwd: Option<&Path>, env: &HashMap<String, String>) -> (String, Vec<String>) {
+pub fn host_command(shell: &str, cwd: Option<&Path>, env: &HashMap<String, String>, extra: &[String]) -> (String, Vec<String>) {
     let terminal: Vec<(String, String)> =
         ["TERM", "COLORTERM"].iter().filter_map(|k| std::env::var(k).ok().map(|v| ((*k).to_string(), v))).collect();
-    argv(shell, cwd, env, &terminal)
+    argv(HostShell { program: shell, extra }, cwd, env, &terminal)
 }
 
-fn argv(shell: &str, cwd: Option<&Path>, env: &HashMap<String, String>, terminal: &[(String, String)]) -> (String, Vec<String>) {
+/// The host shell to start and the arguments to give it (`--posix` for bash).
+struct HostShell<'a> {
+    program: &'a str,
+    extra: &'a [String],
+}
+
+fn argv(shell: HostShell, cwd: Option<&Path>, env: &HashMap<String, String>, terminal: &[(String, String)]) -> (String, Vec<String>) {
     let mut args: Vec<String> = ["--host", "--watch-bus"].map(String::from).to_vec();
     if let Some(cwd) = cwd {
         args.push(format!("--directory={}", cwd.display()));
@@ -73,7 +79,8 @@ fn argv(shell: &str, cwd: Option<&Path>, env: &HashMap<String, String>, terminal
     args.extend(vars.into_iter().map(|(k, v)| format!("--env={k}={v}")));
     args.extend(terminal.iter().filter(|(k, _)| !env.contains_key(k)).map(|(k, v)| format!("--env={k}={v}")));
     args.push("--".to_string());
-    args.push(shell.to_string());
+    args.push(shell.program.to_string());
+    args.extend(shell.extra.iter().cloned());
     ("flatpak-spawn".to_string(), args)
 }
 
@@ -99,7 +106,7 @@ mod tests {
     #[test]
     fn argv_sorts_env_and_adds_the_terminal() {
         let vars = env(&[("PURR_SOCKET", "/run/s"), ("PURR_PANE", "3")]);
-        let (program, args) = argv("/bin/zsh", Some(Path::new("/home/me/src")), &vars, &term());
+        let (program, args) = argv(HostShell { program: "/bin/zsh", extra: &[] }, Some(Path::new("/home/me/src")), &vars, &term());
         assert_eq!(program, "flatpak-spawn");
         assert_eq!(
             args,
@@ -119,13 +126,20 @@ mod tests {
 
     #[test]
     fn argv_without_cwd_or_env() {
-        let (_, args) = argv("/bin/sh", None, &HashMap::new(), &[]);
+        let (_, args) = argv(HostShell { program: "/bin/sh", extra: &[] }, None, &HashMap::new(), &[]);
         assert_eq!(args, ["--host", "--watch-bus", "--", "/bin/sh"]);
     }
 
     #[test]
+    fn argv_puts_extra_arguments_after_the_shell() {
+        let extra = ["--posix".to_string()];
+        let (_, args) = argv(HostShell { program: "/bin/bash", extra: &extra }, None, &HashMap::new(), &[]);
+        assert_eq!(args, ["--host", "--watch-bus", "--", "/bin/bash", "--posix"]);
+    }
+
+    #[test]
     fn argv_keeps_the_panes_own_term() {
-        let (_, args) = argv("/bin/sh", None, &env(&[("TERM", "dumb")]), &term());
+        let (_, args) = argv(HostShell { program: "/bin/sh", extra: &[] }, None, &env(&[("TERM", "dumb")]), &term());
         assert_eq!(args.iter().filter(|a| a.starts_with("--env=TERM=")).collect::<Vec<_>>(), ["--env=TERM=dumb"]);
     }
 

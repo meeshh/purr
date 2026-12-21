@@ -32,6 +32,9 @@ pub struct State {
     /// Whether to look for a newer release once a day (`update_check = false` turns it off).
     #[serde(default = "on")]
     pub update_check: On,
+    /// Whether zsh and bash panes load purr's prompt marks on their own (`shell_integration = false` turns it off).
+    #[serde(default = "on")]
+    pub shell_integration: On,
     pub next_workspace_id: u64,
     pub workspaces: Vec<SavedWorkspace>,
     /// The purr version that last ran; a different one means an update. Absent in older state files.
@@ -46,6 +49,7 @@ impl Default for State {
             banner: true,
             secure_keyboard: On(false),
             update_check: on(),
+            shell_integration: on(),
             next_workspace_id: 0,
             workspaces: Vec::new(),
             last_seen_version: None,
@@ -179,6 +183,7 @@ mod tests {
             banner: true,
             secure_keyboard: On(true),
             update_check: On(false),
+            shell_integration: On(false),
             next_workspace_id: 7,
             last_seen_version: Some("0.1.9".into()),
             workspaces: vec![SavedWorkspace {

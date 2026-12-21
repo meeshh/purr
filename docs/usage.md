@@ -284,7 +284,7 @@ purr prints your distro's package command instead.
 | --- | --- |
 | `font` | installs FiraCode Nerd Font, the font purr draws with |
 | `zoxide` | installs zoxide and, if you say yes, adds its one `zoxide init` line to your login shell's startup file (fish, zsh or bash), under a `# added by purr installer` comment |
-| `shell-integration` | for zsh and bash, copies the OSC 133 snippet to `~/.config/purr` and adds a line to your startup file that sources it (fish 4 needs nothing) |
+| `shell-integration` | for zsh and bash, copies the OSC 133 snippet to `~/.config/purr` and adds a line to your startup file that sources it (fish 4 needs nothing); only needed for shells purr doesn't start (ssh, tmux) |
 | `hooks` | runs `purr hooks install` for Claude Code, Codex and Gemini CLI, if they're installed |
 
 Addons already set up are skipped: zoxide counts as set up when your startup file already has a `zoxide init` line,
@@ -300,9 +300,17 @@ everything, and `--addons zoxide,font` just those. Without a terminal it changes
 purr understands the OSC 133 prompt marks a shell can print. With them, `cmd+shift+up` / `down` jump between prompts,
 `cmd+shift+o` selects one command's output, and a red mark in the left margin shows a prompt whose command failed.
 
-fish 4 prints the marks out of the box. For zsh and bash, the `shell-integration` addon (`scripts/addons.sh --addons
-shell-integration`) copies a small snippet to `~/.config/purr/shell-integration.zsh` (or `.bash`; bash 4.4 or newer)
-and adds one line to your startup file that sources it.
+fish 4 prints the marks out of the box. purr loads its integration into every zsh and bash pane it starts, without
+editing your startup files:
+
+- zsh: through a temporary `ZDOTDIR` that is put back before your `.zshenv` loads.
+- bash: through `--posix` and `ENV`, which load your usual startup files and then the snippet. Marks need bash 4.4 or newer.
+
+To turn it off, set `shell_integration = false` in `state.toml` (in `~/Library/Application Support/purr/` on macOS, `$XDG_STATE_HOME/purr/` on Linux, default `~/.local/state/purr/`).
+
+The `shell-integration` addon (`scripts/addons.sh --addons shell-integration`) is still for shells purr doesn't start,
+such as over ssh or in tmux: it copies the snippet to `~/.config/purr/shell-integration.zsh` (or `.bash`) and adds one
+line to your startup file that sources it.
 
 Marks are kept for the scrollback and cleared by `cmd+shift+k`, by `clear` and when the window's width in columns
 changes. Programs on the alternate screen (vim, less) don't get marks, and the jump and select shortcuts do nothing there.
