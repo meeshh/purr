@@ -29,9 +29,10 @@ concurrency:
 jobs:
   build:
     name: build and publish
-    # The owner's self-hosted Mac: GitHub's hosted macOS runners ran out of capacity and cancelled releases
-    # before they started. Only tag pushes start this workflow, so no fork's code runs there.
-    runs-on: [self-hosted, macOS, ARM64]
+    # A self-hosted Mac when the LOCAL_RUNNERS variable is true (GitHub's hosted macOS runners ran out of
+    # capacity and cancelled releases before they started). Only tag pushes start this workflow, so no fork's
+    # code runs there.
+    runs-on: ${{ vars.LOCAL_RUNNERS == 'true' && fromJSON('["self-hosted","macOS"]') || 'macos-latest' }}
     permissions:
       contents: write
     outputs:
@@ -129,7 +130,7 @@ jobs:
   homebrew:
     name: update the Homebrew tap
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LOCAL_RUNNERS == 'true' && fromJSON('["self-hosted","macOS"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
       - name: Write Casks/purr.rb and push it
