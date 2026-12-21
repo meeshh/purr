@@ -45,6 +45,9 @@ pub struct State {
     /// Whether zsh and bash panes load purr's prompt marks on their own (`shell_integration = false` turns it off).
     #[serde(default = "on")]
     pub shell_integration: On,
+    /// Whether to draw font ligatures for punctuation such as `->` (`ligatures = false` turns them off).
+    #[serde(default = "on")]
+    pub ligatures: On,
     pub next_workspace_id: u64,
     pub workspaces: Vec<SavedWorkspace>,
     /// The purr version that last ran; a different one means an update. Absent in older state files.
@@ -62,6 +65,7 @@ impl Default for State {
             quick_terminal: on(),
             quick_terminal_key: quick_key(),
             shell_integration: on(),
+            ligatures: on(),
             next_workspace_id: 0,
             workspaces: Vec::new(),
             last_seen_version: None,
@@ -200,6 +204,7 @@ mod tests {
             quick_terminal: On(false),
             quick_terminal_key: "cmd+shift+space".into(),
             shell_integration: On(false),
+            ligatures: On(true),
             next_workspace_id: 7,
             last_seen_version: Some("0.1.9".into()),
             workspaces: vec![SavedWorkspace {

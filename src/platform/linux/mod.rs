@@ -141,3 +141,8 @@ pub fn window_attributes(attrs: WindowAttributes) -> WindowAttributes {
 pub fn rasterize_cluster(_text: &str, _family: &str, _px_size: f32, _cell: (u32, u32)) -> Option<(Vec<u8>, u32, u32)> {
     None
 }
+
+/// No shaper on Linux yet, so runs of punctuation draw character by character.
+pub fn rasterize_run(_text: &str, _font: &crate::glyphs::RunFont, _cell: (u32, u32), _baseline: u32) -> Option<(Vec<u8>, u32, u32)> {
+    None
+}

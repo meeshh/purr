@@ -25,6 +25,15 @@ pub enum FontStyle {
     BoldItalic = 3,
 }
 
+/// The font a run of characters is shaped in: the family at a size in device pixels, and the style.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "only the macOS shaper reads it; Linux has no ligatures yet"))]
+pub struct RunFont<'a> {
+    pub family: &'a str,
+    pub px_size: f32,
+    pub bold: bool,
+    pub italic: bool,
+}
+
 #[derive(Clone, Copy)]
 pub struct Glyph {
     /// Position and size in the atlas, in pixels.
@@ -61,6 +70,9 @@ pub struct GlyphCache {
     map: HashMap<(char, FontStyle), Option<Glyph>>,
     /// Emoji sequences by their text, `None` where the platform drew nothing.
     clusters: HashMap<Box<str>, Option<Glyph>>,
+    /// Runs of punctuation shaped as one ligature glyph, by text, for each style (indexed by `FontStyle as usize`).
+    /// `None` where the font has no ligature for the run.
+    runs: [HashMap<Box<str>, Option<Glyph>>; 4],
     /// The text of the cluster being looked up, kept to avoid allocating per lookup.
     scratch: String,
     /// The family `load_family` picked, and the size in device pixels, for shaping clusters.
@@ -126,6 +138,7 @@ impl GlyphCache {
             metrics,
             map: HashMap::new(),
             clusters: HashMap::new(),
+            runs: Default::default(),
             scratch: String::new(),
             family,
             px_size,
@@ -162,6 +175,28 @@ impl GlyphCache {
         };
         self.scratch = text;
         glyph
+    }
+
+    /// The glyph for a run of punctuation in a style, shaped whole by the platform and rasterized into the atlas
+    /// on first use. `None` where the font draws the characters no differently one by one.
+    pub fn get_run(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, (text, style): (&str, FontStyle)) -> Option<Glyph> {
+        if let Some(g) = self.runs[style as usize].get(text) {
+            return *g;
+        }
+        let g = self.rasterize_run(queue, atlas, (text, style));
+        self.runs[style as usize].insert(text.into(), g);
+        g
+    }
+
+    fn rasterize_run(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, (text, style): (&str, FontStyle)) -> Option<Glyph> {
+        let cell = (self.metrics.cell_w as u32, self.metrics.cell_h as u32);
+        let bold = matches!(style, FontStyle::Bold | FontStyle::BoldItalic);
+        let italic = matches!(style, FontStyle::Italic | FontStyle::BoldItalic);
+        let font = RunFont { family: self.family, px_size: self.px_size, bold, italic };
+        let (rgba, w, h) = crate::platform::rasterize_run(text, &font, cell, self.metrics.baseline as u32)?;
+        // `top` is the baseline, as for blocks, so the bitmap's top edge sits on the cell's.
+        let bitmap = Bitmap { size: (w, h), rgba, left: 0.0, top: self.metrics.baseline, colored: false };
+        self.upload(queue, atlas, &bitmap)
     }
 
     fn rasterize_cluster(&mut self, queue: &wgpu::Queue, atlas: &wgpu::Texture, text: &str) -> Option<Glyph> {
@@ -234,6 +269,7 @@ impl GlyphCache {
             // for one frame, so ask for a redraw.
             self.map.clear();
             self.clusters.clear();
+            self.runs.iter_mut().for_each(HashMap::clear);
             self.x = 1;
             self.y = 1;
             self.row_h = 0;
