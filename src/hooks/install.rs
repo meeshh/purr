@@ -70,6 +70,8 @@ const CLAUDE_EVENTS: &[(&str, Option<u64>)] = &[
     ("PreToolUse", None),
     ("Notification", None),
     ("Stop", None),
+    ("StopFailure", None),
+    ("Interrupt", None),
     ("PermissionRequest", Some(90)),
 ];
 
@@ -191,6 +193,7 @@ mod tests {
         for (e, _) in CLAUDE_EVENTS {
             assert!(once["hooks"][*e].is_array());
         }
+        assert!(once["hooks"]["Interrupt"].is_array() && once["hooks"]["StopFailure"].is_array());
     }
 
     #[test]

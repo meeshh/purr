@@ -173,9 +173,10 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   the pane (it's the active pane of the focused window). purr spots Claude Code, Codex, Gemini,
   OpenCode, Aider, Amp, Goose, Cursor Agent, Copilot and Qwen by their process. Without hooks, `working` turns into
   `done` after 3 s of quiet output; a bell or an OSC 9/777 notification means `waiting`.
-  With Claude's hooks, a session that starts, is cleared (`/clear`) or sits idle at its prompt reads `done` without
-  the `●` or an alert, so an interrupted turn (which never reports finishing) settles within a minute, and only a
-  permission or question prompt reads `waiting`. A Gemini CLI session that starts also reads plain `done`.
+  With Claude's hooks, a session that starts, is cleared (`/clear`), is interrupted, stops on an API error or sits idle
+  at its prompt reads `done` without the `●` or an alert, and only a permission or question prompt reads `waiting`.
+  Claude Code older than 2.1.335 doesn't report interrupts (it warns about the unknown `Interrupt` hook and skips it),
+  so there an interrupted turn settles within a minute. A Gemini CLI session that starts also reads plain `done`.
 - **Microphone.** A `☎` after a session's note in the sessions panel, and a `☎` badge on the pane's top border,
   mean a process in that pane (the shell or anything it started, such as Claude Code's `/voice`) has the microphone
   live. It clears about 3 s after the microphone stops. It needs macOS 14 or later; there is none on Linux. The first
@@ -201,7 +202,8 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   its command, file or address below the agent's name). Allow or Deny answers Claude without opening purr. Looking at
   the pane, clicking the banner (which also jumps to the pane), dismissing it, or waiting 60 s leaves the decision to
   Claude, which then shows its usual prompt. A command too long to read in a banner gets **Deny** only: open purr to
-  review it. Re-run `purr hooks install claude` once to add the `PermissionRequest` event to existing installs.
+  review it. Re-run `purr hooks install claude` once to add the `PermissionRequest`,
+  `Interrupt` and `StopFailure` events to existing installs.
 - **CLI.** Every pane gets `PURR_SOCKET` and `PURR_PANE`, so the `purr` command works inside purr. `./install.sh` puts it in
   `~/.local/bin` (a link to the app on macOS, the binary itself on Linux); outside purr everything but `purr agent on|off`, `purr ws new` and `purr ws agent` works.
 - **Panes from the command line.** `purr pane` lets a script, or an agent in one pane, drive the others:
