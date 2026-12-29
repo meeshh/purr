@@ -100,7 +100,8 @@ fn decision_json(d: Decision) -> String {
 fn parse_claude_hook(input: &str) -> Option<Parsed> {
     let v: Value = serde_json::from_str(input).ok()?;
     let event = match v.get("hook_event_name")?.as_str()? {
-        "SessionStart" => HookEvent::Idle,
+        // An interrupt or an API error ends a turn without a `Stop`.
+        "SessionStart" | "Interrupt" | "StopFailure" => HookEvent::Idle,
         "UserPromptSubmit" | "PreToolUse" => HookEvent::Working,
         "Notification" => notification_event(&v)?,
         "Stop" => HookEvent::Done,
@@ -128,7 +129,7 @@ fn parse_gemini_hook(input: &str) -> Option<Parsed> {
 }
 
 /// Claude's notifications: a prompt idle for a minute means it's at its prompt, not that it wants you
-/// (it also comes after an interrupt, which has no `Stop`); a login note is nothing; the rest ask for you.
+/// (before 2.1.335 it's also the only sign of an interrupt); a login note is nothing; the rest ask for you.
 fn notification_event(v: &Value) -> Option<HookEvent> {
     match v.get("notification_type").and_then(Value::as_str) {
         Some("idle_prompt") => Some(HookEvent::Idle),
@@ -199,6 +200,14 @@ mod tests {
         assert_eq!(n("auth_success"), None);
         assert_eq!(event_of(r#"{"hook_event_name":"Notification"}"#), Some(HookEvent::Waiting));
         assert_eq!(event_of(r#"{"hook_event_name":"SessionStart","source":"clear"}"#), Some(HookEvent::Idle));
+    }
+
+    #[test]
+    fn turns_cut_short_go_idle() {
+        let interrupt = r#"{"hook_event_name":"Interrupt","session_id":"s","source":"user","reason":"stop","via":"terminal"}"#;
+        assert_eq!(event_of(interrupt), Some(HookEvent::Idle));
+        let failure = r#"{"hook_event_name":"StopFailure","session_id":"s","error":"rate_limit"}"#;
+        assert_eq!(event_of(failure), Some(HookEvent::Idle));
     }
 
     fn permission_of(input: &str) -> (String, String) {
