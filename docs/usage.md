@@ -50,6 +50,10 @@ with several, the active one has a pale green border, the others grey (yellow af
 | `cmd+left/right`, `opt+left/right` | line start/end, word back/forward |
 | `shift+enter`, `opt+enter` | a new line in line editors such as Claude Code's (`CSI 13;2u` with the kitty keyboard protocol, otherwise `ESC CR`) |
 
+Programs that ask for kitty keyboard flag 2 (report event types) also get repeat and release events for arrow, page,
+function and editing keys and escape (`CSI 1;1:3 A` for the release of up); enter, tab, backspace and text keys
+repeat as presses and send nothing on release. Other programs see no change.
+
 **On Linux**, Hide minimizes the window and background blur is macOS only. Also, `cmd` becomes `ctrl+shift`, `cmd+shift` becomes `ctrl+shift+alt` and `ctrl+cmd` becomes `ctrl+alt`.
 Close tab and move split forward / back are `ctrl+shift+alt+q` / `f` / `b`, because `ctrl+shift+q` and `ctrl+shift+f`
 quit and search there. The `cmd` readline keys (`cmd+w`, `cmd+backspace` / `cmd+delete`, `cmd+left/right`), `cmd+h` and
@@ -172,6 +176,10 @@ palette (`cmd+k`); `purr agent default on` makes it the default at launch.
   With Claude's hooks, a session that starts, is cleared (`/clear`) or sits idle at its prompt reads `done` without
   the `●` or an alert, so an interrupted turn (which never reports finishing) settles within a minute, and only a
   permission or question prompt reads `waiting`. A Gemini CLI session that starts also reads plain `done`.
+- **Microphone.** A `☎` after a session's note in the sessions panel, and a `☎` badge on the pane's top border,
+  mean a process in that pane (the shell or anything it started, such as Claude Code's `/voice`) has the microphone
+  live. It clears about 3 s after the microphone stops. It needs macOS 14 or later; there is none on Linux. The first
+  time a program in purr uses the microphone, macOS asks for microphone access for purr.
 - **Alerts.** When a pane starts waiting or finishes and you aren't looking at it, purr plays a sound (Glass / Pop)
   and shows a banner titled with the agent (and workspace), with the pane's title below; clicking it jumps to the pane. `purr sound on|off` and `purr banner on|off` mute them.
   macOS asks for notification permission on the first banner (banners need the installed `purr.app`).

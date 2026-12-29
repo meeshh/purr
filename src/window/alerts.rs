@@ -1,12 +1,14 @@
 //! Watching panes for coding agents: what runs in each, whether it needs you, the bell, and the git branch
 //! each workspace is on.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use winit::window::UserAttentionType;
 
 use crate::agents::{self, AgentState, Foreground, Signal};
 use crate::finished::{CommandAlert, Ended, Verdict, command_label, should_alert};
+use crate::mic;
 use crate::pane::{Pane, PaneId};
 
 use super::{Alert, OsWindow, Tab, session_moves};
@@ -40,10 +42,30 @@ impl OsWindow {
             self.last_branch = now;
             changed |= self.refresh_projects();
         }
+        changed |= self.watch_mic(now);
         changed |= self.age_clock(now);
         if changed {
             self.window.request_redraw();
         }
+    }
+
+    /// Marks the panes with a process on the microphone. Returns whether any mark changed.
+    fn watch_mic(&mut self, now: Instant) -> bool {
+        if crate::flatpak::is_flatpak() {
+            return false;
+        }
+        let pids = crate::platform::mic_pids();
+        let live = if pids.is_empty() {
+            HashSet::new()
+        } else {
+            let shells: Vec<_> = self.panes.iter().map(|(id, p)| (p.shell_pid(), *id)).collect();
+            mic::owners(&pids, &shells, crate::process::parent)
+        };
+        let mut changed = false;
+        for (id, pane) in &mut self.panes {
+            changed |= pane.mic.update(live.contains(id), now);
+        }
+        changed
     }
 
     /// True about once a second while a session's age is on show, so the sidebar's counters move.

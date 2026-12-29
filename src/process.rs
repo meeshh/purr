@@ -9,6 +9,29 @@ pub fn cwd(pid: libc::pid_t) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok().filter(|p| p.is_dir())
 }
 
+/// The parent of a process.
+#[cfg(target_os = "linux")]
+pub fn parent(pid: libc::pid_t) -> Option<libc::pid_t> {
+    parse_stat_ppid(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+/// The parent pid in `/proc/<pid>/stat`: the second field after the `)` that closes the command name.
+#[cfg(any(target_os = "linux", test))]
+fn parse_stat_ppid(stat: &str) -> Option<libc::pid_t> {
+    stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// The parent of a process.
+#[cfg(target_os = "macos")]
+pub fn parent(pid: libc::pid_t) -> Option<libc::pid_t> {
+    // SAFETY: a plain C struct of integers and byte arrays, for which all zeroes is valid.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: `info` is writable and exactly `size` bytes long.
+    let read = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast::<libc::c_void>(), size) };
+    (read == size).then_some(info.pbi_ppid as libc::pid_t)
+}
+
 /// The executable's basename and the arguments of a process.
 #[cfg(target_os = "linux")]
 pub fn info(pid: libc::pid_t) -> Option<(String, Vec<String>)> {
@@ -98,6 +121,12 @@ mod tests {
         let mut buf = 2i32.to_ne_bytes().to_vec();
         buf.extend_from_slice(b"/bin/node\0\0\0claude\0--x\0HOME=/\0");
         assert_eq!(parse_procargs(&buf), vec!["claude", "--x"]);
+    }
+
+    #[test]
+    fn stat_ppid_parse() {
+        assert_eq!(parse_stat_ppid("42 (my (odd) cmd) S 7 42 42 0"), Some(7));
+        assert_eq!(parse_stat_ppid("garbage"), None);
     }
 
     #[test]

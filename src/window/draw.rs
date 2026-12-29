@@ -141,6 +141,17 @@ impl OsWindow {
         }
         let alpha = if multiple && !is_active { config::INACTIVE_TEXT_ALPHA } else { 1.0 };
         self.draw_cells(p, id, PaneLook { area: g.text, focused: is_active && self.focused && typing, alpha });
+        if self.agent_mode && self.panes.get(&id).is_some_and(|p| p.mic.shown) {
+            self.draw_mic_badge(p, g.border);
+        }
+    }
+
+    /// A ☎ on the pane's top border, one cell in from the right, for a process using the microphone.
+    fn draw_mic_badge(&mut self, p: &mut Painter, border: Rect) {
+        let (cw, ch) = (self.glyphs.metrics.cell_w, self.glyphs.metrics.cell_h);
+        let at = [border.x + border.w - 3.0 * cw, border.y - ch / 2.0];
+        p.back.push(Instance::rect(Rect::new(at[0], at[1], 2.0 * cw, ch), rgba(theme::BACKGROUND, 1.0)));
+        self.draw_text(p, &Text { at, text: "☎", color: config::AGENT_WAITING, style: FontStyle::Regular, max_cols: 2 });
     }
 
     /// Draws `text` into the front layer. Returns the columns used.

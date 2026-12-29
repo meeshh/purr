@@ -22,5 +22,6 @@
   <key>NSRemindersFullAccessUsageDescription</key><string>Programs you run in purr want to read and change your reminders.</string>
   <key>NSRemindersUsageDescription</key><string>Programs you run in purr want to read and change your reminders.</string>
   <key>NSAppleEventsUsageDescription</key><string>Programs you run in purr want to control other apps.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Programs you run in purr want to use your microphone.</string>
 </dict>
 </plist>

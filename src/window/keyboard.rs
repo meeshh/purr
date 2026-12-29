@@ -36,6 +36,7 @@ impl OsWindow {
 
     pub fn key(&mut self, event: KeyEvent, spawner: &mut Spawner, clipboard: &mut Clipboard) -> Option<AppRequest> {
         if event.state != ElementState::Pressed {
+            self.key_released(&event);
             return None;
         }
         if let Some(stats) = self.stats.as_mut() {
@@ -84,15 +85,31 @@ impl OsWindow {
             return None;
         }
 
-        self.send_key(&id, event.text.as_deref(), mods);
+        let kind = if event.repeat { input::KeyKind::Repeat } else { input::KeyKind::Press };
+        self.send_key(&event, &id, kind);
         None
     }
 
+    /// Tells the terminal a key it got the press of has come back up (kitty flag 2 programs ask for this).
+    fn key_released(&mut self, event: &KeyEvent) {
+        let id = key_id(event);
+        let Some(code) = id.code else { return };
+        if self.sent_keys.remove(&code) && self.panel == Panel::Terminal {
+            self.send_key(event, &id, input::KeyKind::Release);
+        }
+    }
+
     /// Types a key into the focused pane, and into the tab's other shells while broadcasting.
-    fn send_key(&mut self, id: &KeyId, text: Option<&str>, mods: ModifiersState) {
-        let press = input::KeyPress { ch: id.ch, named: id.named, text, mods };
+    fn send_key(&mut self, event: &KeyEvent, id: &KeyId, kind: input::KeyKind) {
+        let released = kind == input::KeyKind::Release;
+        if let (Some(code), false) = (id.code, released) {
+            self.sent_keys.insert(code);
+        }
+        let (text, mods) = (event.text.as_deref(), self.modifiers);
+        let press = input::KeyPress { ch: id.ch, named: id.named, text, mods, kind };
         let is_esc = id.named == Some(NamedKey::Escape) && !mods.shift_key() && !mods.alt_key() && !mods.control_key();
-        let stopped = self.tab_mut().is_some_and(|t| t.esc_pressed(is_esc, Instant::now()));
+        // A release is not another esc press.
+        let stopped = !released && self.tab_mut().is_some_and(|t| t.esc_pressed(is_esc, Instant::now()));
         let targets = if stopped {
             // The second esc only reaches the focused pane.
             self.window.request_redraw();

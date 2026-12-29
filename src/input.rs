@@ -4,7 +4,7 @@
 use alacritty_terminal::term::TermMode;
 use winit::keyboard::{ModifiersState, NamedKey};
 
-fn modifier_param(m: ModifiersState) -> u8 {
+pub(crate) fn modifier_param(m: ModifiersState) -> u8 {
     1 + u8::from(m.shift_key()) + 2 * u8::from(m.alt_key()) + 4 * u8::from(m.control_key())
 }
 
@@ -90,17 +90,34 @@ pub fn named_key(key: NamedKey, mods: ModifiersState, mode: TermMode) -> Option<
     Some(bytes)
 }
 
-/// A key press for the terminal: the character without modifiers, the named key, the text it typed, and the modifiers.
+/// Whether a key went down, is auto-repeating or came back up.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum KeyKind {
+    Press,
+    Repeat,
+    Release,
+}
+
+/// A key press for the terminal: the character without modifiers, the named key, the text it typed, the modifiers,
+/// and whether it is a press, a repeat or a release.
 pub struct KeyPress<'a> {
     pub ch: Option<char>,
     pub named: Option<NamedKey>,
     pub text: Option<&'a str>,
     pub mods: ModifiersState,
+    pub kind: KeyKind,
 }
 
 impl KeyPress<'_> {
-    /// The bytes for a program in `mode`.
+    /// The bytes for a program in `mode`. Repeats and releases are only reported to programs that asked for kitty
+    /// flag 2; otherwise a repeat is a press and a release sends nothing.
     pub fn encode(&self, mode: TermMode) -> Option<Vec<u8>> {
+        if self.kind != KeyKind::Press && mode.contains(TermMode::REPORT_EVENT_TYPES) {
+            return crate::kitty_keys::encode_event(self, mode);
+        }
+        if self.kind == KeyKind::Release {
+            return None;
+        }
         if self.mods.control_key() && self.named.is_none() {
             self.ch.and_then(ctrl_char).map(|b| vec![b])
         } else if let Some(named) = self.named {
@@ -284,7 +301,7 @@ mod tests {
     use super::*;
 
     fn press(named: Option<NamedKey>, mods: ModifiersState) -> KeyPress<'static> {
-        KeyPress { ch: None, named, text: None, mods }
+        KeyPress { ch: None, named, text: None, mods, kind: KeyKind::Press }
     }
 
     #[test]
@@ -299,9 +316,9 @@ mod tests {
 
     #[test]
     fn key_press_encodes_ctrl_and_text() {
-        let ctrl_c = KeyPress { ch: Some('c'), named: None, text: Some("c"), mods: ModifiersState::CONTROL };
+        let ctrl_c = KeyPress { ch: Some('c'), named: None, text: Some("c"), mods: ModifiersState::CONTROL, kind: KeyKind::Press };
         assert_eq!(ctrl_c.encode(TermMode::empty()), Some(vec![3]));
-        let a = KeyPress { ch: Some('a'), named: None, text: Some("a"), mods: ModifiersState::empty() };
+        let a = KeyPress { ch: Some('a'), named: None, text: Some("a"), mods: ModifiersState::empty(), kind: KeyKind::Press };
         assert_eq!(a.encode(TermMode::empty()), Some(b"a".to_vec()));
     }
 
