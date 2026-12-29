@@ -9,12 +9,14 @@
 mod emoji;
 mod ligatures;
 mod menu_bar;
+mod mic;
 mod notifications;
 mod quick;
 
 pub use emoji::rasterize_cluster;
 pub use ligatures::rasterize_run;
 pub use menu_bar::{install_menu, set_menu_checked};
+pub use mic::mic_pids;
 pub use notifications::{init_notifications, notifications_available, notify, notify_permission, withdraw_permission};
 pub use quick::{
     PreviousApp, frontmost_other_app, mouse_screen, prepare_quick_window, reduce_motion, register_hotkey, slide_in, slide_out,

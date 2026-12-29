@@ -21,6 +21,11 @@ mod sound;
 pub use notifications::{init_notifications, notifications_available, notify, notify_permission, withdraw_permission};
 pub use sound::play_sound;
 
+/// Linux has no microphone detection yet.
+pub fn mic_pids() -> Vec<libc::pid_t> {
+    Vec::new()
+}
+
 /// Background blur is macOS only.
 pub fn set_blur(_window: &Window, _radius: i32) {}
 

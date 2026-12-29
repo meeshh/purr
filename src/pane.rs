@@ -134,6 +134,8 @@ pub struct Pane {
     /// The folder the shell last reported with OSC 7.
     reported_cwd: SharedCwd,
     size: WindowSize,
+    /// Whether a process in this pane is recording from the microphone, for the ☎ mark.
+    pub mic: crate::mic::Hold,
 }
 
 impl Pane {
@@ -189,7 +191,13 @@ impl Pane {
             images,
             reported_cwd,
             size,
+            mic: Default::default(),
         })
+    }
+
+    /// The process id of the pane's shell.
+    pub fn shell_pid(&self) -> libc::pid_t {
+        self.shell_pid as libc::pid_t
     }
 
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {

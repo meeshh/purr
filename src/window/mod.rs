@@ -42,7 +42,7 @@ pub use {
     workspaces::WorkspaceSpec,
 };
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -50,7 +50,7 @@ use std::time::Instant;
 use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::index::Point;
 use winit::dpi::PhysicalPosition;
-use winit::keyboard::ModifiersState;
+use winit::keyboard::{KeyCode, ModifiersState};
 use winit::window::{CursorIcon, Window, WindowId};
 
 use crate::agents::AgentState;
@@ -188,6 +188,8 @@ pub struct OsWindow {
     mouse: Mouse,
     modifiers: ModifiersState,
     preedit: bool,
+    /// Physical keys whose press went to the terminal, so only their release does too.
+    sent_keys: HashSet<KeyCode>,
     focused: bool,
     /// Whether secure keyboard entry is on, for the 🔒 in the corner.
     secure_lock: crate::state::On,
@@ -256,6 +258,7 @@ impl OsWindow {
             mouse: Mouse::default(),
             modifiers: ModifiersState::empty(),
             preedit: false,
+            sent_keys: HashSet::new(),
             focused: true,
             secure_lock: crate::state::On(false),
             proc_cache: HashMap::new(),

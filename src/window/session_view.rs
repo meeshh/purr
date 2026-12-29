@@ -23,6 +23,11 @@ fn state_word(state: AgentState) -> (&'static str, Rgb) {
     }
 }
 
+/// The mark after a row's note while a process in the pane has the microphone on.
+fn mic_mark(p: &Pane) -> &'static str {
+    if p.mic.shown { " ☎" } else { "" }
+}
+
 /// What the panel calls a pane: the agent's session label while it runs, else the agent's name, else the title.
 fn pane_label(p: &Pane) -> String {
     match p.agent.kind {
@@ -113,11 +118,11 @@ impl OsWindow {
         let label = pane_label(p);
         let (word, note_color) = state_word(p.agent.state);
         let note = if p.agent.state == AgentState::Shell {
-            word.to_string()
+            format!("{word}{}", mic_mark(p))
         } else {
             let age = agents::compact_duration(Instant::now().saturating_duration_since(p.agent.since));
             let mark = if p.agent.unseen { " ●" } else { "" };
-            format!("{word} {age}{mark}")
+            format!("{word} {age}{mark}{}", mic_mark(p))
         };
         let text = if several { format!("{}:{} {label}", self.workspaces[wi].name, t + 1) } else { format!("{} {label}", t + 1) };
         Some(PanelRow {
@@ -137,17 +142,8 @@ impl OsWindow {
         let p = self.panes.get(&id)?;
         let label = pane_label(p);
         let text = if several { format!("{}:· {label}", self.workspaces[wi].name) } else { format!("· {label}") };
-        let note = if p.agent.unseen { "hidden ●" } else { "hidden" };
+        let note = format!("{}{}", if p.agent.unseen { "hidden ●" } else { "hidden" }, mic_mark(p));
         let note_color = theme::dim(theme::FOREGROUND);
-        Some(PanelRow {
-            hit: SidebarHit::Pane(id),
-            text,
-            note: note.into(),
-            note_color,
-            current: false,
-            workspace: Some(wi),
-            branch: None,
-            dim: true,
-        })
+        Some(PanelRow { hit: SidebarHit::Pane(id), text, note, note_color, current: false, workspace: Some(wi), branch: None, dim: true })
     }
 }
